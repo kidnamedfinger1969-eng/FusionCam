@@ -679,9 +679,14 @@ class MainActivity : ComponentActivity() {
                 put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
                 put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/FusionCam")
             }
-            val externalVideoFile = if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
-                createExternalStagingFile(name)
-            } else null
+            val externalVideoFile = try {
+                if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
+                    createExternalStagingFile(name)
+                } else null
+            } catch (e: Exception) {
+                toast("Could not prepare external-storage recovery file: ${e.message ?: "storage unavailable"}")
+                return
+            }
             val pending = try {
                 val recorder = videoCapture?.output
                     ?: throw IllegalStateException("Video capture is not ready. Please wait for the camera preview.")
@@ -796,9 +801,17 @@ class MainActivity : ComponentActivity() {
                 put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
                 put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/FusionCam")
             }
-            val externalPhotoFile = if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
-                createExternalStagingFile(values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME))
-            } else null
+            val externalPhotoFile = try {
+                if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
+                    createExternalStagingFile(values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME))
+                } else null
+            } catch (e: Exception) {
+                photoCaptureInProgress = false
+                shutterButton.isEnabled = true
+                shutterButton.text = "●"
+                toast("Could not prepare external-storage recovery file: ${e.message ?: "storage unavailable"}")
+                return
+            }
             val recoverAfterFlash = flashOn
             val output = if (externalPhotoFile != null) ImageCapture.OutputFileOptions.Builder(externalPhotoFile).build()
             else ImageCapture.OutputFileOptions.Builder(contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build()
