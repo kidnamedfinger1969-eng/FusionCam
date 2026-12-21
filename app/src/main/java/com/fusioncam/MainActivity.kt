@@ -1617,7 +1617,7 @@ class MainActivity : ComponentActivity() {
         }
         val fileLabels = pendingFiles.map { file ->
             val type = if (file.extension.equals("mp4", true)) "VIDEO" else "PHOTO"
-            "$type · \${file.name.substringAfter('_', file.name)} · \${android.text.format.Formatter.formatFileSize(this, file.length())}"
+            "$type · ${file.name.substringAfter('_', file.name)} · ${android.text.format.Formatter.formatFileSize(this, file.length())}"
         }
         val rawLabels = pendingRawPairs.mapIndexed { index, pair ->
             val dngName = pair.dngUri.lastPathSegment?.substringAfterLast('/') ?: "DNG"
@@ -1625,7 +1625,7 @@ class MainActivity : ComponentActivity() {
         }
         val labels = (fileLabels + rawLabels).toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("PENDING CAPTURES · \${labels.size}")
+            .setTitle("PENDING CAPTURES · ${labels.size}")
             .setItems(labels) { _, which ->
                 if (which < pendingFiles.size) {
                     val source = pendingFiles[which]
