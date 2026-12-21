@@ -23,7 +23,8 @@ internal class RawVideoFrameBuffer(
         val width: Int = 0,
         val height: Int = 0,
         val rowStride: Int = 0,
-        val pixelStride: Int = 0
+        val pixelStride: Int = 0,
+        val captureMetadata: RawCaptureMetadata? = null
     )
 
     data class Stats(
@@ -74,7 +75,7 @@ internal class RawVideoFrameBuffer(
             }
         }
         return enqueue(
-            timestampNs, bytes.copyOf(), width, height, rowStride, pixelStride
+            timestampNs, bytes.copyOf(), width, height, rowStride, pixelStride, null
         )
     }
 
@@ -88,9 +89,10 @@ internal class RawVideoFrameBuffer(
         width: Int = 0,
         height: Int = 0,
         rowStride: Int = 0,
-        pixelStride: Int = 0
+        pixelStride: Int = 0,
+        captureMetadata: RawCaptureMetadata? = null
     ): Boolean = enqueue(
-        timestampNs, ownedBytes, width, height, rowStride, pixelStride
+        timestampNs, ownedBytes, width, height, rowStride, pixelStride, captureMetadata
     )
 
     private fun enqueue(
@@ -99,7 +101,8 @@ internal class RawVideoFrameBuffer(
         width: Int,
         height: Int,
         rowStride: Int,
-        pixelStride: Int
+        pixelStride: Int,
+        captureMetadata: RawCaptureMetadata? = null
     ): Boolean = synchronized(lock) {
         if (closed || bytes.isEmpty() || bytes.size.toLong() > maxBytes ||
             !hasValidMetadata(width, height, rowStride, pixelStride)
@@ -124,7 +127,7 @@ internal class RawVideoFrameBuffer(
             nonMonotonicTimestampFrames++
         }
         lastAcceptedTimestampNs = timestampNs
-        frames.addLast(Frame(timestampNs, bytes, width, height, rowStride, pixelStride))
+        frames.addLast(Frame(timestampNs, bytes, width, height, rowStride, pixelStride, captureMetadata))
         queuedBytes += bytes.size.toLong()
         acceptedFrames++
         if (queuedBytes > peakQueuedBytes) peakQueuedBytes = queuedBytes
