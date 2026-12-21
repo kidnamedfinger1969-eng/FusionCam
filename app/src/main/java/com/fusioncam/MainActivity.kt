@@ -427,6 +427,7 @@ class MainActivity : ComponentActivity() {
                 val zoomState = camera?.cameraInfo?.zoomState?.value
                 if (zoomState != null) {
                     zoomRatio = zoomRatio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+                    camera?.cameraControl?.setZoomRatio(zoomRatio)
                     zoomSeekBar.progress = (((zoomRatio - zoomState.minZoomRatio) / (zoomState.maxZoomRatio - zoomState.minZoomRatio).coerceAtLeast(0.001f)) * 1000f).toInt().coerceIn(0, 1000)
                     zoomLabel.text = String.format(Locale.US, "%.1f×", zoomRatio)
                 }
