@@ -1246,7 +1246,7 @@ class MainActivity : ComponentActivity() {
                 appendLine("RAW_SENSOR size entries found: $rawSizeCount")
                 appendLine()
                 appendLine("This is a capability inventory, not a successful capture test.")
-                append("FusionCam has not yet opened a RAW_SENSOR stream or saved a DNG file. ProRes RAW is a separate video format and is not created by this still-photo pipeline.")
+                append("FusionCam includes a Camera2 RAW_SENSOR capture path with timestamp-matched DNG writing, selectable advertised RAW sizes, and automatic-exposure compensation. Hardware capture and DNG output still require physical-device validation. ProRes RAW is a separate video format and is not created by this still-photo pipeline.")
             }
 
             AlertDialog.Builder(this)
