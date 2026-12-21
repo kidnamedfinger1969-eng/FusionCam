@@ -29,7 +29,7 @@ internal object RawSensorWhiteBalancer {
         }
         val redScale = camera2Gains[0] / greenGain
         val blueScale = camera2Gains[3] / greenGain
-        require(redScale.isFinite() && redScale > 0f && blueScale.isFinite() && blueScale > 0f) {
+        require(redScale.isFinite() && redScale >= Float.MIN_NORMAL &&\n            blueScale.isFinite() && blueScale >= Float.MIN_NORMAL) {
             "Normalized white-balance gains are outside the supported numeric range."
         }
         val balanced = image.pixels.copyOf()
