@@ -66,19 +66,19 @@ internal class RawSensorMosaicReader(
         val dynamicBlack = metadata?.dynamicBlackLevel
             ?.takeIf { it.size == 4 }
             ?.get(channel)
-            ?.takeIf { it.isFinite() }
+            ?.takeIf { it.isFinite() && it >= 0f }
         val staticBlack = frame.sensorFormat?.blackLevelOffsets
             ?.takeIf { it.size == 4 }
             ?.get(staticPatternIndex)
             ?.toFloat()
-            ?.takeIf { it.isFinite() }
+            ?.takeIf { it.isFinite() && it >= 0f }
         val black = dynamicBlack ?: staticBlack
             ?: throw IllegalStateException("RAW black-level calibration is unavailable.")
 
         val dynamicWhite = metadata?.dynamicWhiteLevel?.toFloat()
-            ?.takeIf { it.isFinite() && it > black }
+            ?.takeIf { it.isFinite() && it > 0f && it > black }
         val staticWhite = frame.sensorFormat?.whiteLevel?.toFloat()
-            ?.takeIf { it.isFinite() && it > black }
+            ?.takeIf { it.isFinite() && it > 0f && it > black }
         val white = dynamicWhite ?: staticWhite
             ?: throw IllegalStateException("RAW white-level calibration is unavailable or invalid.")
         return ((sample - black) / (white - black)).coerceIn(0f, 1f)
