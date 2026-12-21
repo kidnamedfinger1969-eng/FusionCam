@@ -369,6 +369,16 @@ class MainActivity : ComponentActivity() {
 
     // Physical volume keys can act as a camera shutter, matching the behavior
     // users expect from a dedicated camera app. Long-press repeats are ignored.
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val cameraReady = if (videoMode) videoCapture != null else imageCapture != null
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                hasCameraPermission() && (cameraReady || recording != null)
+            ) return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             val cameraReady = if (videoMode) videoCapture != null else imageCapture != null
