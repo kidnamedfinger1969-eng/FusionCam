@@ -520,8 +520,18 @@ class MainActivity : ComponentActivity() {
             }
             val output = MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
                 .setContentValues(values).build()
-            var pending = videoCapture?.output?.prepareRecording(this, output)?.withAudioEnabled()
-            recording = pending?.start(ContextCompat.getMainExecutor(this)) { event ->
+            val pending = try {
+                videoCapture?.output?.prepareRecording(this, output)?.withAudioEnabled()
+                    ?: throw IllegalStateException("Video capture is not ready. Please wait for the camera preview.")
+            } catch (e: Exception) {
+                pendingVideoStart = false
+                shutterButton.isEnabled = true
+                shutterButton.text = "●"
+                toast("Could not prepare video: ${e.message ?: "camera unavailable"}")
+                return
+            }
+            try {
+                recording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
                 if (event is VideoRecordEvent.Start) {
                     recordingStartedAt = android.os.SystemClock.elapsedRealtime()
                     shutterButton.text = "■ 00:00"
@@ -554,6 +564,15 @@ class MainActivity : ComponentActivity() {
                         hasCameraPermission() && !isFinishing && !isDestroyed
                     ) startCamera()
                 }
+                }
+            } catch (e: Exception) {
+                recording = null
+                pendingVideoStart = false
+                shutterButton.isEnabled = true
+                shutterButton.text = "●"
+                setRecordingVisual(false)
+                camera?.cameraControl?.enableTorch(videoMode && flashOn)
+                toast("Could not start video: ${e.message ?: "recording unavailable"}")
             }
         } else {
             timerTriggered = false
