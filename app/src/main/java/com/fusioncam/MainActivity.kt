@@ -32,6 +32,7 @@ import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import android.hardware.camera2.CaptureRequest
 import android.widget.NumberPicker
+import android.widget.ScrollView
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
@@ -986,7 +987,7 @@ class MainActivity : ComponentActivity() {
                 text = "Manual exposure locks automatic exposure. Manual focus and white-balance presets are applied through Camera2 interop when supported. The camera hardware may reject some combinations."
                 textSize = 11f; setTextColor(Color.LTGRAY); setPadding(0, 10, 0, 0)
             })
-            AlertDialog.Builder(this).setTitle("PRO CAMERA · MANUAL EXPOSURE").setView(content)
+            AlertDialog.Builder(this).setTitle("PRO CAMERA · MANUAL EXPOSURE").setView(ScrollView(this).apply { addView(content) })
                 .setNeutralButton("AUTO", null).setNegativeButton("CANCEL", null).setPositiveButton("APPLY", null)
                 .create().also { dialog ->
                     dialog.setOnShowListener {
