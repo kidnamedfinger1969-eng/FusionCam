@@ -1473,7 +1473,7 @@ class MainActivity : ComponentActivity() {
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 projection,
                 "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
-                arrayOf("FusionCam\\_%"),
+                arrayOf("FusionCam_%"),
                 "${MediaStore.Images.Media.DATE_ADDED} DESC"
             )?.use { cursor ->
                 if (cursor.moveToFirst()) {
