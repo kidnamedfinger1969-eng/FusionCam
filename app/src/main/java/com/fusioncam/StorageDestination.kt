@@ -162,7 +162,13 @@ internal object StorageDestination {
                     throw IOException("External copy verification failed for $displayName")
                 }
             }
-            sources.forEach { (sourceUri, _, _) -> resolver.delete(sourceUri, null, null) }
+            // Both external files are now complete and verified. Source deletion is
+            // best-effort: SAF providers can reject deletion independently, and
+            // rolling back the verified pair after deleting only one source could
+            // destroy the user's only remaining copy of that first capture.
+            sources.forEach { (sourceUri, _, _) ->
+                runCatching { resolver.delete(sourceUri, null, null) }
+            }
             true
         } catch (_: Exception) {
             created.forEach { runCatching { it.delete() } }
