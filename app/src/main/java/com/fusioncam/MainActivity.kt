@@ -30,6 +30,7 @@ import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
@@ -63,6 +64,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var flashButton: Button
     private lateinit var zoomLabel: TextView
     private lateinit var exposureLabel: TextView
+    private lateinit var videoQualityButton: Button
+    private var supportedVideoQualities: List<Quality> = emptyList()
+    private var selectedVideoQuality: Quality = Quality.FHD
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.CAMERA] == true) startCamera()
         else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
@@ -146,6 +150,13 @@ class MainActivity : ComponentActivity() {
         }
         panel.addView(exposure, LinearLayout.LayoutParams(-1, 26))
 
+        videoQualityButton = button("VIDEO QUALITY  ·  AUTO") { cycleVideoQuality() }.apply {
+            textSize = 11f
+            minHeight = 40
+            visibility = View.GONE
+        }
+        panel.addView(videoQualityButton, LinearLayout.LayoutParams(-1, 40))
+
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -205,10 +216,29 @@ class MainActivity : ComponentActivity() {
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                 .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
                 .build()
-            val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.FHD)).build()
-            videoCapture = VideoCapture.withOutput(recorder)
             val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
             try {
+                supportedVideoQualities = QualitySelector.getSupportedQualities(provider.getCameraInfo(selector))
+                if (supportedVideoQualities.isEmpty()) {
+                    selectedVideoQuality = Quality.FHD
+                    videoQualityButton.text = "VIDEO QUALITY  ·  UNSUPPORTED"
+                } else {
+                    if (selectedVideoQuality !in supportedVideoQualities) {
+                        selectedVideoQuality = when {
+                            Quality.FHD in supportedVideoQualities -> Quality.FHD
+                            Quality.HD in supportedVideoQualities -> Quality.HD
+                            else -> supportedVideoQualities.first()
+                        }
+                    }
+                    updateVideoQualityLabel()
+                }
+                val recorderSelector = if (supportedVideoQualities.isEmpty()) {
+                    QualitySelector.from(Quality.SD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))
+                } else {
+                    QualitySelector.from(selectedVideoQuality, FallbackStrategy.lowerQualityOrHigherThan(selectedVideoQuality))
+                }
+                val recorder = Recorder.Builder().setQualitySelector(recorderSelector).build()
+                videoCapture = VideoCapture.withOutput(recorder)
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
                 val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
@@ -272,7 +302,37 @@ class MainActivity : ComponentActivity() {
     private fun toggleMode() {
         videoMode = !videoMode
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
+        videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         shutterButton.text = if (videoMode) "●" else "●"
+    }
+
+    private fun updateVideoQualityLabel() {
+        val label = when (selectedVideoQuality) {
+            Quality.UHD -> "4K UHD"
+            Quality.FHD -> "1080p FHD"
+            Quality.HD -> "720p HD"
+            Quality.SD -> "SD"
+            else -> selectedVideoQuality.toString()
+        }
+        videoQualityButton.text = "VIDEO QUALITY  ·  " + label
+    }
+
+    private fun cycleVideoQuality() {
+        if (supportedVideoQualities.isEmpty()) {
+            toast("No supported video quality was reported by this camera.")
+            return
+        }
+        val ordered = listOf(Quality.UHD, Quality.FHD, Quality.HD, Quality.SD)
+            .filter { it in supportedVideoQualities }
+        if (ordered.isEmpty()) return
+        val current = ordered.indexOf(selectedVideoQuality).coerceAtLeast(0)
+        selectedVideoQuality = ordered[(current + 1) % ordered.size]
+        updateVideoQualityLabel()
+        if (recording != null) {
+            toast("Stop recording before changing video quality.")
+            return
+        }
+        startCamera()
     }
 
     private fun cycleFlash() {
