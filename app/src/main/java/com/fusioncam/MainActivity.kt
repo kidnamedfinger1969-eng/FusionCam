@@ -67,6 +67,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var exposureSeekBar: SeekBar
     private var exposureStepEv = 0f
     private lateinit var videoQualityButton: Button
+    private lateinit var photoQualityButton: Button
+    private var selectedJpegQuality = 100
     private var supportedVideoQualities: List<Quality> = emptyList()
     private var selectedVideoQuality: Quality = Quality.FHD
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -159,6 +161,12 @@ class MainActivity : ComponentActivity() {
         }
         panel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, 26))
 
+        photoQualityButton = button("PHOTO QUALITY  ·  MAX (100%)") { cyclePhotoQuality() }.apply {
+            textSize = 11f
+            minHeight = 40
+        }
+        panel.addView(photoQualityButton, LinearLayout.LayoutParams(-1, 40))
+
         videoQualityButton = button("VIDEO QUALITY  ·  AUTO") { cycleVideoQuality() }.apply {
             textSize = 11f
             minHeight = 40
@@ -222,6 +230,7 @@ class MainActivity : ComponentActivity() {
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
             imageCapture = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setJpegQuality(selectedJpegQuality)
                 .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
                 .build()
             val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
@@ -342,7 +351,26 @@ class MainActivity : ComponentActivity() {
         flashButton.text = if (videoMode) { if (flashOn) "TORCH ON" else "TORCH OFF" } else { if (flashOn) "FLASH ON" else "FLASH OFF" }
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
         shutterButton.text = if (videoMode) "●" else "●"
+    }
+
+    private fun cyclePhotoQuality() {
+        if (videoMode) return
+        selectedJpegQuality = when (selectedJpegQuality) {
+            100 -> 95
+            95 -> 85
+            else -> 100
+        }
+        val label = when (selectedJpegQuality) {
+            100 -> "MAX (100%)"
+            95 -> "HIGH (95%)"
+            else -> "STANDARD (85%)"
+        }
+        photoQualityButton.text = "PHOTO QUALITY  ·  $label"
+        // ImageCapture settings are immutable after construction; rebind the camera
+        // so the next photo uses the selected JPEG quality.
+        startCamera()
     }
 
     private fun updateVideoQualityLabel() {
