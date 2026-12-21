@@ -225,6 +225,7 @@ internal class RawCamera2CaptureController(
                             request: CaptureRequest,
                             result: TotalCaptureResult
                         ) {
+                            if (!captureInProgress || closed.get()) return
                             completedResult = result
                             writeWhenPairReady(chars)
                         }
@@ -234,7 +235,9 @@ internal class RawCamera2CaptureController(
                             request: CaptureRequest,
                             failure: CaptureFailure
                         ) {
-                            fail("RAW sensor capture failed (reason ${failure.reason}).")
+                            if (captureInProgress) {
+                                fail("RAW sensor capture failed (reason ${failure.reason}).")
+                            }
                         }
 
                         override fun onCaptureBufferLost(
@@ -243,7 +246,7 @@ internal class RawCamera2CaptureController(
                             target: Surface,
                             frameNumber: Long
                         ) {
-                            if (target == rawSurface) {
+                            if (captureInProgress && target == rawSurface) {
                                 fail("The camera lost the RAW image buffer for frame $frameNumber. Please try again.")
                             }
                         }
@@ -267,6 +270,12 @@ internal class RawCamera2CaptureController(
     }
 
     private fun handleImage(source: ImageReader) {
+        if (!captureInProgress || closed.get()) {
+            try {
+                source.acquireNextImage()?.close()
+            } catch (_: Exception) { }
+            return
+        }
         val image = try {
             source.acquireNextImage()
         } catch (error: Exception) {
