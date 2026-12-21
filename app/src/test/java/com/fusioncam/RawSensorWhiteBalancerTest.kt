@@ -3,6 +3,7 @@ package com.fusioncam
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class RawSensorWhiteBalancerTest {
@@ -47,5 +48,19 @@ class RawSensorWhiteBalancerTest {
     fun leavesImageUnchangedWhenFrameHasNoUsableWhiteBalanceMetadata() {
         val input = RawSensorDemosaicer.RgbImage(1, 1, floatArrayOf(0.2f, 0.3f, 0.4f))
         assertSame(input, RawSensorWhiteBalancer.applyIfAvailable(input, null))
+    }
+
+    @Test
+    fun rejectsMissingOrInvalidCamera2Gains() {
+        val input = RawSensorDemosaicer.RgbImage(1, 1, floatArrayOf(0.2f, 0.3f, 0.4f))
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorWhiteBalancer.apply(input, listOf(1f, 1f, 1f))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorWhiteBalancer.apply(input, listOf(1f, 0f, 1f, 1f))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorWhiteBalancer.apply(input, listOf(1f, Float.NaN, 1f, 1f))
+        }
     }
 }
