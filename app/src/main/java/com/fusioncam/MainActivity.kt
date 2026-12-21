@@ -809,7 +809,7 @@ class MainActivity : ComponentActivity() {
                     shutterButton.text = "●"
                     if (externalPhotoFile != null) {
                         copyExternalCaptureAsync(
-                            externalPhotoFile, "Pictures/FusionCam", externalPhotoFile.name, "image/jpeg",
+                            externalPhotoFile, "Pictures/FusionCam", values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME), "image/jpeg",
                             "Photo saved to selected external storage",
                             "Photo captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
                         )
@@ -1527,11 +1527,9 @@ class MainActivity : ComponentActivity() {
         check(directory.isDirectory || directory.mkdirs()) {
             "Could not create the internal recovery folder."
         }
-        return File(directory, displayName).also { target ->
-            check(!target.exists() || target.delete()) {
-                "Could not replace an unfinished staged capture."
-            }
-        }
+        // Multiple captures can happen within one second. Never reuse a
+        // staging filename: an older failed copy may still need recovery.
+        return File(directory, "${java.util.UUID.randomUUID()}_$displayName")
     }
 
     /** Copies completed media to removable storage without blocking the camera/UI thread. */
