@@ -68,7 +68,8 @@ internal class RawCaptureMetadataCache(private val maxEntries: Int = 32) {
         val matchedFrames: Long,
         val unmatchedFrames: Long,
         val evictedResults: Long,
-        val invalidResults: Long
+        val invalidResults: Long,
+        val duplicateResults: Long
     )
 
     private val lock = Any()
@@ -77,6 +78,7 @@ internal class RawCaptureMetadataCache(private val maxEntries: Int = 32) {
     private var unmatchedFrames = 0L
     private var evictedResults = 0L
     private var invalidResults = 0L
+    private var duplicateResults = 0L
 
     init {
         require(maxEntries > 0) { "maxEntries must be greater than zero." }
@@ -85,6 +87,13 @@ internal class RawCaptureMetadataCache(private val maxEntries: Int = 32) {
     fun record(metadata: RawCaptureMetadata?) = synchronized(lock) {
         if (metadata == null || metadata.sensorTimestampNs <= 0L) {
             invalidResults++
+            return@synchronized
+        }
+        // Never replace metadata already recorded for this sensor frame.
+        // A duplicate timestamp is ambiguous and must not silently change
+        // which exposure/colour values will be joined to the RAW image.
+        if (results.containsKey(metadata.sensorTimestampNs)) {
+            duplicateResults++
             return@synchronized
         }
         results[metadata.sensorTimestampNs] = metadata
@@ -98,7 +107,7 @@ internal class RawCaptureMetadataCache(private val maxEntries: Int = 32) {
         }
     }
 
-    /** Non-counting lookup for asynchronous image delivery; a result may still arrive later. */
+    /** Lookup that leaves misses uncounted because the result may arrive later. */
     fun takeIfAvailable(sensorTimestampNs: Long): RawCaptureMetadata? = synchronized(lock) {
         results.remove(sensorTimestampNs)?.also { matchedFrames++ }
     }
@@ -113,6 +122,6 @@ internal class RawCaptureMetadataCache(private val maxEntries: Int = 32) {
     fun clear() = synchronized(lock) { results.clear() }
 
     fun stats(): Stats = synchronized(lock) {
-        Stats(results.size, matchedFrames, unmatchedFrames, evictedResults, invalidResults)
+        Stats(results.size, matchedFrames, unmatchedFrames, evictedResults, invalidResults, duplicateResults)
     }
 }
