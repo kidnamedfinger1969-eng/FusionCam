@@ -44,15 +44,34 @@ internal class RawSensorDemosaicer(
         require(width >= 2 && height >= 2) {
             "Bayer demosaicing requires at least a 2x2 image."
         }
-        val outputSize = width.toLong() * height.toLong() * 3L
-        require(outputSize <= Int.MAX_VALUE) { "Demosaiced image is too large for a single JVM array." }
+        val pixelCount = width.toLong() * height.toLong()
+        val outputSize = pixelCount * 3L
+        require(outputSize <= Int.MAX_VALUE && pixelCount <= Int.MAX_VALUE) {
+            "Demosaiced image is too large for a single JVM array."
+        }
+
+        // Calibrate each mosaic sample and resolve its CFA colour once. The
+        // previous inner loop repeatedly decoded strides, black levels and CFA
+        // positions for every neighbouring output pixel. On full-resolution
+        // RAW frames that multiplied sensor reads and metadata work needlessly.
+        val mosaic = FloatArray(pixelCount.toInt())
+        val colours = ByteArray(pixelCount.toInt())
+        for (y in 0 until height) {
+            var index = y * width
+            for (x in 0 until width) {
+                mosaic[index] = reader.normalizedSampleAt(x, y)
+                colours[index] = reader.colorAt(x, y).ordinal.toByte()
+                index++
+            }
+        }
+
         val output = FloatArray(outputSize.toInt())
         for (y in 0 until height) {
             for (x in 0 until width) {
                 val offset = (y * width + x) * 3
-                output[offset] = interpolate(x, y, RawSensorMosaicReader.SiteColor.RED)
-                output[offset + 1] = interpolate(x, y, RawSensorMosaicReader.SiteColor.GREEN)
-                output[offset + 2] = interpolate(x, y, RawSensorMosaicReader.SiteColor.BLUE)
+                output[offset] = interpolate(x, y, RawSensorMosaicReader.SiteColor.RED, mosaic, colours)
+                output[offset + 1] = interpolate(x, y, RawSensorMosaicReader.SiteColor.GREEN, mosaic, colours)
+                output[offset + 2] = interpolate(x, y, RawSensorMosaicReader.SiteColor.BLUE, mosaic, colours)
             }
         }
         return RgbImage(width, height, output)
@@ -61,7 +80,9 @@ internal class RawSensorDemosaicer(
     private fun interpolate(
         x: Int,
         y: Int,
-        target: RawSensorMosaicReader.SiteColor
+        target: RawSensorMosaicReader.SiteColor,
+        mosaic: FloatArray,
+        colours: ByteArray
     ): Float {
         var nearestDistance = Int.MAX_VALUE
         var sum = 0f
@@ -72,19 +93,22 @@ internal class RawSensorDemosaicer(
         val bottom = minOf(reader.height - 1, y + SEARCH_RADIUS)
 
         for (sampleY in top..bottom) {
+            var sampleIndex = sampleY * reader.width + left
             for (sampleX in left..right) {
-                if (reader.colorAt(sampleX, sampleY) != target) continue
-                val dx = sampleX - x
-                val dy = sampleY - y
-                val distance = dx * dx + dy * dy
-                if (distance < nearestDistance) {
-                    nearestDistance = distance
-                    sum = reader.normalizedSampleAt(sampleX, sampleY)
-                    count = 1
-                } else if (distance == nearestDistance) {
-                    sum += reader.normalizedSampleAt(sampleX, sampleY)
-                    count++
+                if (colours[sampleIndex].toInt() == target.ordinal) {
+                    val dx = sampleX - x
+                    val dy = sampleY - y
+                    val distance = dx * dx + dy * dy
+                    if (distance < nearestDistance) {
+                        nearestDistance = distance
+                        sum = mosaic[sampleIndex]
+                        count = 1
+                    } else if (distance == nearestDistance) {
+                        sum += mosaic[sampleIndex]
+                        count++
+                    }
                 }
+                sampleIndex++
             }
         }
 
