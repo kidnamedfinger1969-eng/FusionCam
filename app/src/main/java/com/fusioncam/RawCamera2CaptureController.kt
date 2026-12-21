@@ -43,7 +43,7 @@ internal class RawCamera2CaptureController(
 
     interface Listener {
         fun onReady(rawSize: Size)
-        fun onSaved(dngUri: android.net.Uri, jpegUri: android.net.Uri)
+        fun onSaved(dngUri: android.net.Uri, jpegUri: android.net.Uri, externalCopyFailed: Boolean)
         fun onError(message: String)
     }
 
@@ -368,15 +368,17 @@ internal class RawCamera2CaptureController(
             dngUri = savedDngUri
             val savedJpegUri = RawDngWriter.saveJpeg(appContext, jpeg)
             jpegUri = savedJpegUri
-            if (StorageDestination.mode(appContext) == StorageDestination.MODE_EXTERNAL &&
-                !StorageDestination.copyMediaPairToExternal(appContext, savedDngUri, savedJpegUri)
-            ) {
-                throw IllegalStateException("Could not copy the RAW + JPEG pair to the selected external storage. Check that it is connected and writable.")
-            }
-            listener.onSaved(savedDngUri, savedJpegUri)
+
+            // External storage is a secondary destination. If it is missing or
+            // unwritable, preserve the complete internal pair rather than
+            // deleting the only copies the user has.
+            val externalCopyFailed =
+                StorageDestination.mode(appContext) == StorageDestination.MODE_EXTERNAL &&
+                    !StorageDestination.copyMediaPairToExternal(appContext, savedDngUri, savedJpegUri)
+
+            listener.onSaved(savedDngUri, savedJpegUri, externalCopyFailed)
         } catch (error: Exception) {
-            // Treat the pair atomically from the user's perspective: do not
-            // leave a partial MediaStore pair if writing or external copy fails.
+            // Only a failure while creating the internal pair reaches here.
             dngUri?.let { appContext.contentResolver.delete(it, null, null) }
             jpegUri?.let { appContext.contentResolver.delete(it, null, null) }
             fail("Could not save the matched RAW + JPEG pair: ${error.message ?: error.javaClass.simpleName}")
