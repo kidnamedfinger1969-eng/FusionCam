@@ -21,12 +21,17 @@ internal object RawSensorWhiteBalancer {
             "Camera2 white-balance gains must be finite and greater than zero."
         }
 
-        val greenGain = (camera2Gains[1] + camera2Gains[2]) * 0.5f
+        // Halve before adding so two large but finite green gains cannot
+        // overflow while calculating their average.
+        val greenGain = camera2Gains[1] * 0.5f + camera2Gains[2] * 0.5f
         require(greenGain.isFinite() && greenGain > 0f) {
             "Average green white-balance gain is invalid."
         }
         val redScale = camera2Gains[0] / greenGain
         val blueScale = camera2Gains[3] / greenGain
+        require(redScale.isFinite() && redScale > 0f && blueScale.isFinite() && blueScale > 0f) {
+            "Normalized white-balance gains are outside the supported numeric range."
+        }
         val balanced = image.pixels.copyOf()
 
         var index = 0
@@ -45,7 +50,18 @@ internal object RawSensorWhiteBalancer {
         metadata: RawCaptureMetadata?
     ): RawSensorDemosaicer.RgbImage =
         metadata?.colorCorrectionGains
-            ?.takeIf { it.size == 4 }
+            ?.takeIf(::hasUsableGains)
             ?.let { apply(image, it) }
             ?: image
+
+    /** Malformed optional HAL metadata must not abort the still-image pipeline. */
+    private fun hasUsableGains(gains: List<Float>): Boolean {
+        if (gains.size != 4 || gains.any { !it.isFinite() || it <= 0f }) return false
+        val greenGain = gains[1] * 0.5f + gains[2] * 0.5f
+        if (!greenGain.isFinite() || greenGain <= 0f) return false
+        val redScale = gains[0] / greenGain
+        val blueScale = gains[3] / greenGain
+        return redScale.isFinite() && redScale > 0f &&
+            blueScale.isFinite() && blueScale > 0f
+    }
 }
