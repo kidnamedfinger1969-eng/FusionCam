@@ -27,6 +27,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - The current CameraX 1.4.1 Recorder path uses the codec/container selected by CameraX; this app version does not expose a selectable HEVC/ProRes codec setting.
 - ProRes, ProRes RAW, and uncompressed RAW video are not implemented. They must not be inferred from a high-bitrate MP4 setting.
 - The experimental RAW_SENSOR acquisition path now records a bounded subset of Camera2 capture metadata (sensor timestamp, exposure time, ISO, frame duration, rolling-shutter skew, lens aperture/focal length, and AE/AF/AWB states) and joins results to RAW images using exact sensor timestamps. If an image arrives first, its exact-timestamp metadata can be attached later while the frame remains queued; callback order is never used to guess a match. Frames already consumed or evicted cannot receive late metadata.
+- Each staged RAW frame also carries a camera-static sensor descriptor: pixel-array and active-array bounds, CFA/color-filter arrangement, per-site black-level offsets, white level, and selected RAW output dimensions. Plane row/pixel strides are validated against frame geometry before large allocations.
 - This metadata-aware staging layer is still not a recorder: there is no ProRes RAW encoder, ProRes RAW bitstream writer, audio muxer, finalized media container, or completed long-duration capture path.
 - Actual supported resolution, frame rate, bitrate, audio behavior, thermal stability, and output quality still require physical Samsung Galaxy A54 testing.
 
