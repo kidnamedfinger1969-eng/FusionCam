@@ -73,6 +73,7 @@ internal object StorageDestination {
     ): Boolean {
         if (!source.isFile || source.length() <= 0L) return false
         val selectedTree = treeUri(context) ?: return false
+        var createdTarget: DocumentFile? = null
         return try {
             val root = DocumentFile.fromTreeUri(context, selectedTree) ?: return false
             if (!root.canWrite()) return false
@@ -82,17 +83,19 @@ internal object StorageDestination {
                     ?: folder.createDirectory(segment)
                     ?: throw IOException("Could not create folder $segment")
             }
-            folder.findFile(displayName)?.delete()
-            val target = folder.createFile(mimeType, displayName)
-                ?: throw IOException("Could not create destination file")
-            val output = context.contentResolver.openOutputStream(target.uri, "w")
-                ?: throw IOException("Could not open destination file")
-            output.use { destination ->
-                source.inputStream().use { input -> input.copyTo(destination) }
+            val target = createUniqueFile(folder, mimeType, displayName)
+            createdTarget = target
+            val copiedBytes = context.contentResolver.openOutputStream(target.uri, "w")
+                ?.use { destination ->
+                    source.inputStream().use { input -> input.copyTo(destination) }
+                } ?: throw IOException("Could not open destination file")
+            if (copiedBytes != source.length() || target.length() != source.length()) {
+                throw IOException("External copy verification failed")
             }
             if (!source.delete()) source.deleteOnExit()
             true
         } catch (_: Exception) {
+            createdTarget?.let { runCatching { it.delete() } }
             false
         }
     }
@@ -130,15 +133,22 @@ internal object StorageDestination {
                         ?: folder.createDirectory(segment)
                         ?: throw IOException("Could not create folder $segment")
                 }
-                folder.findFile(displayName)?.delete()
-                val target = folder.createFile(mimeType, displayName)
-                    ?: throw IOException("Could not create $displayName")
+                val target = createUniqueFile(folder, mimeType, displayName)
                 created += target
+                val expectedBytes = resolver.openAssetFileDescriptor(sourceUri, "r")
+                    ?.use { it.length } ?: -1L
                 val input = resolver.openInputStream(sourceUri)
                     ?: throw IOException("Could not read completed capture.")
                 val output = resolver.openOutputStream(target.uri, "w")
                     ?: throw IOException("Could not write completed capture.")
-                input.use { source -> output.use { destination -> source.copyTo(destination) } }
+                val copiedBytes = input.use { source ->
+                    output.use { destination -> source.copyTo(destination) }
+                }
+                if (expectedBytes >= 0L &&
+                    (copiedBytes != expectedBytes || target.length() != expectedBytes)
+                ) {
+                    throw IOException("External copy verification failed for $displayName")
+                }
             }
             sources.forEach { (sourceUri, _, _) -> resolver.delete(sourceUri, null, null) }
             true
@@ -146,6 +156,28 @@ internal object StorageDestination {
             created.forEach { runCatching { it.delete() } }
             false
         }
+    }
+
+    /**
+     * Never deletes an existing user file to resolve a name collision. Keep the
+     * original extension and choose the first available numbered filename.
+     */
+    private fun createUniqueFile(
+        folder: DocumentFile,
+        mimeType: String,
+        requestedName: String
+    ): DocumentFile {
+        val dot = requestedName.lastIndexOf('.')
+        val base = if (dot > 0) requestedName.substring(0, dot) else requestedName
+        val extension = if (dot > 0) requestedName.substring(dot) else ""
+        var candidate = requestedName
+        var suffix = 1
+        while (folder.findFile(candidate) != null) {
+            candidate = "$base ($suffix)$extension"
+            suffix++
+        }
+        return folder.createFile(mimeType, candidate)
+            ?: throw IOException("Could not create $candidate")
     }
 
     fun displayName(context: Context): String {
