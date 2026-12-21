@@ -1436,9 +1436,11 @@ class MainActivity : ComponentActivity() {
             fun count(bytesPerItem: Long): String = (available / bytesPerItem).toString()
 
             val destination = StorageDestination.displayName(this)
+            val pendingCount = pendingExternalCaptureFiles().size
             val report = buildString {
                 appendLine("SAVE DESTINATION")
                 appendLine(destination)
+                appendLine("Pending recovery captures: $pendingCount")
                 appendLine()
                 appendLine("INTERNAL PHONE STORAGE")
                 appendLine("Available: ${android.text.format.Formatter.formatFileSize(this@MainActivity, available)}")
@@ -1457,12 +1459,79 @@ class MainActivity : ComponentActivity() {
             AlertDialog.Builder(this)
                 .setTitle("STORAGE · CAPACITY")
                 .setMessage(report)
+                .setNegativeButton("RECOVER PENDING") { _, _ -> showPendingExternalRecoveryDialog() }
                 .setNeutralButton("CHANGE SAVE LOCATION") { _, _ -> showStorageDestinationDialog() }
                 .setPositiveButton("CLOSE", null)
                 .show()
         } catch (error: Exception) {
             toast("Could not read available storage.")
         }
+    }
+
+    /**
+     * Lists private staging files left behind when a removable-storage copy
+     * could not complete. Files are only removed by StorageDestination after
+     * a verified successful copy.
+     */
+    private fun pendingExternalCaptureFiles(): List<File> {
+        val directory = File(filesDir, "pending_external")
+        return directory.listFiles()
+            ?.filter { it.isFile && it.length() > 0L &&
+                (it.extension.equals("jpg", true) || it.extension.equals("mp4", true)) }
+            ?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
+    }
+
+    private fun showPendingExternalRecoveryDialog() {
+        val pendingFiles = pendingExternalCaptureFiles()
+        if (pendingFiles.isEmpty()) {
+            toast("No pending captures need recovery.")
+            return
+        }
+        if (StorageDestination.mode(this) != StorageDestination.MODE_EXTERNAL ||
+            StorageDestination.treeUri(this) == null
+        ) {
+            AlertDialog.Builder(this)
+                .setTitle("RECOVER PENDING CAPTURES")
+                .setMessage("Choose an SD card or USB folder as the save destination before recovering these files. The originals remain safely inside FusionCam until copying succeeds.")
+                .setPositiveButton("CHOOSE STORAGE") { _, _ -> showStorageDestinationDialog() }
+                .setNegativeButton("CLOSE", null)
+                .show()
+            return
+        }
+
+        val labels = pendingFiles.map { file ->
+            val type = if (file.extension.equals("mp4", true)) "VIDEO" else "PHOTO"
+            "$type · ${file.name.substringAfter('_', file.name)} · ${android.text.format.Formatter.formatFileSize(this, file.length())}"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("PENDING CAPTURES · ${pendingFiles.size}")
+            .setItems(labels) { _, which ->
+                val source = pendingFiles[which]
+                val isVideo = source.extension.equals("mp4", true)
+                val displayName = source.name.substringAfter('_', source.name)
+                val folder = if (isVideo) "Movies/FusionCam" else "Pictures/FusionCam"
+                val mimeType = if (isVideo) "video/mp4" else "image/jpeg"
+                toast("Recovering capture to selected external storage…")
+                try {
+                    storageExecutor.execute {
+                        val copied = StorageDestination.copyCaptureToExternal(
+                            applicationContext, source, folder, displayName, mimeType
+                        )
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                toast(if (copied) "Capture recovered successfully." else "Recovery failed. The original remains inside FusionCam.")
+                                if (copied) showPendingExternalRecoveryDialog()
+                            }
+                        }
+                    }
+                } catch (_: java.util.concurrent.RejectedExecutionException) {
+                    toast("Recovery could not start. The original remains inside FusionCam.")
+                }
+            }
+            .setNegativeButton("CLOSE", null)
+            .show()
     }
 
     private fun showStorageDestinationDialog() {
