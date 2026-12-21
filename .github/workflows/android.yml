@@ -19,12 +19,15 @@ jobs:
           java-version: "17"
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools, platforms;android-35, build-tools;35.0.0'
       - name: Build debug APK
         run: |
-          chmod +x ./gradlew 2>/dev/null || true
-          if [ -f ./gradlew ]; then ./gradlew --no-daemon assembleDebug; else
-            mkdir -p gradle/wrapper
-            curl -L https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew --no-daemon assembleDebug
+          else
+            curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
             unzip -q /tmp/gradle.zip -d /tmp
             /tmp/gradle-8.9/bin/gradle --no-daemon assembleDebug
           fi
