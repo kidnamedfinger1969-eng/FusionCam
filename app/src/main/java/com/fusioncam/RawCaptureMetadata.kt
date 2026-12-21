@@ -1,6 +1,7 @@
 package com.fusioncam
 
 import android.hardware.camera2.CaptureResult
+import android.os.Build
 
 /**
  * Small, immutable subset of per-frame Camera2 metadata needed by a future
@@ -27,7 +28,9 @@ internal data class RawCaptureMetadata(
                 exposureTimeNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
                 sensitivityIso = result.get(CaptureResult.SENSOR_SENSITIVITY),
                 frameDurationNs = result.get(CaptureResult.SENSOR_FRAME_DURATION),
-                rollingShutterSkewNs = result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW),
+                rollingShutterSkewNs = if (Build.VERSION.SDK_INT >= 28) {
+                    result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW)
+                } else null,
                 aperture = result.get(CaptureResult.LENS_APERTURE),
                 focalLengthMm = result.get(CaptureResult.LENS_FOCAL_LENGTH),
                 aeState = result.get(CaptureResult.CONTROL_AE_STATE),
