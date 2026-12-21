@@ -61,6 +61,7 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var cameraExecutor: ExecutorService
+    private val storageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private var camera: Camera? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var rawCaptureController: RawCamera2CaptureController? = null
@@ -733,9 +734,11 @@ class MainActivity : ComponentActivity() {
                     setRecordingVisual(false)
                     if (!event.hasError()) {
                         if (externalVideoFile != null) {
-                            val copied = StorageDestination.copyCaptureToExternal(this@MainActivity, externalVideoFile, "Movies/FusionCam", name, "video/mp4")
-                            if (copied) toast("Video saved to selected external storage")
-                            else toast("Video captured, but external storage copy failed; temporary file retained in app cache.")
+                            copyExternalCaptureAsync(
+                                externalVideoFile, "Movies/FusionCam", name, "video/mp4",
+                                "Video saved to selected external storage",
+                                "Video captured, but external storage copy failed; temporary file retained in app cache."
+                            )
                         } else toast("Video saved to Movies/FusionCam")
                     } else {
                         externalVideoFile?.delete()
@@ -783,9 +786,11 @@ class MainActivity : ComponentActivity() {
                     shutterButton.isEnabled = true
                     shutterButton.text = "●"
                     if (externalPhotoFile != null) {
-                        val copied = StorageDestination.copyCaptureToExternal(this@MainActivity, externalPhotoFile, "Pictures/FusionCam", externalPhotoFile.name, "image/jpeg")
-                        if (copied) toast("Photo saved to selected external storage")
-                        else toast("Photo captured, but external storage copy failed; temporary file retained in app cache.")
+                        copyExternalCaptureAsync(
+                            externalPhotoFile, "Pictures/FusionCam", externalPhotoFile.name, "image/jpeg",
+                            "Photo saved to selected external storage",
+                            "Photo captured, but external storage copy failed; temporary file retained in app cache."
+                        )
                     } else toast("Photo saved to Pictures/FusionCam")
                 }
                 override fun onError(exception: ImageCaptureException) = runOnUiThread {
@@ -1443,6 +1448,25 @@ class MainActivity : ComponentActivity() {
         try { startActivity(intent) } catch (_: Exception) { toast("No gallery app found") }
     }
 
+    /** Copies completed media to removable storage without blocking the camera/UI thread. */
+    private fun copyExternalCaptureAsync(
+        source: File,
+        relativeFolder: String,
+        displayName: String,
+        mimeType: String,
+        successMessage: String,
+        failureMessage: String
+    ) {
+        storageExecutor.execute {
+            val copied = StorageDestination.copyCaptureToExternal(
+                applicationContext, source, relativeFolder, displayName, mimeType
+            )
+            runOnUiThread {
+                toast(if (copied) successMessage else failureMessage)
+            }
+        }
+    }
+
     private fun hasCameraPermission() = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     private fun stamp() = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
@@ -1505,6 +1529,7 @@ class MainActivity : ComponentActivity() {
         videoCapture = null
         cameraProvider = null
         cameraExecutor.shutdown()
+        storageExecutor.shutdown()
         super.onDestroy()
     }
 }
