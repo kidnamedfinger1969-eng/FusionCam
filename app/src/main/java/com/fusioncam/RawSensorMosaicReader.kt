@@ -71,7 +71,7 @@ internal class RawSensorMosaicReader(
     /** Maps a CFA site to Camera2's R, G_even, G_odd, B calibration order. */
     private fun dynamicBlackLevelChannelAt(x: Int, y: Int): Int = when (colorAt(x, y)) {
         SiteColor.RED -> 0
-        SiteColor.GREEN -> if (y and 1 == 0) 1 else 2
+        SiteColor.GREEN -> if (y % 2 == 0) 1 else 2
         SiteColor.BLUE -> 3
     }
 
