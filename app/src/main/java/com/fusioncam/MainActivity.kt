@@ -342,7 +342,7 @@ class MainActivity : ComponentActivity() {
             visibility = if (videoMode) View.VISIBLE else View.GONE
         }
         videoBitrateButton = pill("BITRATE · AUTO") { cycleVideoBitrate() }
-        videoPauseButton = pill("Ⅱ  PAUSE").apply {
+        videoPauseButton = pill("Ⅱ  PAUSE") { toggleVideoPause() }.apply {
             isEnabled = false
             alpha = 0.45f
             setOnClickListener { toggleVideoPause() }
