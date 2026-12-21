@@ -398,6 +398,7 @@ class MainActivity : ComponentActivity() {
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
+        timerButton.visibility = if (videoMode) View.GONE else View.VISIBLE
         shutterButton.text = if (videoMode) "●" else "●"
     }
 
