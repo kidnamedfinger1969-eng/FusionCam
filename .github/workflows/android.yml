@@ -40,7 +40,7 @@ jobs:
             ./gradlew --no-daemon assembleDebug
           else
             curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
-            unzip -q /tmp/gradle.zip -d /tmp
+            unzip -oq /tmp/gradle.zip -d /tmp
             /tmp/gradle-8.9/bin/gradle --no-daemon assembleDebug
           fi
       - name: Upload APK
