@@ -79,4 +79,43 @@ class RawVideoFrameBufferTest {
         assertNull(buffer.poll())
         assertEquals(0, buffer.stats().queuedFrames)
     }
+
+    @Test
+    fun clearReleasesQueuedBytesAndAllowsBufferReuse() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 3, maxBytes = 8)
+        assertTrue(buffer.offer(1L, byteArrayOf(1, 2, 3, 4)))
+        assertTrue(buffer.offer(2L, byteArrayOf(5, 6)))
+        assertEquals(6L, buffer.stats().queuedBytes)
+
+        buffer.clear()
+
+        assertEquals(0, buffer.stats().queuedFrames)
+        assertEquals(0L, buffer.stats().queuedBytes)
+        assertNull(buffer.poll())
+        assertTrue(buffer.offer(3L, byteArrayOf(7, 8)))
+        assertEquals(3L, buffer.poll()?.timestampNs)
+        buffer.close()
+    }
+
+    @Test
+    fun emptyFramesAreRejectedAndCounted() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = 8)
+        assertFalse(buffer.offer(1L, byteArrayOf()))
+        assertEquals(1L, buffer.stats().rejectedFrames)
+        assertEquals(0, buffer.stats().queuedFrames)
+        buffer.close()
+    }
+
+    @Test
+    fun peakQueuedBytesNeverExceedsConfiguredBudget() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 10, maxBytes = 5)
+        assertTrue(buffer.offer(1L, byteArrayOf(1, 1, 1)))
+        assertTrue(buffer.offer(2L, byteArrayOf(2, 2, 2)))
+        val stats = buffer.stats()
+        assertTrue(stats.queuedBytes <= 5L)
+        assertTrue(stats.peakQueuedBytes <= 5L)
+        assertEquals(1L, stats.evictedFrames)
+        buffer.close()
+    }
+
 }
