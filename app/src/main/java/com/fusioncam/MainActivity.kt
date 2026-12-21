@@ -38,6 +38,7 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.ExecutorService
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private var flashOn = false
     private var zoomRatio = 1f
     private var exposureIndex = 0
+    private var pendingVideoStart = false
     private lateinit var modeButton: Button
     private lateinit var shutterButton: Button
     private lateinit var flashButton: Button
@@ -63,11 +65,22 @@ class MainActivity : ComponentActivity() {
     private lateinit var exposureLabel: TextView
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.CAMERA] == true) startCamera()
-        else toast("Camera permission is required for FusionCam.")
+        else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
+        if (pendingVideoStart) {
+            pendingVideoStart = false
+            if (result[Manifest.permission.RECORD_AUDIO] == true && hasCameraPermission()) {
+                captureOrRecord()
+            } else {
+                toast("Microphone permission is needed to record video with audio.")
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
         cameraExecutor = Executors.newSingleThreadExecutor()
         buildCameraUi()
         if (hasCameraPermission()) startCamera() else permissions.launch(arrayOf(Manifest.permission.CAMERA))
@@ -87,7 +100,10 @@ class MainActivity : ComponentActivity() {
             setPadding(16, 18, 16, 12)
             setBackgroundColor(0x66000000)
         }
-        flashButton = button("FLASH OFF") { cycleFlash() }
+        flashButton = button("FLASH OFF") { cycleFlash() }.apply {
+            textSize = 11f
+            minHeight = 48
+        }
         val title = text("FUSIONCAM", 17f, Color.WHITE).apply { gravity = Gravity.CENTER }
         val switch = button("↺") { switchCamera() }
         top.addView(flashButton, LinearLayout.LayoutParams(0, 48, 1f))
@@ -98,8 +114,8 @@ class MainActivity : ComponentActivity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(12, 6, 12, 24)
-            setBackgroundColor(0x99000000.toInt())
+            setPadding(12, 8, 12, 12)
+            setBackgroundColor(0xCC101010.toInt())
         }
         zoomLabel = text("1.0×", 14f, Color.WHITE)
         panel.addView(zoomLabel)
@@ -134,7 +150,10 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        modeButton = button("PHOTO") { toggleMode() }
+        modeButton = button("PHOTO  ▾") { toggleMode() }.apply {
+            textSize = 14f
+            minHeight = 52
+        }
         shutterButton = button("●") { captureOrRecord() }.apply {
             textSize = 30f
             setTextColor(Color.WHITE)
@@ -146,13 +165,7 @@ class MainActivity : ComponentActivity() {
         controls.addView(gallery, LinearLayout.LayoutParams(0, 52, 1f))
         panel.addView(controls)
         root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        root.setOnApplyWindowInsetsListener { _, insets ->
-            // Keep the bottom camera controls above Android navigation/gesture area.
-            panel.setPadding(12, 6, 12, maxOf(24, insets.systemWindowInsetBottom + 12))
-            insets
-        }
         setContentView(root)
-        root.requestApplyInsets()
 
         var lastPoint: MeteringPoint? = null
         previewView.setOnTouchListener { _, event ->
@@ -214,6 +227,7 @@ class MainActivity : ComponentActivity() {
                 return
             }
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                pendingVideoStart = true
                 permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                 return
             }
@@ -257,7 +271,7 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleMode() {
         videoMode = !videoMode
-        modeButton.text = if (videoMode) "VIDEO" else "PHOTO"
+        modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         shutterButton.text = if (videoMode) "●" else "●"
     }
 
