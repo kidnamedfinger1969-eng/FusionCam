@@ -157,6 +157,23 @@ class RawVideoFrameBufferTest {
     }
 
     @Test
+    fun rejectsHugeRawPlaneDimensionsWithoutOverflowingBoundsMath() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = 64)
+        assertFalse(
+            buffer.offerOwned(
+                1L, ByteArray(16),
+                width = 1,
+                height = Int.MAX_VALUE,
+                rowStride = Int.MAX_VALUE,
+                pixelStride = 1
+            )
+        )
+        assertEquals(1L, buffer.stats().rejectedFrames)
+        assertEquals(0, buffer.stats().queuedFrames)
+        buffer.close()
+    }
+
+    @Test
     fun rejectsRawPlanesWhoseStridesOrByteArrayCannotCoverAllPixels() {
         val buffer = RawVideoFrameBuffer(maxFrames = 4, maxBytes = 64)
 
