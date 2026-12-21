@@ -52,12 +52,17 @@ internal object RawDngWriter {
             }
         }
 
+        val creator = DngCreator(characteristics, captureResult)
         val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: throw IOException("MediaStore could not create the DNG destination.")
+        val uri = try {
+            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("MediaStore could not create the DNG destination.")
+        } catch (error: Exception) {
+            creator.close()
+            throw error
+        }
 
         var published = false
-        val creator = DngCreator(characteristics, captureResult)
         try {
             val output = resolver.openOutputStream(uri, "w")
                 ?: throw IOException("Could not open the DNG destination.")
