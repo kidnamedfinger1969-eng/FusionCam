@@ -102,6 +102,21 @@ class MainActivity : ComponentActivity() {
     private var selectedBitrateMode = 0 // 0 = CameraX automatic, 1 = high, 2 = maximum target
     private var recordingPaused = false
     private var recordedDurationNanos = 0L
+    private val externalStoragePicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            try {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                contentResolver.takePersistableUriPermission(uri, flags)
+                StorageDestination.setExternal(this, uri)
+                toast("External storage selected. Capture saving is being connected to this destination.")
+            } catch (error: Exception) {
+                StorageDestination.clearExternal(this)
+                toast("Could not access that storage device: ${error.message ?: "permission unavailable"}")
+            }
+        }
+    }
+
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.CAMERA] == true && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) startCamera()
         else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
@@ -1342,11 +1357,14 @@ class MainActivity : ComponentActivity() {
             val standardVideoPerMinute = 300L * 1024L * 1024L
             val rawVideoPerMinute = 3L * 1024L * 1024L * 1024L
 
-            fun count(bytesPerItem: Long): String =
-                (available / bytesPerItem).toString()
+            fun count(bytesPerItem: Long): String = (available / bytesPerItem).toString()
 
+            val destination = StorageDestination.displayName(this)
             val report = buildString {
-                appendLine("PHONE STORAGE")
+                appendLine("SAVE DESTINATION")
+                appendLine(destination)
+                appendLine()
+                appendLine("INTERNAL PHONE STORAGE")
                 appendLine("Available: ${android.text.format.Formatter.formatFileSize(this@MainActivity, available)}")
                 appendLine("Total: ${android.text.format.Formatter.formatFileSize(this@MainActivity, total)}")
                 appendLine()
@@ -1356,13 +1374,14 @@ class MainActivity : ComponentActivity() {
                 appendLine("Standard video: about ${count(standardVideoPerMinute)} minutes")
                 appendLine("RAW video planning: about ${count(rawVideoPerMinute)} minutes")
                 appendLine()
-                appendLine("Estimates use planning averages, not measured FusionCam file sizes. Actual sizes depend on scene detail, resolution, frame rate and compression.")
+                appendLine("Estimates use planning averages, not measured FusionCam file sizes.")
                 append("RAW video is a future planning estimate only; FusionCam does not currently record RAW video or ProRes RAW.")
             }
 
             AlertDialog.Builder(this)
                 .setTitle("STORAGE · CAPACITY")
                 .setMessage(report)
+                .setNeutralButton("CHANGE SAVE LOCATION") { _, _ -> showStorageDestinationDialog() }
                 .setPositiveButton("CLOSE", null)
                 .show()
         } catch (error: Exception) {
@@ -1370,7 +1389,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openGallery() {
+    private fun showStorageDestinationDialog() {
+        val choices = arrayOf("Internal storage", "External storage (SD card / USB drive)")
+        val selected = if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) 1 else 0
+        AlertDialog.Builder(this)
+            .setTitle("SAVE LOCATION")
+            .setSingleChoiceItems(choices, selected) { dialog, which ->
+                if (which == 0) {
+                    StorageDestination.setInternal(this)
+                    dialog.dismiss()
+                    toast("Internal storage selected.")
+                } else {
+                    dialog.dismiss()
+                    externalStoragePicker.launch(StorageDestination.treeUri(this))
+                }
+            }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
+\n    private fun openGallery() {
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
             setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
