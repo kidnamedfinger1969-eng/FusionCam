@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var videoQualityButton: Button
     private lateinit var videoBitrateButton: Button
     private lateinit var videoPauseButton: Button
+    private lateinit var rawVideoSurveyButton: Button
     private lateinit var recordingStatsLabel: TextView
     private lateinit var videoToolsRow: LinearLayout
     private lateinit var photoQualityButton: Button
@@ -353,7 +354,7 @@ class MainActivity : ComponentActivity() {
         videoToolsRow.addView(videoPauseButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(5) })
         panel.addView(videoToolsRow)
 
-        val rawVideoSurveyButton = pill("RAW VIDEO · CHECK DEVICE") {
+        rawVideoSurveyButton = pill("RAW VIDEO · CHECK DEVICE") {
             runCatching { ProResRawFeasibility.inspect(this).toDisplayText() }
                 .onSuccess { report ->
                     AlertDialog.Builder(this)
