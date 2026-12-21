@@ -1668,7 +1668,8 @@ class MainActivity : ComponentActivity() {
             // create files but cannot remove its own temporary files. Treat a
             // failed cleanup as a failed probe so we never silently leave test
             // artifacts on a user's SD card or USB drive.
-            val cleaned = probe.delete() || !probe.exists()
+            val activeProbe = probe ?: return false
+            val cleaned = activeProbe.delete() || !activeProbe.exists()
             verified && cleaned
         } catch (_: Exception) {
             false
