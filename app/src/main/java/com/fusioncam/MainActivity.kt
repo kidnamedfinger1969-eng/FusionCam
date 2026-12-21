@@ -63,6 +63,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var flashButton: Button
     private lateinit var zoomLabel: TextView
     private lateinit var exposureLabel: TextView
+    private lateinit var zoomSeekBar: SeekBar
+    private lateinit var exposureSeekBar: SeekBar
+    private var exposureStepEv = 0f
     private lateinit var videoQualityButton: Button
     private var supportedVideoQualities: List<Quality> = emptyList()
     private var selectedVideoQuality: Quality = Quality.FHD
@@ -122,32 +125,39 @@ class MainActivity : ComponentActivity() {
         }
         zoomLabel = text("1.0×", 14f, Color.WHITE)
         panel.addView(zoomLabel)
-        val zoom = SeekBar(this).apply {
-            max = 300
+        zoomSeekBar = SeekBar(this).apply {
+            max = 1000
             progress = 0
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
-                    if (user) setZoom(1f + p / 100f)
+                    if (user) {
+                        val state = camera?.cameraInfo?.zoomState?.value ?: return
+                        val ratio = state.minZoomRatio + (state.maxZoomRatio - state.minZoomRatio) * p / 1000f
+                        setZoom(ratio)
+                    }
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        panel.addView(zoom, LinearLayout.LayoutParams(-1, 28))
+        panel.addView(zoomSeekBar, LinearLayout.LayoutParams(-1, 28))
         exposureLabel = text("EXPOSURE  0", 12f, Color.WHITE)
         panel.addView(exposureLabel)
-        val exposure = SeekBar(this).apply {
+        exposureSeekBar = SeekBar(this).apply {
             max = 12
             progress = 6
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
-                    if (user) setExposure(p - 6)
+                    if (user) {
+                        val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange ?: return
+                        setExposure(p + range.lower)
+                    }
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        panel.addView(exposure, LinearLayout.LayoutParams(-1, 26))
+        panel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, 26))
 
         videoQualityButton = button("VIDEO QUALITY  ·  AUTO") { cycleVideoQuality() }.apply {
             textSize = 11f
@@ -239,9 +249,26 @@ class MainActivity : ComponentActivity() {
                 videoCapture = VideoCapture.withOutput(recorder)
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
-                val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
-                exposureIndex = 0.coerceIn(range?.lower ?: 0, range?.upper ?: 0)
-                exposureLabel.text = if (range == null || range.lower == range.upper) "EXPOSURE  N/A" else "EXPOSURE  0"
+                val zoomState = camera?.cameraInfo?.zoomState?.value
+                if (zoomState != null) {
+                    zoomRatio = zoomRatio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+                    zoomSeekBar.progress = (((zoomRatio - zoomState.minZoomRatio) / (zoomState.maxZoomRatio - zoomState.minZoomRatio).coerceAtLeast(0.001f)) * 1000f).toInt().coerceIn(0, 1000)
+                    zoomLabel.text = String.format(Locale.US, "%.1f×", zoomRatio)
+                }
+                val exposureState = camera?.cameraInfo?.exposureState
+                val range = exposureState?.exposureCompensationRange
+                exposureStepEv = exposureState?.exposureCompensationStep?.toFloat() ?: 0f
+                if (range != null) {
+                    exposureSeekBar.max = (range.upper - range.lower).coerceAtLeast(0)
+                    exposureIndex = 0.coerceIn(range.lower, range.upper)
+                    exposureSeekBar.progress = exposureIndex - range.lower
+                    camera?.cameraControl?.setExposureCompensationIndex(exposureIndex)
+                    updateExposureLabel()
+                    exposureSeekBar.isEnabled = range.lower != range.upper
+                } else {
+                    exposureLabel.text = "EXPOSURE  N/A"
+                    exposureSeekBar.isEnabled = false
+                }
             } catch (e: Exception) { toast("Camera unavailable: ${e.message}") }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -249,8 +276,9 @@ class MainActivity : ComponentActivity() {
     private fun captureOrRecord() {
         if (videoMode) {
             if (recording != null) {
-                recording?.stop(); recording = null
-                shutterButton.text = "●"
+                shutterButton.isEnabled = false
+                shutterButton.text = "…"
+                recording?.stop()
                 return
             }
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -272,8 +300,9 @@ class MainActivity : ComponentActivity() {
                     shutterButton.text = "■"
                     camera?.cameraControl?.enableTorch(flashOn)
                 } else if (event is VideoRecordEvent.Finalize) {
-                    camera?.cameraControl?.enableTorch(false)
+                    camera?.cameraControl?.enableTorch(videoMode && flashOn)
                     recording = null
+                    shutterButton.isEnabled = true
                     shutterButton.text = "●"
                     if (!event.hasError()) toast("Video saved to Movies/FusionCam")
                     else toast("Video failed: ${event.error}")
@@ -302,6 +331,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         videoMode = !videoMode
+        camera?.cameraControl?.enableTorch(videoMode && flashOn)
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         shutterButton.text = if (videoMode) "●" else "●"
@@ -340,7 +370,7 @@ class MainActivity : ComponentActivity() {
         flashOn = !flashOn
         flashButton.text = if (flashOn) "FLASH ON" else "FLASH OFF"
         imageCapture?.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
-        if (videoMode && recording != null) camera?.cameraControl?.enableTorch(flashOn)
+        camera?.cameraControl?.enableTorch(videoMode && flashOn)
     }
 
     private fun switchCamera() {
@@ -353,6 +383,8 @@ class MainActivity : ComponentActivity() {
         val state = camera?.cameraInfo?.zoomState?.value ?: return
         zoomRatio = value.coerceIn(state.minZoomRatio, state.maxZoomRatio)
         camera?.cameraControl?.setZoomRatio(zoomRatio)
+        val span = (state.maxZoomRatio - state.minZoomRatio).coerceAtLeast(0.001f)
+        zoomSeekBar.progress = (((zoomRatio - state.minZoomRatio) / span) * 1000f).toInt().coerceIn(0, 1000)
         zoomLabel.text = String.format(Locale.US, "%.1f×", zoomRatio)
     }
 
@@ -362,7 +394,14 @@ class MainActivity : ComponentActivity() {
         val actual = index.coerceIn(range.lower, range.upper)
         camera?.cameraControl?.setExposureCompensationIndex(actual)
         exposureIndex = actual
-        exposureLabel.text = "EXPOSURE  ${if (actual > 0) "+" else ""}$actual"
+        exposureSeekBar.progress = actual - range.lower
+        updateExposureLabel()
+    }
+
+    private fun updateExposureLabel() {
+        val ev = exposureIndex * exposureStepEv
+        val formatted = if (ev > 0f) "+%.1f".format(Locale.US, ev) else "%.1f".format(Locale.US, ev)
+        exposureLabel.text = "EXPOSURE  $formatted EV"
     }
 
     private fun openGallery() {
