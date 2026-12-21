@@ -87,8 +87,10 @@ internal object ProResRawFeasibility {
                 } catch (_: Exception) {
                     0L
                 }
-                val fps = if (duration > 0L) 1_000_000_000.0 / duration else 0.0
-                val bytesPerSecond = (size.width.toLong() * size.height.toLong() * 2L * 30L)
+                val fps = RawVideoCapacityEstimator.maximumFramesPerSecond(duration)
+                val bytesPerSecond = RawVideoCapacityEstimator.bytesPerSecondAt30Fps(
+                    size.width, size.height
+                )
                 RawStream(size, duration, fps, bytesPerSecond)
             }.sortedByDescending { it.size.width.toLong() * it.size.height.toLong() }
         } else emptyList()
