@@ -474,8 +474,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // A stopped recording may still be finalizing; its callback restarts the camera.
-        if (hasCameraPermission() && recording == null) startCamera()
+        // Camera permission and Activity lifecycle are restored here, but the
+        // PreviewView surface may not be attached yet. Bind from onResume after
+        // the view has had a chance to attach to the foreground window.
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!hasCameraPermission() || recording != null || !::previewView.isInitialized) return
+
+        // Waiting for the view's next UI turn avoids binding CameraX to a stale
+        // surface left over from the previous foreground session. This also
+        // handles returning from the lock screen or another full-screen app.
+        previewView.post {
+            if (!isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                previewView.isAttachedToWindow && previewView.width > 0 && previewView.height > 0 &&
+                hasCameraPermission() && recording == null
+            ) {
+                startCamera()
+            }
+        }
     }
 
     // Physical volume keys can act as a camera shutter, matching the behavior
