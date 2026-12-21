@@ -197,4 +197,46 @@ class RawSensorMosaicReaderTest {
         }
     }
 
+    @Test
+    fun fallsBackToStaticCalibrationWhenDynamicHalValuesAreMalformed() {
+        val offsets = listOf(100, 200, 300, 400)
+        val samples = listOf(600, 650, 700, 750)
+        val bytes = ByteArray(8)
+        samples.forEachIndexed { pixel, sample ->
+            bytes[pixel * 2] = (sample and 0xff).toByte()
+            bytes[pixel * 2 + 1] = (sample shr 8).toByte()
+        }
+        val base = frame(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR,
+            bytes
+        )
+        val format = base.sensorFormat!!.copy(
+            blackLevelOffsets = offsets,
+            whiteLevel = 1100
+        )
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 1L,
+            exposureTimeNs = null,
+            sensitivityIso = null,
+            frameDurationNs = null,
+            rollingShutterSkewNs = null,
+            aperture = null,
+            focalLengthMm = null,
+            aeState = null,
+            afState = null,
+            awbState = null,
+            dynamicBlackLevel = listOf(Float.NaN, 200f, 300f, 400f),
+            dynamicWhiteLevel = 50
+        )
+        val reader = RawSensorMosaicReader(
+            base.copy(sensorFormat = format, captureMetadata = metadata)
+        )
+
+        for (y in 0 until 2) {
+            for (x in 0 until 2) {
+                assertEquals(0.5f, reader.normalizedSampleAt(x, y), 0.0001f)
+            }
+        }
+    }
+
 }
