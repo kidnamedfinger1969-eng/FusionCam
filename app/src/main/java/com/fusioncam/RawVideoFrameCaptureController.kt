@@ -159,7 +159,13 @@ internal class RawVideoFrameCaptureController(
                                     request: CaptureRequest,
                                     result: TotalCaptureResult
                                 ) {
-                                    metadataCache.record(RawCaptureMetadata.from(result))
+                                    val metadata = RawCaptureMetadata.from(result)
+                                    metadataCache.record(metadata)
+                                    // A RAW Image can be delivered before its result callback.
+                                    // Attach late metadata if that exact frame is still queued.
+                                    if (metadata != null && buffer.attachCaptureMetadata(metadata)) {
+                                        metadataCache.take(metadata.sensorTimestampNs)
+                                    }
                                 }
                             }
                             configured.setRepeatingRequest(request, captureCallback, handler)
