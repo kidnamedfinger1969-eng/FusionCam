@@ -46,6 +46,7 @@ internal class RawVideoFrameCaptureController(
     private val thread = HandlerThread("FusionCam-RAW-VIDEO").apply { start() }
     private val handler = Handler(thread.looper)
     private val closed = AtomicBoolean(false)
+    private val started = AtomicBoolean(false)
     private val buffer = RawVideoFrameBuffer(maxQueuedFrames, maxQueuedBytes)
 
     @Volatile private var device: CameraDevice? = null
@@ -54,6 +55,10 @@ internal class RawVideoFrameCaptureController(
     @Volatile private var selectedSize: Size? = null
 
     fun start() {
+        // This controller owns one Camera2 device/session for its lifetime.
+        // Ignore duplicate start requests instead of opening a second device or
+        // replacing an ImageReader while the first session is still active.
+        if (closed.get() || !started.compareAndSet(false, true)) return
         handler.post {
             if (closed.get()) return@post
             try {
