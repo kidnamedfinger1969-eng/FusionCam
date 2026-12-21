@@ -289,11 +289,16 @@ class MainActivity : ComponentActivity() {
         }
         val proCameraButton = pill("PRO CAMERA") { showProCameraCapabilities() }
         val rawButton = pill("RAW / DNG") { showRawCapabilities() }
+        val storageButton = pill("STORAGE") { showStorageReport() }
         proActions.addView(proCameraButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-            marginEnd = dp(5)
+            marginEnd = dp(3)
         })
         proActions.addView(rawButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-            marginStart = dp(5)
+            marginStart = dp(3)
+            marginEnd = dp(3)
+        })
+        proActions.addView(storageButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+            marginStart = dp(3)
         })
         panel.addView(proActions, LinearLayout.LayoutParams(-1, dp(40)).apply {
             topMargin = dp(6)
@@ -966,6 +971,44 @@ class MainActivity : ComponentActivity() {
                 .show()
         } catch (e: Exception) {
             toast("Could not inspect RAW support: ${e.message ?: "camera unavailable"}")
+        }
+    }
+
+    private fun showStorageReport() {
+        try {
+            val stats = android.os.StatFs(filesDir.absolutePath)
+            val available = stats.availableBytes
+            val total = stats.totalBytes
+            val jpegEstimate = 6L * 1024L * 1024L
+            val dngEstimate = 30L * 1024L * 1024L
+            val standardVideoPerMinute = 300L * 1024L * 1024L
+            val rawVideoPerMinute = 3L * 1024L * 1024L * 1024L
+
+            fun count(bytesPerItem: Long): String =
+                (available / bytesPerItem).toString()
+
+            val report = buildString {
+                appendLine("PHONE STORAGE")
+                appendLine("Available: ${android.text.format.Formatter.formatFileSize(this@MainActivity, available)}")
+                appendLine("Total: ${android.text.format.Formatter.formatFileSize(this@MainActivity, total)}")
+                appendLine()
+                appendLine("ROUGH CAPACITY ESTIMATES")
+                appendLine("JPEG photos: about ${count(jpegEstimate)}")
+                appendLine("DNG RAW photos: about ${count(dngEstimate)}")
+                appendLine("Standard video: about ${count(standardVideoPerMinute)} minutes")
+                appendLine("RAW video planning: about ${count(rawVideoPerMinute)} minutes")
+                appendLine()
+                appendLine("Estimates use planning averages, not measured FusionCam file sizes. Actual sizes depend on scene detail, resolution, frame rate and compression.")
+                append("RAW video is a future planning estimate only; FusionCam does not currently record RAW video or ProRes RAW.")
+            }
+
+            AlertDialog.Builder(this)
+                .setTitle("STORAGE · CAPACITY")
+                .setMessage(report)
+                .setPositiveButton("CLOSE", null)
+                .show()
+        } catch (error: Exception) {
+            toast("Could not read available storage.")
         }
     }
 
