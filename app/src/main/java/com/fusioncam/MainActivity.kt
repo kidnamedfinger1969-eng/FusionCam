@@ -26,7 +26,6 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.MediaStoreOutputOptions
@@ -178,18 +177,6 @@ class MainActivity : ComponentActivity() {
         root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
 
-        var lastPoint: MeteringPoint? = null
-        previewView.setOnTouchListener { _, event ->
-            if (event.action == MotionEvent.ACTION_UP) {
-                val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
-                camera?.cameraControl?.startFocusAndMetering(
-                    FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
-                        .setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-                )
-                lastPoint = point
-            }
-            true
-        }
         val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val state = camera?.cameraInfo?.zoomState?.value ?: return false
@@ -197,12 +184,23 @@ class MainActivity : ComponentActivity() {
                 return true
             }
         })
+        var scalingGesture = false
         previewView.setOnTouchListener { _, event ->
-            scaleDetector.onTouchEvent(event)
-            if (event.pointerCount == 1 && event.action == MotionEvent.ACTION_UP) {
-                val p = previewView.meteringPointFactory.createPoint(event.x, event.y)
-                camera?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(p).build())
+            when (event.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> scalingGesture = true
+                MotionEvent.ACTION_UP -> {
+                    if (!scalingGesture && event.pointerCount == 1) {
+                        val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                        camera?.cameraControl?.startFocusAndMetering(
+                            FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                                .setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+                        )
+                    }
+                    scalingGesture = false
+                }
+                MotionEvent.ACTION_CANCEL -> scalingGesture = false
             }
+            scaleDetector.onTouchEvent(event)
             true
         }
     }
@@ -242,9 +240,8 @@ class MainActivity : ComponentActivity() {
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
                 val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
-                exposureIndex = 0
-                exposureLabel.text = "EXPOSURE  0"
-                if (range == null || range.lower == range.upper) exposureLabel.text = "EXPOSURE  N/A"
+                exposureIndex = 0.coerceIn(range?.lower ?: 0, range?.upper ?: 0)
+                exposureLabel.text = if (range == null || range.lower == range.upper) "EXPOSURE  N/A" else "EXPOSURE  0"
             } catch (e: Exception) { toast("Camera unavailable: ${e.message}") }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -300,6 +297,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleMode() {
+        if (recording != null) {
+            toast("Stop recording before changing camera mode.")
+            return
+        }
         videoMode = !videoMode
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
