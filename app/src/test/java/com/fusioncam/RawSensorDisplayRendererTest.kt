@@ -13,8 +13,6 @@ class RawSensorDisplayRendererTest {
         ))
         val result = RawSensorDisplayRenderer.renderArgb(image)
         assertEquals(2, result.size)
-        assertEquals(0xFF000000.toInt(), result[0] or 0x00FFFFFF)
-        assertEquals(0xFF000000.toInt(), result[1] or 0x00FFFFFF)
         assertTrue(result.all { it ushr 24 == 0xFF })
     }
 
