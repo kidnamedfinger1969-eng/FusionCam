@@ -972,16 +972,21 @@ class MainActivity : ComponentActivity() {
                 if (value == 0) "Infinity" else value.toString() + "% toward close focus"
             }.apply { isEnabled = minimumFocusDistance > 0f }
 
-            val whiteBalanceLabels = arrayOf("Auto", "Incandescent", "Fluorescent", "Daylight", "Cloudy")
-            val whiteBalanceModes = intArrayOf(
-                CaptureRequest.CONTROL_AWB_MODE_AUTO,
-                CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
-                CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT,
-                CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
-                CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
-            )
-            val whiteBalancePicker = addPicker("WHITE BALANCE", 0, whiteBalanceLabels.lastIndex, 0) { value ->
-                whiteBalanceLabels[value]
+            // Only offer white-balance modes advertised by this physical camera.
+            // Camera2 devices can expose different subsets; presenting unsupported
+            // modes can make the whole manual capture request fail.
+            val availableAwbModes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+                ?.toSet().orEmpty()
+            val whiteBalanceOptions = listOf(
+                "Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO,
+                "Incandescent" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
+                "Fluorescent" to CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT,
+                "Daylight" to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+                "Cloudy" to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
+            ).filter { (_, mode) -> mode in availableAwbModes }
+                .ifEmpty { listOf("Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO) }
+            val whiteBalancePicker = addPicker("WHITE BALANCE", 0, whiteBalanceOptions.lastIndex, 0) { value ->
+                whiteBalanceOptions[value].first
             }
             content.addView(TextView(this).apply {
                 text = "Manual exposure locks automatic exposure. Manual focus and white-balance presets are applied through Camera2 interop when supported. The camera hardware may reject some combinations."
@@ -997,7 +1002,7 @@ class MainActivity : ComponentActivity() {
                                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
                                     .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, isoPicker.value)
                                     .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterPicker.value.toLong() * 1_000_000L)
-                                    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, whiteBalanceModes[whiteBalancePicker.value])
+                                    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, whiteBalanceOptions[whiteBalancePicker.value].second)
                                     .apply {
                                         if (minimumFocusDistance > 0f) {
                                             setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
