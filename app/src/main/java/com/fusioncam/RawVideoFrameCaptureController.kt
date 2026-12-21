@@ -181,6 +181,14 @@ internal class RawVideoFrameCaptureController(
                     fail("RAW frame contained no image plane.")
                     return
                 }
+            // Check the queue's single-frame ceiling before allocating. RAW frames
+            // can be tens of megabytes; rejecting here avoids a temporary oversized
+            // allocation on the camera callback thread.
+            val frameBytes = plane.buffer.remaining()
+            if (frameBytes <= 0 || frameBytes.toLong() > maxQueuedBytes) {
+                listener.onError("RAW frame size is empty or exceeds the configured staging limit.")
+                return
+            }
             // RAW rows may contain padding. Preserve the plane layout so consumers
             // do not mistake this for a tightly packed width × height byte array.
             val bytes = copyRemaining(plane.buffer)
@@ -207,7 +215,8 @@ internal class RawVideoFrameCaptureController(
     fun stats(): RawVideoFrameBuffer.Stats = buffer.stats()
 
     private fun fail(message: String) {
-        if (!closed.get()) listener.onError(message)
+        if (closed.get()) return
+        listener.onError(message)
     }
 
     override fun close() {
