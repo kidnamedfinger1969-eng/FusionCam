@@ -758,7 +758,7 @@ class MainActivity : ComponentActivity() {
                             copyExternalCaptureAsync(
                                 externalVideoFile, "Movies/FusionCam", name, "video/mp4",
                                 "Video saved to selected external storage",
-                                "Video captured, but external storage copy failed; temporary file retained in app cache."
+                                "Video captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
                             )
                         } else toast("Video saved to Movies/FusionCam")
                     } else {
@@ -811,7 +811,7 @@ class MainActivity : ComponentActivity() {
                         copyExternalCaptureAsync(
                             externalPhotoFile, "Pictures/FusionCam", externalPhotoFile.name, "image/jpeg",
                             "Photo saved to selected external storage",
-                            "Photo captured, but external storage copy failed; temporary file retained in app cache."
+                            "Photo captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
                         )
                     } else toast("Photo saved to Pictures/FusionCam")
                     if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
