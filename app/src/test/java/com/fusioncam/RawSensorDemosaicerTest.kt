@@ -93,6 +93,57 @@ class RawSensorDemosaicerTest {
     }
 
     @Test
+    fun rollingRowCacheMatchesReferenceAcrossMultipleRingWraps() {
+        val source = reader(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG,
+            width = 7,
+            height = 13
+        ) { color, x, y ->
+            val base = when (color) {
+                RawSensorMosaicReader.SiteColor.RED -> 700
+                RawSensorMosaicReader.SiteColor.GREEN -> 400
+                RawSensorMosaicReader.SiteColor.BLUE -> 150
+            }
+            base + x * 3 + y * 5
+        }
+        val actual = RawSensorDemosaicer(source).demosaic()
+        val targets = RawSensorMosaicReader.SiteColor.values()
+
+        for (y in 0 until source.height) {
+            for (x in 0 until source.width) {
+                for ((channel, target) in targets.withIndex()) {
+                    var nearestDistance = Int.MAX_VALUE
+                    var sum = 0f
+                    var count = 0
+                    for (sampleY in maxOf(0, y - 2)..minOf(source.height - 1, y + 2)) {
+                        for (sampleX in maxOf(0, x - 2)..minOf(source.width - 1, x + 2)) {
+                            if (source.colorAt(sampleX, sampleY) != target) continue
+                            val dx = sampleX - x
+                            val dy = sampleY - y
+                            val distance = dx * dx + dy * dy
+                            if (distance < nearestDistance) {
+                                nearestDistance = distance
+                                sum = source.normalizedSampleAt(sampleX, sampleY)
+                                count = 1
+                            } else if (distance == nearestDistance) {
+                                sum += source.normalizedSampleAt(sampleX, sampleY)
+                                count++
+                            }
+                        }
+                    }
+                    val expected = sum / count
+                    val observed = when (channel) {
+                        0 -> actual.redAt(x, y)
+                        1 -> actual.greenAt(x, y)
+                        else -> actual.blueAt(x, y)
+                    }
+                    assertEquals(expected, observed, 0.000001f)
+                }
+            }
+        }
+    }
+
+    @Test
     fun rejectsImagesSmallerThanOneBayerCell() {
         val tiny = reader(
             CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
