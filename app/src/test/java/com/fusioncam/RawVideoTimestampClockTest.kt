@@ -37,7 +37,7 @@ class RawVideoTimestampClockTest {
         assertEquals(10_000L, clock.toPresentationTimeUs(4_010_000_000L))
         clock.reset()
         assertEquals(0L, clock.toPresentationTimeUs(8_000_000_000L))
-        assertNull(clock.lastPresentationTimeUs()?.takeIf { it != 0L })
+        assertEquals(0L, clock.lastPresentationTimeUs())
     }
 
     @Test
