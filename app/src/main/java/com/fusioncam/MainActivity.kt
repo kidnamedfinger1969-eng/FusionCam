@@ -1464,48 +1464,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openGallery() {
-        // ACTION_VIEW must receive one concrete media item URI, not the
-        // MediaStore collection URI; some gallery apps show a broken/empty
-        // viewer when asked to VIEW a collection.
-        val latestFusionCamPhoto = runCatching {
-            val projection = arrayOf(MediaStore.Images.Media._ID)
-            contentResolver.query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
-                arrayOf("FusionCam_%"),
-                "${MediaStore.Images.Media.DATE_ADDED} DESC"
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID))
-                    android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-                } else null
-            }
-        }.getOrNull()
+        // Open the system gallery's full image collection instead of sending
+        // ACTION_VIEW a single newest-photo URI. ACTION_PICK presents the
+        // complete MediaStore image library so older FusionCam captures can
+        // be browsed and selected as well.
+        val galleryIntent = android.content.Intent(
+            android.content.Intent.ACTION_PICK,
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        ).apply {
+            type = "image/*"
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
 
-        if (latestFusionCamPhoto != null) {
-            val viewIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                setDataAndType(latestFusionCamPhoto, "image/jpeg")
-                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(galleryIntent)
+        } catch (_: Exception) {
+            // Some devices do not expose a dedicated ACTION_PICK handler.
+            val pickerIntent = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
+                type = "image/*"
+                addCategory(android.content.Intent.CATEGORY_OPENABLE)
             }
             try {
-                startActivity(viewIntent)
-                return
+                startActivity(android.content.Intent.createChooser(pickerIntent, "Choose a photo"))
             } catch (_: Exception) {
-                // Fall through to the system picker if no viewer accepts this item.
+                toast("No gallery app found")
             }
-        }
-
-        // Also supports photos copied to a user-selected SD card/USB folder,
-        // which may not yet have a MediaStore row on every Android provider.
-        val pickerIntent = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
-            type = "image/*"
-            addCategory(android.content.Intent.CATEGORY_OPENABLE)
-        }
-        try {
-            startActivity(android.content.Intent.createChooser(pickerIntent, "Choose a photo"))
-        } catch (_: Exception) {
-            toast("No gallery app found")
         }
     }
 
