@@ -6,6 +6,8 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - Native Android camera preview (not a web page or PWA)
 - Photo capture saved to the device gallery
 - Video recording with audio, saved to the device gallery
+- User-selectable internal storage or a user-authorized SD card/USB folder through Android's Storage Access Framework
+- External-destination photos and videos are staged in persistent private app storage until the removable-storage copy is verified; failed copies can be retried from the Storage Capacity screen without deleting the internal recovery copy
 - Front/back camera switching
 - Flash/torch controls
 - Pinch-to-zoom and zoom presets
