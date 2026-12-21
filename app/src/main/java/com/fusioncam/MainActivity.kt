@@ -1423,7 +1423,12 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         val controllerToClose = rawCaptureController
                         rawCaptureController = null
-                        toast(if (externalCopyFailed) "External storage unavailable; RAW + JPEG saved internally." else "Matched DNG + JPEG saved to ${StorageDestination.displayName(this@MainActivity)}")
+                        if (externalCopyFailed) {
+                            PendingRawPairStore.add(this@MainActivity, dngUri, jpegUri)
+                            toast("External storage unavailable; RAW + JPEG saved internally and queued for recovery.")
+                        } else {
+                            toast("Matched DNG + JPEG saved to ${StorageDestination.displayName(this@MainActivity)}")
+                        }
                         controllerToClose?.close { runOnUiThread { startCamera() } }
                             ?: startCamera()
                     }
@@ -1545,10 +1550,12 @@ class MainActivity : ComponentActivity() {
 
             val destination = StorageDestination.displayName(this)
             val pendingCount = pendingExternalCaptureFiles().size
+            val pendingRawPairCount = PendingRawPairStore.all(this).size
             val report = buildString {
                 appendLine("SAVE DESTINATION")
                 appendLine(destination)
-                appendLine("Pending recovery captures: $pendingCount")
+                appendLine("Pending recovery captures: ${pendingCount + pendingRawPairCount}")
+                appendLine("  Photos/videos: $pendingCount · RAW pairs: $pendingRawPairCount")
                 appendLine()
                 appendLine("INTERNAL PHONE STORAGE")
                 appendLine("Available: ${android.text.format.Formatter.formatFileSize(this@MainActivity, available)}")
@@ -1592,7 +1599,8 @@ class MainActivity : ComponentActivity() {
 
     private fun showPendingExternalRecoveryDialog() {
         val pendingFiles = pendingExternalCaptureFiles()
-        if (pendingFiles.isEmpty()) {
+        val pendingRawPairs = PendingRawPairStore.all(this)
+        if (pendingFiles.isEmpty() && pendingRawPairs.isEmpty()) {
             toast("No pending captures need recovery.")
             return
         }
@@ -1601,41 +1609,61 @@ class MainActivity : ComponentActivity() {
         ) {
             AlertDialog.Builder(this)
                 .setTitle("RECOVER PENDING CAPTURES")
-                .setMessage("Choose an SD card or USB folder as the save destination before recovering these files. The originals remain safely inside FusionCam until copying succeeds.")
+                .setMessage("Choose an SD card or USB folder as the save destination before recovering these files. Originals remain safely inside FusionCam until copying succeeds.")
                 .setPositiveButton("CHOOSE STORAGE") { _, _ -> showStorageDestinationDialog() }
                 .setNegativeButton("CLOSE", null)
                 .show()
             return
         }
-
-        val labels = pendingFiles.map { file ->
+        val fileLabels = pendingFiles.map { file ->
             val type = if (file.extension.equals("mp4", true)) "VIDEO" else "PHOTO"
-            "$type · ${file.name.substringAfter('_', file.name)} · ${android.text.format.Formatter.formatFileSize(this, file.length())}"
-        }.toTypedArray()
-
+            "$type · \${file.name.substringAfter('_', file.name)} · \${android.text.format.Formatter.formatFileSize(this, file.length())}"
+        }
+        val rawLabels = pendingRawPairs.mapIndexed { index, pair ->
+            val dngName = pair.dngUri.lastPathSegment?.substringAfterLast('/') ?: "DNG"
+            "RAW pair \${index + 1} · $dngName + JPEG"
+        }
+        val labels = (fileLabels + rawLabels).toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("PENDING CAPTURES · ${pendingFiles.size}")
+            .setTitle("PENDING CAPTURES · \${labels.size}")
             .setItems(labels) { _, which ->
-                val source = pendingFiles[which]
-                val isVideo = source.extension.equals("mp4", true)
-                val displayName = source.name.substringAfter('_', source.name)
-                val folder = if (isVideo) "Movies/FusionCam" else "Pictures/FusionCam"
-                val mimeType = if (isVideo) "video/mp4" else "image/jpeg"
-                toast("Recovering capture to selected external storage…")
-                try {
-                    storageExecutor.execute {
-                        val copied = StorageDestination.copyCaptureToExternal(
-                            applicationContext, source, folder, displayName, mimeType
-                        )
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed) {
-                                toast(if (copied) "Capture recovered successfully." else "Recovery failed. The original remains inside FusionCam.")
-                                if (copied) showPendingExternalRecoveryDialog()
+                if (which < pendingFiles.size) {
+                    val source = pendingFiles[which]
+                    val isVideo = source.extension.equals("mp4", true)
+                    val displayName = source.name.substringAfter('_', source.name)
+                    val folder = if (isVideo) "Movies/FusionCam" else "Pictures/FusionCam"
+                    val mimeType = if (isVideo) "video/mp4" else "image/jpeg"
+                    toast("Recovering capture to selected external storage…")
+                    try {
+                        storageExecutor.execute {
+                            val copied = StorageDestination.copyCaptureToExternal(applicationContext, source, folder, displayName, mimeType)
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    toast(if (copied) "Capture recovered successfully." else "Recovery failed. The original remains inside FusionCam.")
+                                    if (copied) showPendingExternalRecoveryDialog()
+                                }
                             }
                         }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        toast("Recovery could not start. The original remains inside FusionCam.")
                     }
-                } catch (_: java.util.concurrent.RejectedExecutionException) {
-                    toast("Recovery could not start. The original remains inside FusionCam.")
+                } else {
+                    val pair = pendingRawPairs[which - pendingFiles.size]
+                    toast("Recovering matched DNG + JPEG pair…")
+                    try {
+                        storageExecutor.execute {
+                            val copied = StorageDestination.copyMediaPairToExternal(applicationContext, pair.dngUri, pair.jpegUri)
+                            if (copied) PendingRawPairStore.remove(this, pair)
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    toast(if (copied) "RAW + JPEG pair recovered successfully." else "RAW recovery failed. Both internal originals are retained.")
+                                    if (copied) showPendingExternalRecoveryDialog()
+                                }
+                            }
+                        }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        toast("Recovery could not start. Both internal originals are retained.")
+                    }
                 }
             }
             .setNegativeButton("CLOSE", null)
