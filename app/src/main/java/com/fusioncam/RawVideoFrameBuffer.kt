@@ -153,6 +153,25 @@ internal class RawVideoFrameBuffer(
         return metadataFree || complete
     }
 
+    /**
+     * Attaches a late Camera2 result to a frame that arrived first. Only an
+     * exact sensor timestamp is accepted; already-polled/evicted frames cannot
+     * be modified. The RAW byte array is retained without copying.
+     */
+    fun attachCaptureMetadata(metadata: RawCaptureMetadata): Boolean = synchronized(lock) {
+        if (closed) return@synchronized false
+        val pending = frames.toList()
+        val index = pending.indexOfFirst { it.timestampNs == metadata.sensorTimestampNs }
+        if (index < 0 || pending[index].captureMetadata != null) return@synchronized false
+        frames.clear()
+        pending.forEachIndexed { frameIndex, frame ->
+            frames.addLast(
+                if (frameIndex == index) frame.copy(captureMetadata = metadata) else frame
+            )
+        }
+        true
+    }
+
     /** Returns the oldest queued frame, transferring ownership to the caller. */
     fun poll(): Frame? = synchronized(lock) {
         if (closed || frames.isEmpty()) return@synchronized null
