@@ -126,6 +126,20 @@ internal object StorageDestination {
             Triple(jpegUri, "Pictures/FusionCam/RAW+JPEG", "image/jpeg")
         )
         return try {
+            // Preflight the complete pair before creating anything on removable
+            // storage. A missing or known-empty source must not leave a partial
+            // destination tree even temporarily.
+            sources.forEach { (sourceUri, _, _) ->
+                val descriptor = resolver.openAssetFileDescriptor(sourceUri, "r")
+                    ?: throw IOException("A RAW pair source is unavailable.")
+                descriptor.use {
+                    if (!isAvailableCaptureSource(it.length)) {
+                        throw IOException("A RAW pair source is empty.")
+                    }
+                }
+                resolver.openInputStream(sourceUri)?.use { /* Confirm readable. */ }
+                    ?: throw IOException("A RAW pair source cannot be opened.")
+            }
             val root = DocumentFile.fromTreeUri(context, selectedTree)
                 ?: throw IOException("Selected storage folder is unavailable.")
             if (!root.canWrite()) throw IOException("Selected storage is not writable.")
@@ -237,3 +251,7 @@ internal fun isVerifiedCaptureCopy(
     if (expectedBytes >= 0L && copiedBytes != expectedBytes) return false
     return reportedDestinationBytes <= 0L || reportedDestinationBytes == copiedBytes
 }
+
+
+/** A negative provider length means unknown; zero means definitely empty. */
+internal fun isAvailableCaptureSource(reportedBytes: Long): Boolean = reportedBytes != 0L
