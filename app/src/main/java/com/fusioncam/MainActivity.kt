@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
@@ -364,6 +365,21 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // A stopped recording may still be finalizing; its callback restarts the camera.
         if (hasCameraPermission() && recording == null) startCamera()
+    }
+
+    // Physical volume keys can act as a camera shutter, matching the behavior
+    // users expect from a dedicated camera app. Long-press repeats are ignored.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.repeatCount == 0 &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                hasCameraPermission()
+            ) {
+                captureOrRecord()
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun startCamera() {
