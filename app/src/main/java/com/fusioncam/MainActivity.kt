@@ -1,6 +1,9 @@
 package com.fusioncam
 
 import android.Manifest
+import android.app.AlertDialog
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -278,6 +281,13 @@ class MainActivity : ComponentActivity() {
             })
         }
         panel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, dp(25)))
+
+        // Dedicated entry point for professional capture capabilities.
+        val proButton = pill("PRO CAMERA  ·  RAW") { showProCameraCapabilities() }
+        panel.addView(proButton, LinearLayout.LayoutParams(-1, dp(40)).apply {
+            topMargin = dp(6)
+            bottomMargin = dp(8)
+        })
 
         val quickSettings = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -784,6 +794,84 @@ class MainActivity : ComponentActivity() {
         val ev = exposureIndex * exposureStepEv
         val formatted = if (ev > 0f) "+%.1f".format(Locale.US, ev) else "%.1f".format(Locale.US, ev)
         exposureLabel.text = "EXPOSURE  $formatted EV"
+    }
+
+    /**
+     * Reads the active lens' advertised Camera2 capabilities before we expose
+     * manual controls or RAW capture. This is deliberately a capability report:
+     * CameraX JPEG capture is not a DNG/RAW pipeline.
+     */
+    private fun showProCameraCapabilities() {
+        if (!hasCameraPermission()) {
+            toast("Camera permission is required to inspect Pro capabilities.")
+            return
+        }
+
+        val cameraManager = getSystemService(CAMERA_SERVICE) as CameraManager
+        try {
+            val desiredFacing = if (frontCamera) {
+                CameraCharacteristics.LENS_FACING_FRONT
+            } else {
+                CameraCharacteristics.LENS_FACING_BACK
+            }
+            val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                cameraManager.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.LENS_FACING) == desiredFacing
+            }
+            if (cameraId == null) {
+                toast("No matching camera was reported by Android.")
+                return
+            }
+
+            val characteristics = cameraManager.getCameraCharacteristics(cameraId)
+            val capabilities = characteristics.get(
+                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+            )?.toSet().orEmpty()
+            val manualSensor = capabilities.contains(
+                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR
+            )
+            val rawSupported = capabilities.contains(
+                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW
+            )
+            val isoRange = characteristics.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            val shutterRange = characteristics.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            val minFocus = characteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            val awbModes = characteristics.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+            val hardwareLevel = when (characteristics.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "Legacy"
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "Limited"
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "Full"
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "Level 3"
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL -> "External"
+                else -> "Unknown"
+            }
+
+            val report = buildString {
+                appendLine("CAMERA HARDWARE")
+                appendLine("Capability level: $hardwareLevel")
+                appendLine()
+                appendLine("MANUAL SENSOR: " + if (manualSensor) "Supported" else "Not advertised")
+                appendLine("ISO range: " + (isoRange?.let { "${it.lower}–${it.upper}" } ?: "Not reported"))
+                appendLine("Shutter range: " + (shutterRange?.let { "${it.lower}–${it.upper} ns" } ?: "Not reported"))
+                appendLine("Manual focus distance: " + (minFocus?.let { if (it > 0f) "Supported (minimum focus distance ${"%.2f".format(Locale.US, it)} diopters)" else "Fixed-focus lens" } ?: "Not reported"))
+                appendLine("RAW/DNG sensor output: " + if (rawSupported) "Supported by Camera2" else "Not advertised")
+                appendLine("White-balance modes: " + (awbModes?.size?.toString() ?: "Not reported"))
+                appendLine()
+                appendLine("WHAT THIS MEANS")
+                appendLine(if (manualSensor) "The camera advertises the hardware capability needed for manual ISO and shutter control." else "Full manual ISO/shutter control cannot be assumed for this lens.")
+                appendLine(if (rawSupported) "The sensor advertises RAW output. A separate Camera2 DNG capture pipeline is still required." else "RAW/DNG capture is not advertised for this lens.")
+                appendLine()
+                append("Current FusionCam capture still uses processed JPEG. Manual controls and DNG saving are not enabled yet.")
+            }
+
+            AlertDialog.Builder(this)
+                .setTitle("Pro Camera · Hardware Check")
+                .setMessage(report)
+                .setPositiveButton("CLOSE", null)
+                .show()
+        } catch (e: Exception) {
+            toast("Could not inspect Pro capabilities: ${e.message ?: "camera unavailable"}")
+        }
     }
 
     private fun openGallery() {
