@@ -43,7 +43,7 @@ internal class RawCamera2CaptureController(
 
     interface Listener {
         fun onReady(rawSize: Size)
-        fun onSaved(uri: android.net.Uri)
+        fun onSaved(dngUri: android.net.Uri, jpegUri: android.net.Uri)
         fun onError(message: String)
     }
 
@@ -56,6 +56,7 @@ internal class RawCamera2CaptureController(
     @Volatile private var device: CameraDevice? = null
     @Volatile private var session: CameraCaptureSession? = null
     @Volatile private var reader: ImageReader? = null
+    @Volatile private var jpegReader: ImageReader? = null
     @Volatile private var characteristics: CameraCharacteristics? = null
     @Volatile private var captureInProgress = false
 
@@ -63,6 +64,7 @@ internal class RawCamera2CaptureController(
     // the same capture. Both callbacks are serialized on the RAW handler.
     private var completedResult: CaptureResult? = null
     private var receivedImage: Image? = null
+    private var receivedJpeg: Image? = null
     private var captureTimeout: Runnable? = null
 
     fun start() {
@@ -104,16 +106,20 @@ internal class RawCamera2CaptureController(
                     return@post
                 }
 
-                reader = ImageReader.newInstance(
-                    rawSize.width,
-                    rawSize.height,
-                    ImageFormat.RAW_SENSOR,
-                    2
-                ).also { imageReader ->
-                    imageReader.setOnImageAvailableListener({ source ->
-                        handleImage(source)
-                    }, handler)
-                }
+                val jpegSize = streamMap.getOutputSizes(ImageFormat.JPEG)
+                    ?.filter { it.width <= rawSize.width && it.height <= rawSize.height }
+                    ?.maxByOrNull { it.width.toLong() * it.height.toLong() }
+                    ?: streamMap.getOutputSizes(ImageFormat.JPEG)
+                        ?.maxByOrNull { it.width.toLong() * it.height.toLong() }
+                    ?: run {
+                        fail("This camera does not advertise a JPEG output size.")
+                        return@post
+                    }
+
+                reader = ImageReader.newInstance(rawSize.width, rawSize.height, ImageFormat.RAW_SENSOR, 2)
+                    .also { it.setOnImageAvailableListener({ source -> handleImage(source) }, handler) }
+                jpegReader = ImageReader.newInstance(jpegSize.width, jpegSize.height, ImageFormat.JPEG, 2)
+                    .also { it.setOnImageAvailableListener({ source -> handleJpeg(source) }, handler) }
 
                 if (closed.get()) return@post
                 manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
@@ -153,7 +159,10 @@ internal class RawCamera2CaptureController(
         }
         try {
             camera.createCaptureSession(
-                listOf(surface),
+                listOf(surface, jpegReader?.surface ?: run {
+                    fail("JPEG image reader is unavailable.")
+                    return
+                }),
                 object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(configured: CameraCaptureSession) {
                         if (closed.get()) {
@@ -183,8 +192,9 @@ internal class RawCamera2CaptureController(
             val camera = device
             val activeSession = session
             val rawSurface = reader?.surface
+            val jpegSurface = jpegReader?.surface
             val chars = characteristics
-            if (camera == null || activeSession == null || rawSurface == null || chars == null) {
+            if (camera == null || activeSession == null || rawSurface == null || jpegSurface == null || chars == null) {
                 fail("RAW camera session is not ready.")
                 return@post
             }
@@ -204,9 +214,12 @@ internal class RawCamera2CaptureController(
                 completedResult = null
                 receivedImage?.close()
                 receivedImage = null
+                receivedJpeg?.close()
+                receivedJpeg = null
 
                 val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                     addTarget(rawSurface)
+                    addTarget(jpegSurface)
                     set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                     set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                     set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
@@ -300,28 +313,61 @@ internal class RawCamera2CaptureController(
         writeWhenPairReady(chars)
     }
 
+    private fun handleJpeg(source: ImageReader) {
+        if (!captureInProgress || closed.get()) {
+            try { source.acquireNextImage()?.close() } catch (_: Exception) { }
+            return
+        }
+        val image = try {
+            source.acquireNextImage()
+        } catch (error: Exception) {
+            fail("Could not receive JPEG companion: ${error.message ?: error.javaClass.simpleName}")
+            return
+        } ?: return
+        if (image.format != ImageFormat.JPEG) {
+            image.close()
+            fail("Camera returned an unexpected companion format; JPEG was required.")
+            return
+        }
+        receivedJpeg?.close()
+        receivedJpeg = image
+        val chars = characteristics ?: run {
+            image.close()
+            receivedJpeg = null
+            fail("Camera characteristics were lost before JPEG delivery.")
+            return
+        }
+        writeWhenPairReady(chars)
+    }
+
     private fun writeWhenPairReady(chars: CameraCharacteristics) {
         val result = completedResult ?: return
         val image = receivedImage ?: return
+        val jpeg = receivedJpeg ?: return
         val resultTimestamp = result.get(CaptureResult.SENSOR_TIMESTAMP)
-        if (resultTimestamp == null || resultTimestamp != image.timestamp) {
+        if (resultTimestamp == null || resultTimestamp != image.timestamp || resultTimestamp != jpeg.timestamp) {
             receivedImage = null
+            receivedJpeg = null
             image.close()
+            jpeg.close()
             completedResult = null
             captureInProgress = false
-            fail("RAW image metadata did not match the sensor frame; the DNG was discarded.")
+            fail("RAW, JPEG and capture metadata did not match the same sensor frame; both files were discarded.")
             return
         }
         completedResult = null
         receivedImage = null
+        receivedJpeg = null
 
         try {
-            val uri = RawDngWriter.save(appContext, chars, result, image)
-            listener.onSaved(uri)
+            val dngUri = RawDngWriter.save(appContext, chars, result, image)
+            val jpegUri = RawDngWriter.saveJpeg(appContext, jpeg)
+            listener.onSaved(dngUri, jpegUri)
         } catch (error: Exception) {
             fail("Could not save DNG: ${error.message ?: error.javaClass.simpleName}")
         } finally {
             image.close()
+            jpeg.close()
             captureTimeout?.let(handler::removeCallbacks)
             captureTimeout = null
             captureInProgress = false
@@ -335,6 +381,8 @@ internal class RawCamera2CaptureController(
         completedResult = null
         receivedImage?.close()
         receivedImage = null
+        receivedJpeg?.close()
+        receivedJpeg = null
         if (!closed.get()) listener.onError(message)
     }
 
@@ -365,6 +413,9 @@ internal class RawCamera2CaptureController(
             reader?.setOnImageAvailableListener(null, null)
             reader?.close()
             reader = null
+            jpegReader?.setOnImageAvailableListener(null, null)
+            jpegReader?.close()
+            jpegReader = null
             afterClose?.invoke()
             thread.quitSafely()
         }
