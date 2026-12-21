@@ -20,7 +20,9 @@ internal data class RawCaptureMetadata(
     val awbState: Int?,
     val dynamicBlackLevel: List<Float>? = null,
     val dynamicWhiteLevel: Int? = null,
-    val colorCorrectionGains: List<Float>? = null
+    val colorCorrectionGains: List<Float>? = null,
+    /** Row-major 3x3 Camera2 sensor-RGB to output-RGB correction transform. */
+    val colorCorrectionTransform: List<Float>? = null
 ) {
     companion object {
         fun from(result: CaptureResult): RawCaptureMetadata? {
@@ -47,6 +49,9 @@ internal data class RawCaptureMetadata(
                 } else null,
                 colorCorrectionGains = result.get(CaptureResult.COLOR_CORRECTION_GAINS)?.let { gains ->
                     listOf(gains.red, gains.greenEven, gains.greenOdd, gains.blue)
+                },
+                colorCorrectionTransform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM)?.let { transform ->
+                    List(9) { index -> transform.getElement(index / 3, index % 3).toFloat() }
                 }
             )
         }
