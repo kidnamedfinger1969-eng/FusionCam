@@ -9,6 +9,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.TotalCaptureResult
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
@@ -48,6 +49,7 @@ internal class RawVideoFrameCaptureController(
     private val closed = AtomicBoolean(false)
     private val started = AtomicBoolean(false)
     private val buffer = RawVideoFrameBuffer(maxQueuedFrames, maxQueuedBytes)
+    private val metadataCache = RawCaptureMetadataCache()
 
     @Volatile private var device: CameraDevice? = null
     @Volatile private var session: CameraCaptureSession? = null
@@ -151,7 +153,16 @@ internal class RawVideoFrameCaptureController(
                                 set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
                                 set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
                             }.build()
-                            configured.setRepeatingRequest(request, null, handler)
+                            val captureCallback = object : CameraCaptureSession.CaptureCallback() {
+                                override fun onCaptureCompleted(
+                                    session: CameraCaptureSession,
+                                    request: CaptureRequest,
+                                    result: TotalCaptureResult
+                                ) {
+                                    metadataCache.record(RawCaptureMetadata.from(result))
+                                }
+                            }
+                            configured.setRepeatingRequest(request, captureCallback, handler)
                             session = configured
                             selectedSize?.let(listener::onReady)
                         } catch (error: Exception) {
@@ -202,9 +213,12 @@ internal class RawVideoFrameCaptureController(
             }
             // Preserve row/pixel stride; consumers must not assume tight packing.
             val bytes = copyRemaining(plane.buffer)
+            // Camera2 callbacks and ImageReader delivery are asynchronous.
+            // Join only on the exact SENSOR_TIMESTAMP / Image.timestamp value.
+            val captureMetadata = metadataCache.take(image.timestamp)
             if (!buffer.offerOwned(
                     image.timestamp, bytes, image.width, image.height,
-                    plane.rowStride, plane.pixelStride
+                    plane.rowStride, plane.pixelStride, captureMetadata
                 )
             ) {
                 fail("RAW frame exceeded the staging buffer limit and was rejected.")
@@ -260,6 +274,7 @@ internal class RawVideoFrameCaptureController(
         try { reader?.setOnImageAvailableListener(null, null) } catch (_: Exception) { }
         try { reader?.close() } catch (_: Exception) { }
         reader = null
+        metadataCache.clear()
         buffer.close()
     }
 
