@@ -14,7 +14,6 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
-import android.view.Surface
 import androidx.core.content.ContextCompat
 import java.io.Closeable
 import java.nio.ByteBuffer
@@ -53,7 +52,6 @@ internal class RawVideoFrameCaptureController(
     @Volatile private var session: CameraCaptureSession? = null
     @Volatile private var reader: ImageReader? = null
     @Volatile private var selectedSize: Size? = null
-    @Volatile private var frameCount = 0L
 
     fun start() {
         handler.post {
@@ -183,13 +181,18 @@ internal class RawVideoFrameCaptureController(
                     fail("RAW frame contained no image plane.")
                     return
                 }
+            // RAW rows may contain padding. Preserve the plane layout so consumers
+            // do not mistake this for a tightly packed width × height byte array.
             val bytes = copyRemaining(plane.buffer)
-            if (!buffer.offer(image.timestamp, bytes)) {
+            if (!buffer.offerOwned(
+                    image.timestamp, bytes, image.width, image.height,
+                    plane.rowStride, plane.pixelStride
+                )
+            ) {
                 // A single frame larger than the configured cap is rejected.
                 listener.onError("RAW frame exceeded the staging buffer limit and was rejected.")
                 return
             }
-            frameCount++
             listener.onFrameAvailable(buffer.stats())
         } catch (error: Exception) {
             fail("Could not stage RAW frame: ${error.message ?: error.javaClass.simpleName}")
