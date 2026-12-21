@@ -318,6 +318,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cycleVideoQuality() {
+        if (recording != null) {
+            toast("Stop recording before changing video quality.")
+            return
+        }
         if (supportedVideoQualities.isEmpty()) {
             toast("No supported video quality was reported by this camera.")
             return
@@ -328,10 +332,6 @@ class MainActivity : ComponentActivity() {
         val current = ordered.indexOf(selectedVideoQuality).coerceAtLeast(0)
         selectedVideoQuality = ordered[(current + 1) % ordered.size]
         updateVideoQualityLabel()
-        if (recording != null) {
-            toast("Stop recording before changing video quality.")
-            return
-        }
         startCamera()
     }
 
