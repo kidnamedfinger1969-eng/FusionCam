@@ -1267,11 +1267,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                override fun onSaved(dngUri: Uri, jpegUri: Uri) {
+                override fun onSaved(dngUri: Uri, jpegUri: Uri, externalCopyFailed: Boolean) {
                     runOnUiThread {
                         val controllerToClose = rawCaptureController
                         rawCaptureController = null
-                        toast("Matched DNG + JPEG saved to ${StorageDestination.displayName(this)}")
+                        toast(if (externalCopyFailed) "External storage unavailable; RAW + JPEG saved internally." else "Matched DNG + JPEG saved to ${StorageDestination.displayName(this@MainActivity)}")
                         controllerToClose?.close { runOnUiThread { startCamera() } }
                             ?: startCamera()
                     }
