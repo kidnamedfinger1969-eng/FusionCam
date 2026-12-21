@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                     android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 contentResolver.takePersistableUriPermission(uri, flags)
                 StorageDestination.setExternal(this, uri)
-                toast("External storage selected. Capture saving is being connected to this destination.")
+                toast("External storage destination selected: ${StorageDestination.displayName(this)}")
             } catch (error: Exception) {
                 StorageDestination.clearExternal(this)
                 toast("Could not access that storage device: ${error.message ?: "permission unavailable"}")
