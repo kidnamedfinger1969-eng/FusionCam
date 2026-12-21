@@ -276,7 +276,8 @@ internal class RawCamera2CaptureController(
     }
 
     private fun fail(message: String) {
-        listener.onError(message)
+        captureInProgress = false
+        if (!closed.get()) listener.onError(message)
     }
 
     override fun close() {
