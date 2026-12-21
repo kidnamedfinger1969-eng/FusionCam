@@ -1,0 +1,60 @@
+package com.fusioncam
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RawVideoFrameBufferTest {
+    @Test
+    fun evictsOldestFrameWhenFrameLimitIsReached() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = 32)
+        assertTrue(buffer.offer(1L, byteArrayOf(1)))
+        assertTrue(buffer.offer(2L, byteArrayOf(2)))
+        assertTrue(buffer.offer(3L, byteArrayOf(3)))
+        assertEquals(2L, buffer.poll()?.timestampNs)
+        assertEquals(3L, buffer.poll()?.timestampNs)
+        assertNull(buffer.poll())
+        assertEquals(1L, buffer.stats().evictedFrames)
+        buffer.close()
+    }
+
+    @Test
+    fun rejectsOversizedFrameWithoutEvictingQueuedFrames() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = 4)
+        assertTrue(buffer.offer(1L, byteArrayOf(1, 2)))
+        assertFalse(buffer.offer(2L, byteArrayOf(1, 2, 3, 4, 5)))
+        assertArrayEquals(byteArrayOf(1, 2), buffer.poll()?.data)
+        assertEquals(1L, buffer.stats().rejectedFrames)
+        buffer.close()
+    }
+
+    @Test
+    fun preservesRawPlaneMetadataAndTransfersOwnedBytes() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 16)
+        val bytes = byteArrayOf(7, 8, 9, 10)
+        assertTrue(buffer.offerOwned(42L, bytes, 2, 2, 4, 2))
+        val frame = buffer.poll()
+        assertNotNull(frame)
+        assertEquals(42L, frame?.timestampNs)
+        assertEquals(2, frame?.width)
+        assertEquals(2, frame?.height)
+        assertEquals(4, frame?.rowStride)
+        assertEquals(2, frame?.pixelStride)
+        assertArrayEquals(bytes, frame?.data)
+        buffer.close()
+    }
+
+    @Test
+    fun closeRejectsNewFramesAndClearsQueue() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = 16)
+        assertTrue(buffer.offer(1L, byteArrayOf(1)))
+        buffer.close()
+        assertFalse(buffer.offer(2L, byteArrayOf(2)))
+        assertNull(buffer.poll())
+        assertEquals(0, buffer.stats().queuedFrames)
+    }
+}
