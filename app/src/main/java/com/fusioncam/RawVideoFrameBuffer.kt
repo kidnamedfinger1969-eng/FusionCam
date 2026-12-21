@@ -6,10 +6,9 @@ import java.util.ArrayDeque
 /**
  * Bounded, thread-safe staging buffer for experimental RAW video frames.
  *
- * Camera Image planes must be copied before the Image is closed. This class
- * deliberately owns only those copied bytes; it never retains an Image or
- * camera callback object. Oldest frames are evicted under pressure so memory
- * use cannot grow without bound.
+ * Camera Image planes are copied before their Image is closed. The queue owns
+ * those bytes and never retains an Image or camera callback object. Oldest
+ * frames are evicted under pressure so memory use cannot grow without bound.
  *
  * This is a pipeline building block, not a RAW video recorder or encoder.
  */
@@ -20,7 +19,11 @@ internal class RawVideoFrameBuffer(
 
     data class Frame(
         val timestampNs: Long,
-        val data: ByteArray
+        val data: ByteArray,
+        val width: Int = 0,
+        val height: Int = 0,
+        val rowStride: Int = 0,
+        val pixelStride: Int = 0
     )
 
     data class Stats(
@@ -46,11 +49,41 @@ internal class RawVideoFrameBuffer(
         require(maxBytes > 0L) { "maxBytes must be greater than zero." }
     }
 
+    /** Copies caller-owned bytes so later caller mutation cannot alter a queued frame. */
+    fun offer(
+        timestampNs: Long,
+        bytes: ByteArray,
+        width: Int = 0,
+        height: Int = 0,
+        rowStride: Int = 0,
+        pixelStride: Int = 0
+    ): Boolean = enqueue(
+        timestampNs, bytes.copyOf(), width, height, rowStride, pixelStride
+    )
+
     /**
-     * Copies one completed RAW frame into the bounded queue.
-     * Returns false when closed or when a single frame exceeds the byte cap.
+     * Takes ownership of a freshly allocated byte array without another copy.
+     * The caller must not modify or reuse the array after calling this method.
      */
-    fun offer(timestampNs: Long, bytes: ByteArray): Boolean = synchronized(lock) {
+    fun offerOwned(
+        timestampNs: Long,
+        ownedBytes: ByteArray,
+        width: Int = 0,
+        height: Int = 0,
+        rowStride: Int = 0,
+        pixelStride: Int = 0
+    ): Boolean = enqueue(
+        timestampNs, ownedBytes, width, height, rowStride, pixelStride
+    )
+
+    private fun enqueue(
+        timestampNs: Long,
+        bytes: ByteArray,
+        width: Int,
+        height: Int,
+        rowStride: Int,
+        pixelStride: Int
+    ): Boolean = synchronized(lock) {
         if (closed || bytes.isEmpty() || bytes.size.toLong() > maxBytes) {
             rejectedFrames++
             return@synchronized false
@@ -64,9 +97,8 @@ internal class RawVideoFrameBuffer(
             evictedFrames++
         }
 
-        val ownedCopy = bytes.copyOf()
-        frames.addLast(Frame(timestampNs, ownedCopy))
-        queuedBytes += ownedCopy.size.toLong()
+        frames.addLast(Frame(timestampNs, bytes, width, height, rowStride, pixelStride))
+        queuedBytes += bytes.size.toLong()
         acceptedFrames++
         if (queuedBytes > peakQueuedBytes) peakQueuedBytes = queuedBytes
         true
