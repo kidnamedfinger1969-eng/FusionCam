@@ -164,7 +164,7 @@ internal class RawVideoFrameCaptureController(
                                     // A RAW Image can be delivered before its result callback.
                                     // Attach late metadata if that exact frame is still queued.
                                     if (metadata != null && buffer.attachCaptureMetadata(metadata)) {
-                                        metadataCache.take(metadata.sensorTimestampNs)
+                                        metadataCache.takeIfAvailable(metadata.sensorTimestampNs)
                                     }
                                 }
                             }
@@ -221,7 +221,7 @@ internal class RawVideoFrameCaptureController(
             val bytes = copyRemaining(plane.buffer)
             // Camera2 callbacks and ImageReader delivery are asynchronous.
             // Join only on the exact SENSOR_TIMESTAMP / Image.timestamp value.
-            val captureMetadata = metadataCache.take(image.timestamp)
+            val captureMetadata = metadataCache.takeIfAvailable(image.timestamp)
             if (!buffer.offerOwned(
                     image.timestamp, bytes, image.width, image.height,
                     plane.rowStride, plane.pixelStride, captureMetadata
