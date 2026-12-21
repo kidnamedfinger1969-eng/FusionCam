@@ -1021,12 +1021,20 @@ class MainActivity : ComponentActivity() {
         if (!hasCameraPermission()) { toast("Camera permission is required for Pro Camera."); return }
         if (videoMode) { toast("Switch to PHOTO mode to use manual Pro controls."); return }
         if (frontCamera) { toast("Manual Pro controls are currently available for the rear camera only."); return }
+        val activeCamera = camera
+        if (activeCamera == null) { toast("Camera is still starting. Try again in a moment."); return }
         val manager = getSystemService(CAMERA_SERVICE) as CameraManager
         try {
-            val cameraId = manager.cameraIdList.firstOrNull { id ->
-                manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
-            } ?: run { toast("Rear camera unavailable."); return }
+            // Inspect the exact Camera2 device backing the active CameraX preview.
+            // Picking the first rear camera ID can accidentally inspect a secondary
+            // lens (for example, macro/depth) and incorrectly disable Pro controls.
+            val cameraId = androidx.camera.camera2.interop.Camera2CameraInfo
+                .from(activeCamera.cameraInfo).cameraId
             val chars = manager.getCameraCharacteristics(cameraId)
+            if (chars.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) {
+                toast("The active camera is not a rear camera. Switch to the rear camera and try again.")
+                return
+            }
             val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
             val manual = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
             val iso = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
@@ -1037,7 +1045,6 @@ class MainActivity : ComponentActivity() {
                     .setPositiveButton("CLOSE", null).show()
                 return
             }
-            if (camera == null) { toast("Camera is still starting. Try again in a moment."); return }
             val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 12, 36, 4) }
             fun addPicker(label: String, min: Int, max: Int, initial: Int, formatter: (Int) -> String): NumberPicker {
                 content.addView(TextView(this).apply {
