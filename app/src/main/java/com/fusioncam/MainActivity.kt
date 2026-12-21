@@ -965,8 +965,25 @@ class MainActivity : ComponentActivity() {
             val maxMs = (exposure.upper / 1_000_000L).toInt().coerceAtLeast(minMs)
             val shutterPicker = addPicker("SHUTTER · exposure time (milliseconds)", minMs, maxMs,
                 10.coerceIn(minMs, maxMs)) { value -> if (value >= 1000) (value / 1000f).toString() + " s" else "1/" + (1000 / value).coerceAtLeast(1) + " s" }
+
+            val minimumFocusDistance = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+            val focusPicker = addPicker("MANUAL FOCUS · infinity to closest focus", 0, 100, 0) { value ->
+                if (value == 0) "Infinity" else value.toString() + "% toward close focus"
+            }.apply { isEnabled = minimumFocusDistance > 0f }
+
+            val whiteBalanceLabels = arrayOf("Auto", "Incandescent", "Fluorescent", "Daylight", "Cloudy")
+            val whiteBalanceModes = intArrayOf(
+                CaptureRequest.CONTROL_AWB_MODE_AUTO,
+                CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
+                CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT,
+                CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+                CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
+            )
+            val whiteBalancePicker = addPicker("WHITE BALANCE", 0, whiteBalanceLabels.lastIndex, 0) { value ->
+                whiteBalanceLabels[value]
+            }
             content.addView(TextView(this).apply {
-                text = "Manual exposure locks automatic exposure. Brightness and motion blur change with these settings. The camera hardware may reject some combinations."
+                text = "Manual exposure locks automatic exposure. Manual focus and white-balance presets are applied through Camera2 interop when supported. The camera hardware may reject some combinations."
                 textSize = 11f; setTextColor(Color.LTGRAY); setPadding(0, 10, 0, 0)
             })
             AlertDialog.Builder(this).setTitle("PRO CAMERA · MANUAL EXPOSURE").setView(content)
@@ -979,6 +996,16 @@ class MainActivity : ComponentActivity() {
                                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
                                     .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, isoPicker.value)
                                     .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterPicker.value.toLong() * 1_000_000L)
+                                    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, whiteBalanceModes[whiteBalancePicker.value])
+                                    .apply {
+                                        if (minimumFocusDistance > 0f) {
+                                            setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+                                            setCaptureRequestOption(
+                                                CaptureRequest.LENS_FOCUS_DISTANCE,
+                                                minimumFocusDistance * focusPicker.value / 100f
+                                            )
+                                        }
+                                    }
                                     .build()
                                 Camera2CameraControl.from(camera!!.cameraControl).setCaptureRequestOptions(options)
                                     .addListener({
