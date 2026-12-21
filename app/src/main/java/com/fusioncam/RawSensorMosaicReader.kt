@@ -30,6 +30,9 @@ internal class RawSensorMosaicReader(
         }
     }
 
+    val width: Int get() = frame.width
+    val height: Int get() = frame.height
+
     /** Returns the unsigned 16-bit sensor code at the requested pixel. */
     fun sampleAt(x: Int, y: Int): Int {
         require(x in 0 until frame.width && y in 0 until frame.height) {
