@@ -69,7 +69,9 @@ internal class RawVideoFrameBuffer(
         // Reject invalid timestamps and oversized input before copying. RAW
         // frames can be very large, so validation only inside enqueue() would
         // still allow a needless full-size temporary allocation on the caller thread.
-        if (timestampNs <= 0L || bytes.isEmpty() || bytes.size.toLong() > maxBytes) {
+        if (timestampNs <= 0L || bytes.isEmpty() || bytes.size.toLong() > maxBytes ||
+            !hasValidMetadata(width, height, rowStride, pixelStride, bytes.size)
+        ) {
             return synchronized(lock) {
                 rejectedFrames++
                 false
