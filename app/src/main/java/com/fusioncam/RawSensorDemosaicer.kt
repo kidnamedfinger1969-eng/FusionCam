@@ -1,7 +1,7 @@
 package com.fusioncam
 
 /**
- * Small, deterministic bilinear-style demosaicer for a single-channel Bayer
+ * Small, deterministic nearest-sample Bayer demosaicer for a single-channel Bayer
  * RAW mosaic. Input calibration is delegated to RawSensorMosaicReader; this
  * stage only reconstructs missing colour channels.
  *
@@ -44,7 +44,9 @@ internal class RawSensorDemosaicer(
         require(width >= 2 && height >= 2) {
             "Bayer demosaicing requires at least a 2x2 image."
         }
-        val output = FloatArray(width * height * 3)
+        val outputSize = width.toLong() * height.toLong() * 3L
+        require(outputSize <= Int.MAX_VALUE) { "Demosaiced image is too large for a single JVM array." }
+        val output = FloatArray(outputSize.toInt())
         for (y in 0 until height) {
             for (x in 0 until width) {
                 val offset = (y * width + x) * 3
