@@ -878,7 +878,7 @@ class MainActivity : ComponentActivity() {
                 appendLine(if (manualSensor) "The camera advertises the hardware capability needed for manual ISO and shutter control." else "Full manual ISO/shutter control cannot be assumed for this lens.")
                 appendLine(if (rawSupported) "The sensor advertises RAW output. A separate Camera2 DNG capture pipeline is still required." else "RAW/DNG capture is not advertised for this lens.")
                 appendLine()
-                append("Current FusionCam capture still uses processed JPEG. Manual controls and DNG saving are not enabled yet.")
+                append("Normal capture uses processed JPEG; the separate CAPTURE RAW action attempts a genuine Camera2 DNG capture when the selected rear-camera hardware supports it. Manual ISO/shutter controls are a separate feature.")
             }
 
             AlertDialog.Builder(this)
