@@ -118,9 +118,12 @@ class MainActivity : ComponentActivity() {
         selectedJpegQuality = prefs.getInt("jpeg_quality", 100).let {
             if (it in listOf(100, 95, 85)) it else 100
         }
-        selectedVideoQuality = runCatching {
-            Quality.valueOf(prefs.getString("video_quality", Quality.FHD.name) ?: Quality.FHD.name)
-        }.getOrDefault(Quality.FHD)
+        selectedVideoQuality = when (prefs.getString("video_quality", "FHD")) {
+            "UHD" -> Quality.UHD
+            "HD" -> Quality.HD
+            "SD" -> Quality.SD
+            else -> Quality.FHD
+        }
         zoomRatio = prefs.getFloat("zoom_ratio", 1f).coerceIn(0.5f, 20f)
 
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
@@ -147,7 +150,12 @@ class MainActivity : ComponentActivity() {
             .putBoolean("flash_on", flashOn)
             .putInt("timer_seconds", selectedTimerSeconds)
             .putInt("jpeg_quality", selectedJpegQuality)
-            .putString("video_quality", selectedVideoQuality.name)
+            .putString("video_quality", when (selectedVideoQuality) {
+                Quality.UHD -> "UHD"
+                Quality.HD -> "HD"
+                Quality.SD -> "SD"
+                else -> "FHD"
+            })
             .putFloat("zoom_ratio", zoomRatio)
             .apply()
     }
