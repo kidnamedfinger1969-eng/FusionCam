@@ -174,4 +174,24 @@ class RawVideoFrameBufferTest {
         buffer.close()
     }
 
+    @Test
+    fun stagedFrameRetainsMatchedCaptureMetadata() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 16)
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 77L,
+            exposureTimeNs = 5_000_000L,
+            sensitivityIso = 200,
+            frameDurationNs = 33_333_333L,
+            rollingShutterSkewNs = null,
+            aperture = 1.8f,
+            focalLengthMm = 5.4f,
+            aeState = null,
+            afState = null,
+            awbState = null
+        )
+        assertTrue(buffer.offerOwned(77L, byteArrayOf(1, 2), 1, 1, 2, 2, metadata))
+        assertEquals(metadata, buffer.poll()?.captureMetadata)
+        buffer.close()
+    }
+
 }
