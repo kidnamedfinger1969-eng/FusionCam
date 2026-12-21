@@ -103,6 +103,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildCameraUi() {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        fun pill(label: String, action: () -> Unit): Button = button(label, action).apply {
+            textSize = 11f
+            minHeight = dp(42)
+            setPadding(dp(12), 0, dp(12), 0)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(0x66303030)
+                setStroke(dp(1), 0x55FFFFFF)
+            }
+        }
+
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         previewView = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -110,30 +123,68 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(previewView, FrameLayout.LayoutParams(-1, -1))
 
+        // Floating top controls over the live camera preview.
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 18, 16, 12)
-            setBackgroundColor(0x66000000)
+            setPadding(dp(16), dp(14), dp(16), dp(10))
         }
-        flashButton = button("FLASH OFF") { cycleFlash() }.apply {
-            textSize = 11f
-            minHeight = 48
+        flashButton = pill("FLASH OFF") { cycleFlash() }
+        val title = text("FUSIONCAM", 15f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.12f
         }
-        val title = text("FUSIONCAM", 17f, Color.WHITE).apply { gravity = Gravity.CENTER }
-        val switch = button("↺") { switchCamera() }
-        top.addView(flashButton, LinearLayout.LayoutParams(0, 48, 1f))
-        top.addView(title, LinearLayout.LayoutParams(0, 48, 1.4f))
-        top.addView(switch, LinearLayout.LayoutParams(0, 48, 0.7f))
+        val switch = pill("↺") { switchCamera() }.apply { textSize = 22f }
+        top.addView(flashButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        top.addView(title, LinearLayout.LayoutParams(0, dp(44), 1.4f))
+        top.addView(switch, LinearLayout.LayoutParams(0, dp(44), 1f))
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+
+        // Compact zoom choices sit just above the main camera controls.
+        val zoomChoices = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(0x99000000.toInt())
+            }
+        }
+        listOf("0.5×", "1×", "2×").forEachIndexed { index, label ->
+            val choice = TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(15), dp(8), dp(15), dp(8))
+                setOnClickListener {
+                    val state = camera?.cameraInfo?.zoomState?.value
+                    if (state != null) {
+                        val requested = when (index) { 0 -> 0.5f; 1 -> 1f; else -> 2f }
+                        setZoom(requested.coerceIn(state.minZoomRatio, state.maxZoomRatio))
+                    }
+                }
+            }
+            zoomChoices.addView(choice)
+        }
+        root.addView(zoomChoices, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply {
+            bottomMargin = dp(252)
+        })
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(12, 8, 12, 12)
-            setBackgroundColor(0xCC101010.toInt())
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xE6000000.toInt(), 0xF5000000.toInt())
+            ).apply {
+                cornerRadii = floatArrayOf(dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), 0f, 0f, 0f, 0f)
+            }
         }
-        zoomLabel = text("1.0×", 14f, Color.WHITE)
+
+        zoomLabel = text("1.0×", 12f, Color.WHITE)
+        zoomLabel.alpha = 0.9f
         panel.addView(zoomLabel)
         zoomSeekBar = SeekBar(this).apply {
             max = 1000
@@ -150,8 +201,9 @@ class MainActivity : ComponentActivity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        panel.addView(zoomSeekBar, LinearLayout.LayoutParams(-1, 28))
-        exposureLabel = text("EXPOSURE  0", 12f, Color.WHITE)
+        panel.addView(zoomSeekBar, LinearLayout.LayoutParams(-1, dp(26)))
+
+        exposureLabel = text("EXPOSURE  0.0 EV", 11f, Color.LTGRAY)
         panel.addView(exposureLabel)
         exposureSeekBar = SeekBar(this).apply {
             max = 12
@@ -167,44 +219,62 @@ class MainActivity : ComponentActivity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        panel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, 26))
+        panel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, dp(25)))
 
-        timerButton = button("PHOTO TIMER  ·  OFF") { cyclePhotoTimer() }.apply {
-            textSize = 11f
-            minHeight = 40
+        val quickSettings = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
         }
-        panel.addView(timerButton, LinearLayout.LayoutParams(-1, 40))
-
-        photoQualityButton = button("PHOTO QUALITY  ·  MAX (100%)") { cyclePhotoQuality() }.apply {
-            textSize = 11f
-            minHeight = 40
-        }
-        panel.addView(photoQualityButton, LinearLayout.LayoutParams(-1, 40))
-
-        videoQualityButton = button("VIDEO QUALITY  ·  AUTO") { cycleVideoQuality() }.apply {
-            textSize = 11f
-            minHeight = 40
-            visibility = View.GONE
-        }
-        panel.addView(videoQualityButton, LinearLayout.LayoutParams(-1, 40))
+        timerButton = pill("TIMER · OFF") { cyclePhotoTimer() }
+        photoQualityButton = pill("PHOTO · MAX") { cyclePhotoQuality() }
+        videoQualityButton = pill("VIDEO · AUTO") { cycleVideoQuality() }.apply { visibility = View.GONE }
+        quickSettings.addView(timerButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(5) })
+        quickSettings.addView(photoQualityButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(5) })
+        quickSettings.addView(videoQualityButton, LinearLayout.LayoutParams(-1, dp(40)))
+        panel.addView(quickSettings)
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0)
         }
-        modeButton = button("PHOTO  ▾") { toggleMode() }.apply {
-            textSize = 14f
-            minHeight = 52
-        }
-        shutterButton = button("●") { captureOrRecord() }.apply {
-            textSize = 30f
+        val gallery = pill("GALLERY") { openGallery() }
+        modeButton = TextView(this).apply {
+            text = "PHOTO"
+            textSize = 13f
+            letterSpacing = 0.08f
             setTextColor(Color.WHITE)
-            background = circleBackground()
+            gravity = Gravity.CENTER
+            setOnClickListener { toggleMode() }
+        }.let { view ->
+            // Keep the existing Button reference used by mode switching.
+            button("PHOTO") { toggleMode() }.apply {
+                textSize = 13f
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(22).toFloat()
+                    setColor(0x55333333)
+                    setStroke(dp(1), 0x66FFFFFF)
+                }
+            }
         }
-        val gallery = button("GALLERY") { openGallery() }
-        controls.addView(modeButton, LinearLayout.LayoutParams(0, 52, 1f))
-        controls.addView(shutterButton, LinearLayout.LayoutParams(0, 64, 1.2f))
-        controls.addView(gallery, LinearLayout.LayoutParams(0, 52, 1f))
+        shutterButton = Button(this).apply {
+            text = "●"
+            textSize = 32f
+            setTextColor(Color.WHITE)
+            minWidth = dp(76)
+            minHeight = dp(76)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xFFE8E8E8.toInt())
+                setStroke(dp(5), Color.WHITE)
+            }
+            setOnClickListener { captureOrRecord() }
+        }
+        controls.addView(gallery, LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(shutterButton, LinearLayout.LayoutParams(dp(82), dp(82)).apply {
+            marginStart = dp(14); marginEnd = dp(14)
+        })
+        controls.addView(modeButton, LinearLayout.LayoutParams(0, dp(48), 1f))
         panel.addView(controls)
         root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
