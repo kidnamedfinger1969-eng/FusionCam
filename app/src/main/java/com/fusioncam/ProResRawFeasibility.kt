@@ -28,6 +28,8 @@ internal object ProResRawFeasibility {
         val hardwareLevel: Int?,
         val rawCapabilityAdvertised: Boolean,
         val sensorPixelArray: Size?,
+        val maximumRawStreams: Int?,
+        val maximumProcessedStreams: Int?,
         val rawStreams: List<RawStream>,
         val notes: List<String>
     ) {
@@ -37,6 +39,8 @@ internal object ProResRawFeasibility {
             appendLine("Hardware level: ${hardwareLevel?.let(ProResRawFeasibility::hardwareLevelName) ?: "unknown"}")
             appendLine("RAW_SENSOR capability: ${if (rawCapabilityAdvertised) "advertised" else "not advertised"}")
             appendLine("Sensor pixel array: ${sensorPixelArray?.let { "${it.width} × ${it.height}" } ?: "unknown"}")
+            appendLine("Maximum RAW outputs in one session: ${maximumRawStreams?.toString() ?: "not reported"}")
+            appendLine("Maximum processed outputs in one session: ${maximumProcessedStreams?.toString() ?: "not reported"}")
             appendLine()
             if (rawStreams.isEmpty()) {
                 appendLine("No RAW_SENSOR output sizes are advertised.")
@@ -93,6 +97,18 @@ internal object ProResRawFeasibility {
             notes += "Some RAW stream frame durations are unavailable; their sustainable frame rate is unknown."
         }
         notes += "Bandwidth estimates assume 16 bits per pixel and exclude row padding, metadata, buffering and processing overhead."
+        val rawStreamLimit = chars.get(CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_RAW)
+        val processedStreamLimit = chars.get(CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_PROC)
+        if (rawStreamLimit == null || rawStreamLimit < 1) {
+            notes += "The device reports no available simultaneous RAW output stream slot."
+        } else {
+            notes += "The device advertises up to $rawStreamLimit simultaneous RAW output stream(s); this does not guarantee a stable real-time configuration."
+        }
+        if (processedStreamLimit != null) {
+            notes += "The device advertises up to $processedStreamLimit processed output stream(s), relevant to preview coexistence."
+        }
+        notes += "Theoretical frame-rate values are derived from Camera2 minimum frame duration and are not measured sustained recording rates."
+        notes += "Bandwidth estimates assume 16 bits per pixel and exclude row padding, metadata, buffering and processing overhead."
         notes += "This survey does not test concurrent preview + RAW stream configuration, sustained throughput, thermal limits or ProRes RAW encoding."
         notes += "ProRes RAW encoding requires a supported and properly licensed implementation; ordinary video encoders cannot produce ProRes RAW."
         return Report(
@@ -100,6 +116,8 @@ internal object ProResRawFeasibility {
             hardwareLevel = chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL),
             rawCapabilityAdvertised = rawAdvertised,
             sensorPixelArray = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE),
+            maximumRawStreams = chars.get(CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_RAW),
+            maximumProcessedStreams = chars.get(CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_PROC),
             rawStreams = streams,
             notes = notes
         )
