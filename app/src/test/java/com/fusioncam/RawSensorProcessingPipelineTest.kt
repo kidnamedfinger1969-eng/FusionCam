@@ -73,4 +73,62 @@ class RawSensorProcessingPipelineTest {
 
         assertTrue(brighter > normal)
     }
+
+    @Test
+    fun appliesWhiteBalanceAndColourTransformFromTheSameRawFrame() {
+        val bytes = byteArrayOf(
+            0x00, 0x02, 0x00, 0x02,
+            0x00, 0x02, 0x00, 0x02
+        )
+        val format = RawSensorFormat(
+            pixelArrayWidth = 2,
+            pixelArrayHeight = 2,
+            activeArrayLeft = 0,
+            activeArrayTop = 0,
+            activeArrayRight = 2,
+            activeArrayBottom = 2,
+            colorFilterArrangement = CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            blackLevelOffsets = listOf(0, 0, 0, 0),
+            whiteLevel = 1023,
+            rawOutputWidth = 2,
+            rawOutputHeight = 2
+        )
+        val uncorrectedFrame = RawVideoFrameBuffer.Frame(
+            timestampNs = 1L,
+            data = bytes,
+            width = 2,
+            height = 2,
+            rowStride = 4,
+            pixelStride = 2,
+            sensorFormat = format
+        )
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 1L,
+            exposureTimeNs = null,
+            sensitivityIso = null,
+            frameDurationNs = null,
+            rollingShutterSkewNs = null,
+            aperture = null,
+            focalLengthMm = null,
+            aeState = null,
+            afState = null,
+            awbState = null,
+            colorCorrectionGains = listOf(2f, 1f, 1f, 1f),
+            // Swap red and green after white balance; preserve blue.
+            colorCorrectionTransform = listOf(
+                0f, 1f, 0f,
+                1f, 0f, 0f,
+                0f, 0f, 1f
+            )
+        )
+        val correctedFrame = uncorrectedFrame.copy(captureMetadata = metadata)
+
+        val baseline = RawSensorProcessingPipeline.renderDisplayArgb(uncorrectedFrame)
+        val corrected = RawSensorProcessingPipeline.renderDisplayArgb(correctedFrame)
+
+        assertTrue(baseline[0] != corrected[0])
+        val correctedRed = (corrected[0] ushr 16) and 0xFF
+        val correctedGreen = (corrected[0] ushr 8) and 0xFF
+        assertTrue("The frame's red/green transform should swap the brighter channels.", correctedGreen > correctedRed)
+    }
 }
