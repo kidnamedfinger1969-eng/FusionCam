@@ -308,7 +308,7 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
         }
         val proCameraButton = pill("PRO CAMERA") { showProCameraCapabilities() }
-        val rawButton = pill("CAPTURE RAW") { captureRawDng() }
+        val rawButton = pill("RAW + JPEG") { captureRawDng() }
         val storageButton = pill("STORAGE") { showStorageReport() }
         proActions.addView(proCameraButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             marginEnd = dp(3)
