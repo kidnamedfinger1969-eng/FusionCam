@@ -144,4 +144,34 @@ class RawVideoFrameBufferTest {
         buffer.close()
     }
 
+
+    @Test
+    fun statsTrackPolledFramesAndNonMonotonicSensorTimestamps() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 4, maxBytes = 16)
+
+        assertTrue(buffer.offer(100L, byteArrayOf(1)))
+        assertTrue(buffer.offer(200L, byteArrayOf(2)))
+        assertTrue(buffer.offer(200L, byteArrayOf(3)))
+        assertTrue(buffer.offer(150L, byteArrayOf(4)))
+
+        assertEquals(4L, buffer.stats().acceptedFrames)
+        assertEquals(2L, buffer.stats().nonMonotonicTimestampFrames)
+        assertEquals(0L, buffer.stats().polledFrames)
+
+        assertEquals(100L, buffer.poll()?.timestampNs)
+        assertEquals(1L, buffer.stats().polledFrames)
+        assertEquals(3, buffer.stats().queuedFrames)
+        buffer.close()
+    }
+
+    @Test
+    fun timestampDiagnosticsSurviveQueueClear() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = 8)
+        assertTrue(buffer.offer(50L, byteArrayOf(1)))
+        buffer.clear()
+        assertTrue(buffer.offer(40L, byteArrayOf(2)))
+        assertEquals(1L, buffer.stats().nonMonotonicTimestampFrames)
+        buffer.close()
+    }
+
 }
