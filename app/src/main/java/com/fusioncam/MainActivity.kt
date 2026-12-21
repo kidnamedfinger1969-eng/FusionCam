@@ -1,0 +1,318 @@
+package com.fusioncam
+
+import android.Manifest
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.MeteringPoint
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+class MainActivity : ComponentActivity() {
+    private lateinit var previewView: PreviewView
+    private lateinit var cameraExecutor: ExecutorService
+    private var camera: Camera? = null
+    private var imageCapture: ImageCapture? = null
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var recording: Recording? = null
+    private var videoMode = false
+    private var frontCamera = false
+    private var flashOn = false
+    private var zoomRatio = 1f
+    private var exposureIndex = 0
+    private lateinit var modeButton: Button
+    private lateinit var shutterButton: Button
+    private lateinit var flashButton: Button
+    private lateinit var zoomLabel: TextView
+    private lateinit var exposureLabel: TextView
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result[Manifest.permission.CAMERA] == true) startCamera()
+        else toast("Camera permission is required for FusionCam.")
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        cameraExecutor = Executors.newSingleThreadExecutor()
+        buildCameraUi()
+        if (hasCameraPermission()) startCamera() else permissions.launch(arrayOf(Manifest.permission.CAMERA))
+    }
+
+    private fun buildCameraUi() {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        previewView = PreviewView(this).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+        root.addView(previewView, FrameLayout.LayoutParams(-1, -1))
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(16, 18, 16, 12)
+            setBackgroundColor(0x66000000)
+        }
+        flashButton = button("FLASH OFF") { cycleFlash() }
+        val title = text("FUSIONCAM", 17f, Color.WHITE).apply { gravity = Gravity.CENTER }
+        val switch = button("↺") { switchCamera() }
+        top.addView(flashButton, LinearLayout.LayoutParams(0, 48, 1f))
+        top.addView(title, LinearLayout.LayoutParams(0, 48, 1.4f))
+        top.addView(switch, LinearLayout.LayoutParams(0, 48, 0.7f))
+        root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(16, 12, 16, 22)
+            setBackgroundColor(0x99000000.toInt())
+        }
+        zoomLabel = text("1.0×", 14f, Color.WHITE)
+        panel.addView(zoomLabel)
+        val zoom = SeekBar(this).apply {
+            max = 300
+            progress = 0
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
+                    if (user) setZoom(1f + p / 100f)
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        panel.addView(zoom, LinearLayout.LayoutParams(-1, 36))
+        exposureLabel = text("EXPOSURE  0", 12f, Color.WHITE)
+        panel.addView(exposureLabel)
+        val exposure = SeekBar(this).apply {
+            max = 12
+            progress = 6
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
+                    if (user) setExposure(p - 6)
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        panel.addView(exposure, LinearLayout.LayoutParams(-1, 32))
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        modeButton = button("PHOTO") { toggleMode() }
+        shutterButton = button("●") { captureOrRecord() }.apply {
+            textSize = 30f
+            setTextColor(Color.WHITE)
+            background = circleBackground()
+        }
+        val gallery = button("GALLERY") { openGallery() }
+        controls.addView(modeButton, LinearLayout.LayoutParams(0, 58, 1f))
+        controls.addView(shutterButton, LinearLayout.LayoutParams(0, 76, 1.2f))
+        controls.addView(gallery, LinearLayout.LayoutParams(0, 58, 1f))
+        panel.addView(controls)
+        root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        setContentView(root)
+
+        var lastPoint: MeteringPoint? = null
+        previewView.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                camera?.cameraControl?.startFocusAndMetering(
+                    FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                        .setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+                )
+                lastPoint = point
+            }
+            true
+        }
+        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val state = camera?.cameraInfo?.zoomState?.value ?: return false
+                setZoom((state.zoomRatio * detector.scaleFactor).coerceIn(state.minZoomRatio, state.maxZoomRatio))
+                return true
+            }
+        })
+        previewView.setOnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+            if (event.pointerCount == 1 && event.action == MotionEvent.ACTION_UP) {
+                val p = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                camera?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(p).build())
+            }
+            true
+        }
+    }
+
+    private fun startCamera() {
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            val provider = future.get()
+            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+            imageCapture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
+                .build()
+            val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.FHD)).build()
+            videoCapture = VideoCapture.withOutput(recorder)
+            val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+            try {
+                provider.unbindAll()
+                camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
+                val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
+                exposureIndex = 0
+                exposureLabel.text = "EXPOSURE  0"
+                if (range == null || range.lower == range.upper) exposureLabel.text = "EXPOSURE  N/A"
+            } catch (e: Exception) { toast("Camera unavailable: ${e.message}") }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun captureOrRecord() {
+        if (videoMode) {
+            if (recording != null) {
+                recording?.stop(); recording = null
+                shutterButton.text = "●"
+                return
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+                return
+            }
+            val name = "FusionCam_${stamp()}.mp4"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/FusionCam")
+            }
+            val output = MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+                .setContentValues(values).build()
+            var pending = videoCapture?.output?.prepareRecording(this, output)?.withAudioEnabled()
+            recording = pending?.start(ContextCompat.getMainExecutor(this)) { event ->
+                if (event is VideoRecordEvent.Start) {
+                    shutterButton.text = "■"
+                    camera?.cameraControl?.enableTorch(flashOn)
+                } else if (event is VideoRecordEvent.Finalize) {
+                    camera?.cameraControl?.enableTorch(false)
+                    recording = null
+                    shutterButton.text = "●"
+                    if (!event.hasError()) toast("Video saved to Movies/FusionCam")
+                    else toast("Video failed: ${event.error}")
+                }
+            }
+        } else {
+            val capture = imageCapture ?: return
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "FusionCam_${stamp()}.jpg")
+                put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/FusionCam")
+            }
+            val output = ImageCapture.OutputFileOptions.Builder(
+                contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+            ).build()
+            capture.takePicture(output, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(result: ImageCapture.OutputFileResults) = runOnUiThread { toast("Photo saved to Pictures/FusionCam") }
+                override fun onError(exception: ImageCaptureException) = runOnUiThread { toast("Photo failed: ${exception.message}") }
+            })
+        }
+    }
+
+    private fun toggleMode() {
+        videoMode = !videoMode
+        modeButton.text = if (videoMode) "VIDEO" else "PHOTO"
+        shutterButton.text = if (videoMode) "●" else "●"
+    }
+
+    private fun cycleFlash() {
+        flashOn = !flashOn
+        flashButton.text = if (flashOn) "FLASH ON" else "FLASH OFF"
+        imageCapture?.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        if (videoMode && recording != null) camera?.cameraControl?.enableTorch(flashOn)
+    }
+
+    private fun switchCamera() {
+        if (recording != null) { toast("Stop recording before switching cameras"); return }
+        frontCamera = !frontCamera
+        startCamera()
+    }
+
+    private fun setZoom(value: Float) {
+        val state = camera?.cameraInfo?.zoomState?.value ?: return
+        zoomRatio = value.coerceIn(state.minZoomRatio, state.maxZoomRatio)
+        camera?.cameraControl?.setZoomRatio(zoomRatio)
+        zoomLabel.text = String.format(Locale.US, "%.1f×", zoomRatio)
+    }
+
+    private fun setExposure(index: Int) {
+        val state = camera?.cameraInfo?.exposureState ?: return
+        val range = state.exposureCompensationRange
+        val actual = index.coerceIn(range.lower, range.upper)
+        camera?.cameraControl?.setExposureCompensationIndex(actual)
+        exposureIndex = actual
+        exposureLabel.text = "EXPOSURE  ${if (actual > 0) "+" else ""}$actual"
+    }
+
+    private fun openGallery() {
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try { startActivity(intent) } catch (_: Exception) { toast("No gallery app found") }
+    }
+
+    private fun hasCameraPermission() = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    private fun stamp() = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    private fun text(value: String, size: Float, color: Int) = TextView(this).apply {
+        text = value; textSize = size; setTextColor(color); gravity = Gravity.CENTER
+    }
+    private fun button(label: String, action: () -> Unit) = Button(this).apply {
+        text = label; textSize = 12f; isAllCaps = false
+        setTextColor(Color.WHITE); setBackgroundColor(0x55333333)
+        setOnClickListener { action() }
+    }
+    private fun circleBackground(): android.graphics.drawable.Drawable {
+        return android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(0xFFE53935.toInt())
+            setStroke(5, Color.WHITE)
+        }
+    }
+    override fun onDestroy() {
+        super.onDestroy()
+        recording?.stop()
+        cameraExecutor.shutdown()
+    }
+}
