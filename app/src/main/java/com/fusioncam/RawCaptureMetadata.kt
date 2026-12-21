@@ -81,6 +81,11 @@ internal class RawCaptureMetadataCache(private val maxEntries: Int = 32) {
         }
     }
 
+    /** Non-counting lookup for asynchronous image delivery; a result may still arrive later. */
+    fun takeIfAvailable(sensorTimestampNs: Long): RawCaptureMetadata? = synchronized(lock) {
+        results.remove(sensorTimestampNs)?.also { matchedFrames++ }
+    }
+
     /** Returns metadata only for an exact sensor timestamp; never guesses. */
     fun take(sensorTimestampNs: Long): RawCaptureMetadata? = synchronized(lock) {
         val metadata = results.remove(sensorTimestampNs)
