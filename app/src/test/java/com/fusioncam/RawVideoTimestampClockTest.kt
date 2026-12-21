@@ -46,4 +46,23 @@ class RawVideoTimestampClockTest {
         assertEquals(0L, clock.toPresentationTimeUs(9_000_000_000L))
         assertNull(clock.toPresentationTimeUs(9_000_000_500L))
     }
+    @Test
+    fun recoversAfterTimestampRoundsToAnAlreadyUsedMicrosecond() {
+        val clock = RawVideoTimestampClock()
+        assertEquals(0L, clock.toPresentationTimeUs(10_000L))
+        assertNull(clock.toPresentationTimeUs(10_500L))
+        // The rejected sub-microsecond frame must not move the accepted
+        // sensor-clock baseline; the next representable PTS remains usable.
+        assertEquals(1L, clock.toPresentationTimeUs(11_500L))
+        assertEquals(1L, clock.lastPresentationTimeUs())
+    }
+
+    @Test
+    fun handlesLargePositiveSensorTimestampsWithoutOverflow() {
+        val clock = RawVideoTimestampClock()
+        val first = Long.MAX_VALUE - 1_000_000L
+        assertEquals(0L, clock.toPresentationTimeUs(first))
+        assertEquals(1_000L, clock.toPresentationTimeUs(Long.MAX_VALUE))
+    }
+
 }
