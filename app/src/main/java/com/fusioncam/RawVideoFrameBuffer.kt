@@ -108,7 +108,7 @@ internal class RawVideoFrameBuffer(
         sensorFormat: RawSensorFormat? = null
     ): Boolean = synchronized(lock) {
         if (closed || bytes.isEmpty() || bytes.size.toLong() > maxBytes ||
-            !hasValidMetadata(width, height, rowStride, pixelStride)
+            !hasValidMetadata(width, height, rowStride, pixelStride, bytes.size)
         ) {
             rejectedFrames++
             return@synchronized false
@@ -145,7 +145,8 @@ internal class RawVideoFrameBuffer(
         width: Int,
         height: Int,
         rowStride: Int,
-        pixelStride: Int
+        pixelStride: Int,
+        dataSize: Int
     ): Boolean {
         if (width < 0 || height < 0 || rowStride < 0 || pixelStride < 0) return false
         // Generic buffer users may omit all plane metadata. Camera RAW users
@@ -153,7 +154,16 @@ internal class RawVideoFrameBuffer(
         // can cause downstream row/plane reads to address invalid memory.
         val metadataFree = width == 0 && height == 0 && rowStride == 0 && pixelStride == 0
         val complete = width > 0 && height > 0 && rowStride > 0 && pixelStride > 0
-        return metadataFree || complete
+        if (metadataFree) return true
+        if (!complete) return false
+
+        // Validate the final addressed sample, not just the metadata tuple.
+        // Camera RAW planes can include row padding, but the stride must still
+        // cover every pixel and the byte array must contain the final row.
+        val minimumRowBytes = width.toLong() * pixelStride.toLong()
+        if (rowStride.toLong() < minimumRowBytes) return false
+        val requiredBytes = (height.toLong() - 1L) * rowStride.toLong() + minimumRowBytes
+        return requiredBytes <= dataSize.toLong()
     }
 
     /**
