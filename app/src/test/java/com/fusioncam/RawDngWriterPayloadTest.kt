@@ -20,4 +20,14 @@ class RawDngWriterPayloadTest {
         assertTrue(isNonEmptyCapturePayload(1))
         assertTrue(isNonEmptyCapturePayload(4096))
     }
+
+    @Test
+    fun acceptsOnlyExactPositiveSensorTimestampMatches() {
+        assertTrue(hasMatchingSensorTimestamp(123_456L, 123_456L))
+        assertFalse(hasMatchingSensorTimestamp(123_456L, 123_457L))
+        assertFalse(hasMatchingSensorTimestamp(0L, 0L))
+        assertFalse(hasMatchingSensorTimestamp(-1L, -1L))
+        assertFalse(hasMatchingSensorTimestamp(123_456L, null))
+        assertFalse(hasMatchingSensorTimestamp(123_456L, 0L))
+    }
 }
