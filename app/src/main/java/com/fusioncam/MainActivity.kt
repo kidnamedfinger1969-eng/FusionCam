@@ -378,15 +378,23 @@ class MainActivity : ComponentActivity() {
                 }
                 val exposureState = camera?.cameraInfo?.exposureState
                 val range = exposureState?.exposureCompensationRange
+                val previousExposureEv = exposureIndex * exposureStepEv
                 exposureStepEv = exposureState?.exposureCompensationStep?.toFloat() ?: 0f
                 if (range != null) {
                     exposureSeekBar.max = (range.upper - range.lower).coerceAtLeast(0)
-                    exposureIndex = 0.coerceIn(range.lower, range.upper)
+                    // Keep the user's exposure adjustment when rebinding or switching lenses.
+                    exposureIndex = if (exposureStepEv > 0f) {
+                        (previousExposureEv / exposureStepEv).toInt().coerceIn(range.lower, range.upper)
+                    } else {
+                        0.coerceIn(range.lower, range.upper)
+                    }
                     exposureSeekBar.progress = exposureIndex - range.lower
                     camera?.cameraControl?.setExposureCompensationIndex(exposureIndex)
                     updateExposureLabel()
                     exposureSeekBar.isEnabled = range.lower != range.upper
                 } else {
+                    exposureIndex = 0
+                    exposureStepEv = 0f
                     exposureLabel.text = "EXPOSURE  N/A"
                     exposureSeekBar.isEnabled = false
                 }
