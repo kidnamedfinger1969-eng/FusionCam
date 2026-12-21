@@ -660,12 +660,18 @@ class MainActivity : ComponentActivity() {
             val externalVideoFile = if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
                 File(cacheDir, name).also { if (it.exists()) it.delete() }
             } else null
-            val output = if (externalVideoFile != null) FileOutputOptions.Builder(externalVideoFile).build()
-            else MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
-                .setContentValues(values).build()
             val pending = try {
-                videoCapture?.output?.prepareRecording(this, output)?.withAudioEnabled()
+                val recorder = videoCapture?.output
                     ?: throw IllegalStateException("Video capture is not ready. Please wait for the camera preview.")
+                if (externalVideoFile != null) {
+                    recorder.prepareRecording(this, FileOutputOptions.Builder(externalVideoFile).build())
+                        .withAudioEnabled()
+                } else {
+                    val output = MediaStoreOutputOptions.Builder(
+                        contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    ).setContentValues(values).build()
+                    recorder.prepareRecording(this, output).withAudioEnabled()
+                }
             } catch (e: Exception) {
                 pendingVideoStart = false
                 shutterButton.isEnabled = true
@@ -1428,7 +1434,8 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton("CANCEL", null)
             .show()
     }
-\n    private fun openGallery() {
+
+    private fun openGallery() {
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
             setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
