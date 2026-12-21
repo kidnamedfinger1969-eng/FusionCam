@@ -338,8 +338,18 @@ internal class RawCamera2CaptureController(
         if (!closed.get()) listener.onError(message)
     }
 
-    override fun close() {
-        if (!closed.compareAndSet(false, true)) return
+    override fun close() = close(afterClose = null)
+
+    /**
+     * Releases the Camera2 session and device before invoking [afterClose].
+     * Callers that are switching back to CameraX must wait for this callback;
+     * otherwise the new preview can race the old camera device's shutdown.
+     */
+    fun close(afterClose: (() -> Unit)?) {
+        if (!closed.compareAndSet(false, true)) {
+            if (afterClose != null) handler.post { afterClose() }
+            return
+        }
         handler.post {
             try { session?.stopRepeating() } catch (_: Exception) { }
             try { session?.abortCaptures() } catch (_: Exception) { }
@@ -355,6 +365,7 @@ internal class RawCamera2CaptureController(
             reader?.setOnImageAvailableListener(null, null)
             reader?.close()
             reader = null
+            afterClose?.invoke()
             thread.quitSafely()
         }
     }
