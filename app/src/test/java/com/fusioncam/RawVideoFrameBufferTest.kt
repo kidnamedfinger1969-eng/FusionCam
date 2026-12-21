@@ -126,7 +126,10 @@ class RawVideoFrameBufferTest {
         assertFalse(buffer.offerOwned(1L, byteArrayOf(1), width = 4))
         assertFalse(buffer.offerOwned(2L, byteArrayOf(2), width = 4, height = 4, rowStride = -1, pixelStride = 2))
         assertFalse(buffer.offerOwned(3L, byteArrayOf(3), width = 4, height = 4, rowStride = 8))
-        assertEquals(3L, buffer.stats().rejectedFrames)
+        assertFalse(buffer.offerOwned(4L, byteArrayOf(4), rowStride = 8, pixelStride = 2))
+        assertFalse(buffer.offerOwned(5L, byteArrayOf(5), width = 4, height = 4))
+        assertFalse(buffer.offerOwned(6L, byteArrayOf(6), pixelStride = 2))
+        assertEquals(6L, buffer.stats().rejectedFrames)
         assertEquals(0, buffer.stats().queuedFrames)
 
         buffer.close()
