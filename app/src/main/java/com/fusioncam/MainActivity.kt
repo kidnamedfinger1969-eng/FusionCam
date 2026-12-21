@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.Gravity
@@ -68,7 +70,13 @@ class MainActivity : ComponentActivity() {
     private var exposureStepEv = 0f
     private lateinit var videoQualityButton: Button
     private lateinit var photoQualityButton: Button
+    private lateinit var timerButton: Button
     private var selectedJpegQuality = 100
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var selectedTimerSeconds = 0
+    private var timerRemaining = 0
+    private var timerTriggered = false
+    private var timerRunnable: Runnable? = null
     private var supportedVideoQualities: List<Quality> = emptyList()
     private var selectedVideoQuality: Quality = Quality.FHD
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -160,6 +168,12 @@ class MainActivity : ComponentActivity() {
             })
         }
         panel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, 26))
+
+        timerButton = button("PHOTO TIMER  ·  OFF") { cyclePhotoTimer() }.apply {
+            textSize = 11f
+            minHeight = 40
+        }
+        panel.addView(timerButton, LinearLayout.LayoutParams(-1, 40))
 
         photoQualityButton = button("PHOTO QUALITY  ·  MAX (100%)") { cyclePhotoQuality() }.apply {
             textSize = 11f
@@ -290,6 +304,37 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun captureOrRecord() {
+        if (timerRunnable != null) {
+            timerRunnable?.let { mainHandler.removeCallbacks(it) }
+            timerRunnable = null
+            shutterButton.isEnabled = true
+            shutterButton.text = "●"
+            toast("Photo timer cancelled")
+            return
+        }
+        if (!videoMode && selectedTimerSeconds > 0 && !timerTriggered) {
+            timerRemaining = selectedTimerSeconds
+            shutterButton.isEnabled = false
+            shutterButton.text = timerRemaining.toString()
+            val tick = object : Runnable {
+                override fun run() {
+                    timerRemaining--
+                    if (timerRemaining > 0) {
+                        shutterButton.text = timerRemaining.toString()
+                        mainHandler.postDelayed(this, 1000L)
+                    } else {
+                        timerRunnable = null
+                        timerTriggered = true
+                        shutterButton.isEnabled = true
+                        shutterButton.text = "●"
+                        captureOrRecord()
+                    }
+                }
+            }
+            timerRunnable = tick
+            mainHandler.postDelayed(tick, 1000L)
+            return
+        }
         if (videoMode) {
             if (recording != null) {
                 shutterButton.isEnabled = false
@@ -325,6 +370,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         } else {
+            timerTriggered = false
             val capture = imageCapture ?: return
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "FusionCam_${stamp()}.jpg")
@@ -353,6 +399,19 @@ class MainActivity : ComponentActivity() {
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
         shutterButton.text = if (videoMode) "●" else "●"
+    }
+
+    private fun cyclePhotoTimer() {
+        selectedTimerSeconds = when (selectedTimerSeconds) {
+            0 -> 3
+            3 -> 10
+            else -> 0
+        }
+        timerButton.text = when (selectedTimerSeconds) {
+            3 -> "PHOTO TIMER  ·  3 SECONDS"
+            10 -> "PHOTO TIMER  ·  10 SECONDS"
+            else -> "PHOTO TIMER  ·  OFF"
+        }
     }
 
     private fun cyclePhotoQuality() {
@@ -471,6 +530,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun onDestroy() {
+        timerRunnable?.let { mainHandler.removeCallbacks(it) }
+        timerRunnable = null
         super.onDestroy()
         recording?.stop()
         cameraExecutor.shutdown()
