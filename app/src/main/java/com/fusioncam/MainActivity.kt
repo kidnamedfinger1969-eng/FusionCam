@@ -736,6 +736,9 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (e: Exception) {
                 pendingVideoStart = false
+                // This staging file never became a recording. Do not leave an
+                // empty, unrecoverable item in the pending-captures directory.
+                externalVideoFile?.delete()
                 shutterButton.isEnabled = true
                 shutterButton.text = "●"
                 toast("Could not prepare video: ${e.message ?: "camera unavailable"}")
@@ -814,6 +817,9 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 recording = null
                 pendingVideoStart = false
+                // start() failed before a recording was established, so this
+                // partial staging output is not a recoverable capture.
+                externalVideoFile?.delete()
                 shutterButton.isEnabled = true
                 shutterButton.text = "●"
                 setRecordingVisual(false)
