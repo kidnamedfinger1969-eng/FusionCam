@@ -17,7 +17,10 @@ internal data class RawCaptureMetadata(
     val focalLengthMm: Float?,
     val aeState: Int?,
     val afState: Int?,
-    val awbState: Int?
+    val awbState: Int?,
+    val dynamicBlackLevel: List<Float>? = null,
+    val dynamicWhiteLevel: Int? = null,
+    val colorCorrectionGains: List<Float>? = null
 ) {
     companion object {
         fun from(result: CaptureResult): RawCaptureMetadata? {
@@ -35,7 +38,16 @@ internal data class RawCaptureMetadata(
                 focalLengthMm = result.get(CaptureResult.LENS_FOCAL_LENGTH),
                 aeState = result.get(CaptureResult.CONTROL_AE_STATE),
                 afState = result.get(CaptureResult.CONTROL_AF_STATE),
-                awbState = result.get(CaptureResult.CONTROL_AWB_STATE)
+                awbState = result.get(CaptureResult.CONTROL_AWB_STATE),
+                dynamicBlackLevel = if (Build.VERSION.SDK_INT >= 24) {
+                    result.get(CaptureResult.SENSOR_DYNAMIC_BLACK_LEVEL)?.toList()
+                } else null,
+                dynamicWhiteLevel = if (Build.VERSION.SDK_INT >= 24) {
+                    result.get(CaptureResult.SENSOR_DYNAMIC_WHITE_LEVEL)
+                } else null,
+                colorCorrectionGains = result.get(CaptureResult.COLOR_CORRECTION_GAINS)?.let { gains ->
+                    listOf(gains.red, gains.greenEven, gains.greenOdd, gains.blue)
+                }
             )
         }
     }
