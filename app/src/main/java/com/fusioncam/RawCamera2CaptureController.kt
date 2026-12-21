@@ -372,9 +372,18 @@ internal class RawCamera2CaptureController(
             // External storage is a secondary destination. If it is missing or
             // unwritable, preserve the complete internal pair rather than
             // deleting the only copies the user has.
-            val externalCopyFailed =
-                StorageDestination.mode(appContext) == StorageDestination.MODE_EXTERNAL &&
-                    !StorageDestination.copyMediaPairToExternal(appContext, savedDngUri, savedJpegUri)
+            val externalSelected =
+                StorageDestination.mode(appContext) == StorageDestination.MODE_EXTERNAL
+            if (externalSelected) {
+                // Persist the pair before starting a potentially long external
+                // copy so a process death during transfer still leaves a retry.
+                PendingRawPairStore.add(appContext, savedDngUri, savedJpegUri)
+            }
+            val externalCopyFailed = externalSelected &&
+                !StorageDestination.copyMediaPairToExternal(appContext, savedDngUri, savedJpegUri)
+            if (externalSelected && !externalCopyFailed) {
+                PendingRawPairStore.remove(appContext, PendingRawPair(savedDngUri, savedJpegUri))
+            }
 
             listener.onSaved(savedDngUri, savedJpegUri, externalCopyFailed)
         } catch (error: Exception) {
