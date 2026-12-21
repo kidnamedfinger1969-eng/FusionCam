@@ -63,4 +63,33 @@ class RawSensorWhiteBalancerTest {
             RawSensorWhiteBalancer.apply(input, listOf(1f, Float.NaN, 1f, 1f))
         }
     }
+    @Test
+    fun ignoresNonFiniteNonPositiveAndOverflowingOptionalMetadata() {
+        val input = RawSensorDemosaicer.RgbImage(1, 1, floatArrayOf(0.2f, 0.3f, 0.4f))
+        val malformed = listOf(
+            listOf(1f, Float.NaN, 1f, 1f),
+            listOf(1f, Float.POSITIVE_INFINITY, 1f, 1f),
+            listOf(1f, 0f, 1f, 1f),
+            listOf(Float.MAX_VALUE, Float.MIN_VALUE, Float.MIN_VALUE, 1f),
+            listOf(1f, Float.MAX_VALUE, Float.MAX_VALUE, 1f)
+        )
+
+        malformed.forEach { gains ->
+            val metadata = RawCaptureMetadata(
+                sensorTimestampNs = 1L,
+                exposureTimeNs = null,
+                sensitivityIso = null,
+                frameDurationNs = null,
+                rollingShutterSkewNs = null,
+                aperture = null,
+                focalLengthMm = null,
+                aeState = null,
+                afState = null,
+                awbState = null,
+                colorCorrectionGains = gains
+            )
+            assertSame(input, RawSensorWhiteBalancer.applyIfAvailable(input, metadata))
+        }
+    }
+
 }
