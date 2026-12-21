@@ -405,11 +405,13 @@ class MainActivity : ComponentActivity() {
     private fun cyclePhotoTimer() {
         selectedTimerSeconds = when (selectedTimerSeconds) {
             0 -> 3
-            3 -> 10
+            3 -> 5
+            5 -> 10
             else -> 0
         }
         timerButton.text = when (selectedTimerSeconds) {
             3 -> "PHOTO TIMER  ·  3 SECONDS"
+            5 -> "PHOTO TIMER  ·  5 SECONDS"
             10 -> "PHOTO TIMER  ·  10 SECONDS"
             else -> "PHOTO TIMER  ·  OFF"
         }
