@@ -100,6 +100,6 @@ class RawCaptureMetadataCacheTest {
         assertEquals(original, cache.take(1_000L))
         assertEquals(1L, cache.stats().duplicateResults)
         assertEquals(1L, cache.stats().matchedFrames)
-        assertEquals(0L, cache.stats().pendingResults)
+        assertEquals(0, cache.stats().pendingResults)
     }
 }
