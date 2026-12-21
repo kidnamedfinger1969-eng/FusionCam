@@ -107,7 +107,7 @@ internal class RawVideoFrameBuffer(
         captureMetadata: RawCaptureMetadata? = null,
         sensorFormat: RawSensorFormat? = null
     ): Boolean = synchronized(lock) {
-        if (closed || bytes.isEmpty() || bytes.size.toLong() > maxBytes ||
+        if (closed || timestampNs <= 0L || bytes.isEmpty() || bytes.size.toLong() > maxBytes ||
             !hasValidMetadata(width, height, rowStride, pixelStride, bytes.size)
         ) {
             rejectedFrames++
@@ -115,7 +115,7 @@ internal class RawVideoFrameBuffer(
         }
 
         while (frames.isNotEmpty() &&
-            (frames.size >= maxFrames || queuedBytes + bytes.size.toLong() > maxBytes)
+            (frames.size >= maxFrames || queuedBytes > maxBytes - bytes.size.toLong())
         ) {
             val removed = frames.removeFirst()
             queuedBytes -= removed.data.size.toLong()
