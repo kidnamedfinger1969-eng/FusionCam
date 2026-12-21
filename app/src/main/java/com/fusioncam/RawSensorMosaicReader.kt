@@ -61,16 +61,26 @@ internal class RawSensorMosaicReader(
         // Keep these two calibration layouts distinct or GRBG/GBRG/BGGR frames
         // will subtract the wrong static offset from several CFA sites.
         val staticPatternIndex = (y and 1) * 2 + (x and 1)
-        val black = metadata?.dynamicBlackLevel?.takeIf { it.size == 4 }?.get(channel)
-            ?: frame.sensorFormat?.blackLevelOffsets?.takeIf { it.size == 4 }
-                ?.get(staticPatternIndex)?.toFloat()
+        // Prefer valid per-frame calibration, but fall back independently
+        // to camera-static values when an optional HAL value is malformed.
+        val dynamicBlack = metadata?.dynamicBlackLevel
+            ?.takeIf { it.size == 4 }
+            ?.get(channel)
+            ?.takeIf { it.isFinite() }
+        val staticBlack = frame.sensorFormat?.blackLevelOffsets
+            ?.takeIf { it.size == 4 }
+            ?.get(staticPatternIndex)
+            ?.toFloat()
+            ?.takeIf { it.isFinite() }
+        val black = dynamicBlack ?: staticBlack
             ?: throw IllegalStateException("RAW black-level calibration is unavailable.")
-        val white = metadata?.dynamicWhiteLevel?.toFloat()
-            ?: frame.sensorFormat?.whiteLevel?.toFloat()
-            ?: throw IllegalStateException("RAW white-level calibration is unavailable.")
-        require(black.isFinite() && white.isFinite() && white > black) {
-            "RAW black/white calibration levels are invalid."
-        }
+
+        val dynamicWhite = metadata?.dynamicWhiteLevel?.toFloat()
+            ?.takeIf { it.isFinite() && it > black }
+        val staticWhite = frame.sensorFormat?.whiteLevel?.toFloat()
+            ?.takeIf { it.isFinite() && it > black }
+        val white = dynamicWhite ?: staticWhite
+            ?: throw IllegalStateException("RAW white-level calibration is unavailable or invalid.")
         return ((sample - black) / (white - black)).coerceIn(0f, 1f)
     }
 
