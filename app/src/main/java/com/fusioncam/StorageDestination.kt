@@ -97,6 +97,57 @@ internal object StorageDestination {
         }
     }
 
+    /**
+     * Moves a matched RAW DNG + JPEG pair into the selected removable folder.
+     * Both destination files are rolled back if either copy fails.
+     */
+    fun copyMediaPairToExternal(
+        context: Context,
+        dngUri: Uri,
+        jpegUri: Uri
+    ): Boolean {
+        val selectedTree = treeUri(context) ?: return false
+        val resolver = context.contentResolver
+        val created = mutableListOf<DocumentFile>()
+        val sources = listOf(
+            Triple(dngUri, "Pictures/FusionCam/RAW", "image/x-adobe-dng"),
+            Triple(jpegUri, "Pictures/FusionCam/RAW+JPEG", "image/jpeg")
+        )
+        return try {
+            val root = DocumentFile.fromTreeUri(context, selectedTree)
+                ?: throw IOException("Selected storage folder is unavailable.")
+            if (!root.canWrite()) throw IOException("Selected storage is not writable.")
+            for ((sourceUri, relativeFolder, mimeType) in sources) {
+                val displayName = resolver.query(
+                    sourceUri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                    null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                } ?: throw IOException("Could not read capture filename.")
+                var folder = root
+                relativeFolder.split('/').filter { it.isNotBlank() }.forEach { segment ->
+                    folder = folder.findFile(segment)?.takeIf { it.isDirectory }
+                        ?: folder.createDirectory(segment)
+                        ?: throw IOException("Could not create folder $segment")
+                }
+                folder.findFile(displayName)?.delete()
+                val target = folder.createFile(mimeType, displayName)
+                    ?: throw IOException("Could not create $displayName")
+                created += target
+                val input = resolver.openInputStream(sourceUri)
+                    ?: throw IOException("Could not read completed capture.")
+                val output = resolver.openOutputStream(target.uri, "w")
+                    ?: throw IOException("Could not write completed capture.")
+                input.use { source -> output.use { destination -> source.copyTo(destination) } }
+            }
+            sources.forEach { (sourceUri, _, _) -> resolver.delete(sourceUri, null, null) }
+            true
+        } catch (_: Exception) {
+            created.forEach { runCatching { it.delete() } }
+            false
+        }
+    }
+
     fun displayName(context: Context): String {
         if (mode(context) == MODE_INTERNAL) return "Internal storage"
         val uri = treeUri(context) ?: return "External storage unavailable"
