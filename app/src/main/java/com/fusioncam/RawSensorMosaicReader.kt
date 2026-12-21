@@ -45,12 +45,13 @@ internal class RawSensorMosaicReader(
     }
 
     /**
-     * Normalizes a sample to 0..1 using per-frame dynamic calibration when
-     * available, otherwise the camera-static calibration descriptor.
+     * Normalizes a sample to 0..1. Camera2 dynamic black levels are ordered
+     * R, G_even, G_odd, B; this is a colour-channel order, not a fixed Bayer
+     * pixel-position order, so the CFA arrangement must be considered.
      */
     fun normalizedSampleAt(x: Int, y: Int): Float {
         val sample = sampleAt(x, y).toFloat()
-        val channel = ((y and 1) * 2) + (x and 1)
+        val channel = dynamicBlackLevelChannelAt(x, y)
         val metadata = frame.captureMetadata
         val black = metadata?.dynamicBlackLevel?.takeIf { it.size == 4 }?.get(channel)
             ?: frame.sensorFormat?.blackLevelOffsets?.takeIf { it.size == 4 }?.get(channel)?.toFloat()
@@ -62,6 +63,13 @@ internal class RawSensorMosaicReader(
             "RAW black/white calibration levels are invalid."
         }
         return ((sample - black) / (white - black)).coerceIn(0f, 1f)
+    }
+
+    /** Maps a CFA site to Camera2's R, G_even, G_odd, B calibration order. */
+    private fun dynamicBlackLevelChannelAt(x: Int, y: Int): Int = when (colorAt(x, y)) {
+        SiteColor.RED -> 0
+        SiteColor.GREEN -> if (y and 1 == 0) 1 else 2
+        SiteColor.BLUE -> 3
     }
 
     /** Returns the Bayer colour sampled at the requested sensor coordinate. */
