@@ -36,7 +36,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class RawCamera2CaptureController(
     context: Context,
     private val cameraId: String,
-    private val listener: Listener
+    private val listener: Listener,
+    private val requestedRawSize: Size? = null,
+    private val exposureCompensation: Int = 0
 ) : Closeable {
 
     interface Listener {
@@ -96,7 +98,7 @@ internal class RawCamera2CaptureController(
                 val sizes = streamMap.getOutputSizes(ImageFormat.RAW_SENSOR)
                     ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
                     .orEmpty()
-                val rawSize = sizes.firstOrNull() ?: run {
+                val rawSize = (requestedRawSize?.takeIf { it in sizes } ?: sizes.firstOrNull()) ?: run {
                     fail("No RAW_SENSOR output sizes are advertised.")
                     return@post
                 }
@@ -201,6 +203,11 @@ internal class RawCamera2CaptureController(
                     set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                     set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                     set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                    val compensationRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+                    if (compensationRange != null) {
+                        set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
+                            exposureCompensation.coerceIn(compensationRange.lower, compensationRange.upper))
+                    }
                 }.build()
 
                 activeSession.capture(
