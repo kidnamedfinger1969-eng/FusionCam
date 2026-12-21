@@ -108,19 +108,30 @@ class MainActivity : ComponentActivity() {
     private var recordedDurationNanos = 0L
     private val externalStoragePicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
+            val previousUri = StorageDestination.treeUri(this)
+            val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            var persistableGrantTaken = false
             try {
-                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 contentResolver.takePersistableUriPermission(uri, flags)
+                persistableGrantTaken = true
                 if (verifyExternalStorageWriteAccess(uri)) {
                     StorageDestination.setExternal(this, uri)
                     toast("External storage destination selected: ${StorageDestination.displayName(this)}")
                 } else {
+                    // Do not accumulate unused SAF grants when a provider returns
+                    // a folder that cannot actually create, read, and delete files.
+                    if (uri != previousUri) {
+                        runCatching { contentResolver.releasePersistableUriPermission(uri, flags) }
+                    }
                     toast("This folder could not be verified for writing. Your previous save location is unchanged.")
                 }
             } catch (error: Exception) {
-                // Keep the previously selected destination if a newly chosen
-                // removable folder cannot grant a persistent read/write access.
+                // Preserve the active destination and release only the newly
+                // acquired grant; never revoke access to the previous folder.
+                if (persistableGrantTaken && uri != previousUri) {
+                    runCatching { contentResolver.releasePersistableUriPermission(uri, flags) }
+                }
                 toast("Could not access that storage device: ${error.message ?: "permission unavailable"}")
             }
         }
