@@ -76,6 +76,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var exposureSeekBar: SeekBar
     private var exposureStepEv = 0f
     private lateinit var videoQualityButton: Button
+    private lateinit var videoBitrateButton: Button
+    private lateinit var videoPauseButton: Button
+    private lateinit var recordingStatsLabel: TextView
     private lateinit var photoQualityButton: Button
     private lateinit var timerButton: Button
     private var selectedJpegQuality = 100
@@ -89,6 +92,8 @@ class MainActivity : ComponentActivity() {
     private var recordingTimerRunnable: Runnable? = null
     private var supportedVideoQualities: List<Quality> = emptyList()
     private var selectedVideoQuality: Quality = Quality.FHD
+    private var selectedBitrateMode = 0 // 0 = CameraX automatic, 1 = high, 2 = maximum target
+    private var recordingPaused = false
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.CAMERA] == true && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) startCamera()
         else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
@@ -124,6 +129,7 @@ class MainActivity : ComponentActivity() {
         selectedJpegQuality = prefs.getInt("jpeg_quality", 100).let {
             if (it in listOf(100, 95, 85)) it else 100
         }
+        selectedBitrateMode = prefs.getInt("video_bitrate_mode", 0).coerceIn(0, 2)
         selectedVideoQuality = when (prefs.getString("video_quality", "FHD")) {
             "UHD" -> Quality.UHD
             "HD" -> Quality.HD
@@ -135,6 +141,9 @@ class MainActivity : ComponentActivity() {
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
+        videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        videoPauseButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        recordingStatsLabel.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.text = "PHOTO QUALITY  ·  " + when (selectedJpegQuality) {
             100 -> "MAX (100%)"
             95 -> "HIGH (95%)"
@@ -146,6 +155,7 @@ class MainActivity : ComponentActivity() {
             if (flashOn) "FLASH ON" else "FLASH OFF"
         }
         updateTimerButtonLabel()
+        updateVideoBitrateLabel()
         updateVideoQualityLabel()
     }
 
@@ -156,6 +166,7 @@ class MainActivity : ComponentActivity() {
             .putBoolean("flash_on", flashOn)
             .putInt("timer_seconds", selectedTimerSeconds)
             .putInt("jpeg_quality", selectedJpegQuality)
+            .putInt("video_bitrate_mode", selectedBitrateMode)
             .putString("video_quality", when (selectedVideoQuality) {
                 Quality.UHD -> "UHD"
                 Quality.HD -> "HD"
@@ -318,6 +329,26 @@ class MainActivity : ComponentActivity() {
         quickSettings.addView(videoQualityButton, LinearLayout.LayoutParams(-1, dp(40)))
         panel.addView(quickSettings)
 
+        val videoTools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = if (videoMode) View.VISIBLE else View.GONE
+        }
+        videoBitrateButton = pill("BITRATE · AUTO") { cycleVideoBitrate() }
+        videoPauseButton = pill("Ⅱ  PAUSE").apply {
+            isEnabled = false
+            alpha = 0.45f
+            setOnClickListener { toggleVideoPause() }
+        }
+        videoTools.addView(videoBitrateButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
+        videoTools.addView(videoPauseButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(5) })
+        panel.addView(videoTools)
+
+        recordingStatsLabel = text("READY · MP4", 10f, Color.LTGRAY)
+        recordingStatsLabel.gravity = Gravity.CENTER
+        recordingStatsLabel.visibility = if (videoMode) View.VISIBLE else View.GONE
+        panel.addView(recordingStatsLabel, LinearLayout.LayoutParams(-1, dp(22)))
+
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -471,7 +502,10 @@ class MainActivity : ComponentActivity() {
                 } else {
                     QualitySelector.from(selectedVideoQuality, FallbackStrategy.lowerQualityOrHigherThan(selectedVideoQuality))
                 }
-                val recorder = Recorder.Builder().setQualitySelector(recorderSelector).build()
+                val recorderBuilder = Recorder.Builder().setQualitySelector(recorderSelector)
+                val targetBitrate = targetVideoBitrate()
+                if (targetBitrate > 0) recorderBuilder.setTargetVideoEncodingBitRate(targetBitrate)
+                val recorder = recorderBuilder.build()
                 videoCapture = VideoCapture.withOutput(recorder)
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
@@ -593,6 +627,11 @@ class MainActivity : ComponentActivity() {
             try {
                 recording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
                 if (event is VideoRecordEvent.Start) {
+                    recordingPaused = false
+                    videoPauseButton.isEnabled = true
+                    videoPauseButton.alpha = 1f
+                    videoPauseButton.text = "Ⅱ  PAUSE"
+                    recordingStatsLabel.text = "RECORDING · MP4"
                     recordingStartedAt = android.os.SystemClock.elapsedRealtime()
                     shutterButton.text = "■ 00:00"
                     setRecordingVisual(true)
@@ -609,11 +648,28 @@ class MainActivity : ComponentActivity() {
                     }
                     recordingTimerRunnable = tick
                     mainHandler.post(tick)
+                } else if (event is VideoRecordEvent.Status) {
+                    val stats = event.recordingStats
+                    val bytes = android.text.format.Formatter.formatShortFileSize(this, stats.numBytesRecorded)
+                    val seconds = stats.recordedDurationNanos / 1_000_000_000L
+                    recordingStatsLabel.text = "${if (recordingPaused) "PAUSED" else "REC"} · $bytes · ${seconds}s"
+                } else if (event is VideoRecordEvent.Pause) {
+                    recordingPaused = true
+                    videoPauseButton.text = "▶  RESUME"
+                    recordingStatsLabel.text = "PAUSED"
+                } else if (event is VideoRecordEvent.Resume) {
+                    recordingPaused = false
+                    videoPauseButton.text = "Ⅱ  PAUSE"
                 } else if (event is VideoRecordEvent.Finalize) {
                     recordingTimerRunnable?.let { mainHandler.removeCallbacks(it) }
                     recordingTimerRunnable = null
                     camera?.cameraControl?.enableTorch(videoMode && flashOn)
                     recording = null
+                    recordingPaused = false
+                    videoPauseButton.isEnabled = false
+                    videoPauseButton.alpha = 0.45f
+                    videoPauseButton.text = "Ⅱ  PAUSE"
+                    recordingStatsLabel.text = if (!event.hasError()) "SAVED · MP4" else "RECORDING ERROR"
                     shutterButton.isEnabled = true
                     shutterButton.text = "●"
                     setRecordingVisual(false)
@@ -750,6 +806,45 @@ class MainActivity : ComponentActivity() {
             else -> selectedVideoQuality.toString()
         }
         videoQualityButton.text = "VIDEO QUALITY  ·  " + label
+    }
+
+    private fun targetVideoBitrate(): Int {
+        if (selectedBitrateMode == 0) return 0
+        val base = when (selectedVideoQuality) {
+            Quality.UHD -> 20_000_000
+            Quality.FHD -> 12_000_000
+            Quality.HD -> 6_000_000
+            else -> 3_000_000
+        }
+        return if (selectedBitrateMode == 1) (base * 1.25f).toInt() else (base * 1.6f).toInt()
+    }
+
+    private fun updateVideoBitrateLabel() {
+        videoBitrateButton.text = when (selectedBitrateMode) {
+            1 -> "BITRATE · HIGH"
+            2 -> "BITRATE · MAX*"
+            else -> "BITRATE · AUTO"
+        }
+    }
+
+    private fun cycleVideoBitrate() {
+        if (recording != null) {
+            toast("Stop recording before changing bitrate.")
+            return
+        }
+        selectedBitrateMode = (selectedBitrateMode + 1) % 3
+        updateVideoBitrateLabel()
+        startCamera()
+        if (selectedBitrateMode == 2) toast("Maximum target is a request; CameraX may adjust it for device limits.")
+    }
+
+    private fun toggleVideoPause() {
+        val active = recording ?: return
+        try {
+            if (recordingPaused) active.resume() else active.pause()
+        } catch (error: Exception) {
+            toast("Could not change recording state: ${error.message ?: "unknown error"}")
+        }
     }
 
     private fun cycleVideoQuality() {
