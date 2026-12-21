@@ -514,10 +514,12 @@ class MainActivity : ComponentActivity() {
                 override fun run() {
                     timerRemaining--
                     if (timerRemaining > 0) {
+                        shutterButton.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                         shutterButton.text = timerRemaining.toString()
                         mainHandler.postDelayed(this, 1000L)
                     } else {
                         timerRunnable = null
+                        shutterButton.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                         timerTriggered = true
                         shutterButton.isEnabled = true
                         shutterButton.text = "●"
