@@ -96,9 +96,16 @@ class RawSensorDemosaicerTest {
     fun rejectsImagesSmallerThanOneBayerCell() {
         val tiny = reader(
             CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            width = 1, height = 2
+        ) { _, _, _ -> 500 }
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorDemosaicer(tiny).demosaic()
+        }
+
+        val minimum = reader(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
             width = 2, height = 2
         ) { _, _, _ -> 500 }
-        // The helper creates a 2x2 Bayer cell, which is the minimum valid size.
-        assertEquals(2, RawSensorDemosaicer(tiny).demosaic().width)
+        assertEquals(2, RawSensorDemosaicer(minimum).demosaic().width)
     }
 }
