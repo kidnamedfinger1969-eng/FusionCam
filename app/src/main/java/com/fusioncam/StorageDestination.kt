@@ -185,14 +185,8 @@ internal object StorageDestination {
         mimeType: String,
         requestedName: String
     ): DocumentFile {
-        val dot = requestedName.lastIndexOf('.')
-        val base = if (dot > 0) requestedName.substring(0, dot) else requestedName
-        val extension = if (dot > 0) requestedName.substring(dot) else ""
-        var candidate = requestedName
-        var suffix = 1
-        while (folder.findFile(candidate) != null) {
-            candidate = "$base ($suffix)$extension"
-            suffix++
+        val candidate = nextAvailableCaptureName(requestedName) { name ->
+            folder.findFile(name) != null
         }
         return folder.createFile(mimeType, candidate)
             ?: throw IOException("Could not create $candidate")
@@ -210,4 +204,25 @@ internal object StorageDestination {
             else -> "External storage ($volume)"
         }
     }
+}
+
+/**
+ * Returns a collision-free capture filename without ever replacing an existing
+ * file. The extension remains intact so media scanners and gallery apps can
+ * continue to identify the file type.
+ */
+internal fun nextAvailableCaptureName(
+    requestedName: String,
+    nameExists: (String) -> Boolean
+): String {
+    val dot = requestedName.lastIndexOf('.')
+    val base = if (dot > 0) requestedName.substring(0, dot) else requestedName
+    val extension = if (dot > 0) requestedName.substring(dot) else ""
+    var candidate = requestedName
+    var suffix = 1
+    while (nameExists(candidate)) {
+        candidate = "$base ($suffix)$extension"
+        suffix++
+    }
+    return candidate
 }
