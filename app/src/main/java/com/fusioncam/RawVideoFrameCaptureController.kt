@@ -82,8 +82,16 @@ internal class RawVideoFrameCaptureController(
                         fail("Camera stream configuration is unavailable.")
                         return@post
                     }
+                // Start with the smallest advertised RAW stream by default.
+                // This limits frame-copy bandwidth and queue memory while the
+                // experimental pipeline is being validated. Callers can still
+                // request any explicitly supported size for quality experiments.
                 val sizes = map.getOutputSizes(ImageFormat.RAW_SENSOR)
-                    ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
+                    ?.sortedWith(
+                        compareBy<Size> { it.width.toLong() * it.height.toLong() }
+                            .thenBy { it.width }
+                            .thenBy { it.height }
+                    )
                     .orEmpty()
                 val size = requestedSize?.takeIf { it in sizes } ?: sizes.firstOrNull()
                     ?: run {
