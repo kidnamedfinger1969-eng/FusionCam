@@ -28,6 +28,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import android.hardware.camera2.CaptureRequest
+import android.widget.NumberPicker
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
@@ -923,77 +927,84 @@ class MainActivity : ComponentActivity() {
      * CameraX JPEG capture is not a DNG/RAW pipeline.
      */
     private fun showProCameraCapabilities() {
-        if (!hasCameraPermission()) {
-            toast("Camera permission is required to inspect Pro capabilities.")
-            return
-        }
-
-        val cameraManager = getSystemService(CAMERA_SERVICE) as CameraManager
+        if (!hasCameraPermission()) { toast("Camera permission is required for Pro Camera."); return }
+        if (videoMode) { toast("Switch to PHOTO mode to use manual Pro controls."); return }
+        if (frontCamera) { toast("Manual Pro controls are currently available for the rear camera only."); return }
+        val manager = getSystemService(CAMERA_SERVICE) as CameraManager
         try {
-            val desiredFacing = if (frontCamera) {
-                CameraCharacteristics.LENS_FACING_FRONT
-            } else {
-                CameraCharacteristics.LENS_FACING_BACK
-            }
-            val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
-                cameraManager.getCameraCharacteristics(id)
-                    .get(CameraCharacteristics.LENS_FACING) == desiredFacing
-            }
-            if (cameraId == null) {
-                toast("No matching camera was reported by Android.")
+            val cameraId = manager.cameraIdList.firstOrNull { id ->
+                manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            } ?: run { toast("Rear camera unavailable."); return }
+            val chars = manager.getCameraCharacteristics(cameraId)
+            val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
+            val manual = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
+            val iso = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            val exposure = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            if (!manual || iso == null || exposure == null) {
+                AlertDialog.Builder(this).setTitle("Pro Camera · Limited support")
+                    .setMessage("This rear camera does not advertise the manual-sensor capability required for reliable ISO and shutter-speed control. Auto exposure and EV compensation remain available.")
+                    .setPositiveButton("CLOSE", null).show()
                 return
             }
-
-            val characteristics = cameraManager.getCameraCharacteristics(cameraId)
-            val capabilities = characteristics.get(
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
-            )?.toSet().orEmpty()
-            val manualSensor = capabilities.contains(
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR
-            )
-            val rawSupported = capabilities.contains(
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW
-            )
-            val isoRange = characteristics.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
-            val shutterRange = characteristics.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
-            val minFocus = characteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
-            val awbModes = characteristics.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
-            val hardwareLevel = when (characteristics.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
-                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "Legacy"
-                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "Limited"
-                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "Full"
-                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "Level 3"
-                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL -> "External"
-                else -> "Unknown"
+            if (camera == null) { toast("Camera is still starting. Try again in a moment."); return }
+            val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 12, 36, 4) }
+            fun addPicker(label: String, min: Int, max: Int, initial: Int, formatter: (Int) -> String): NumberPicker {
+                content.addView(TextView(this).apply {
+                    text = label; textSize = 13f; setTextColor(Color.LTGRAY); setPadding(0, 12, 0, 2)
+                })
+                return NumberPicker(this).apply {
+                    minValue = min; maxValue = max.coerceAtLeast(min)
+                    value = initial.coerceIn(minValue, maxValue)
+                    setFormatter(formatter); wrapSelectorWheel = false
+                    content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(112)))
+                }
             }
-
-            val report = buildString {
-                appendLine("CAMERA HARDWARE")
-                appendLine("Capability level: $hardwareLevel")
-                appendLine()
-                appendLine("MANUAL SENSOR: " + if (manualSensor) "Supported" else "Not advertised")
-                appendLine("ISO range: " + (isoRange?.let { "${it.lower}–${it.upper}" } ?: "Not reported"))
-                appendLine("Shutter range: " + (shutterRange?.let { "${it.lower}–${it.upper} ns" } ?: "Not reported"))
-                appendLine("Manual focus distance: " + (minFocus?.let { if (it > 0f) "Supported (minimum focus distance ${"%.2f".format(Locale.US, it)} diopters)" else "Fixed-focus lens" } ?: "Not reported"))
-                appendLine("RAW/DNG sensor output: " + if (rawSupported) "Supported by Camera2" else "Not advertised")
-                appendLine("White-balance modes: " + (awbModes?.size?.toString() ?: "Not reported"))
-                appendLine()
-                appendLine("WHAT THIS MEANS")
-                appendLine(if (manualSensor) "The camera advertises the hardware capability needed for manual ISO and shutter control." else "Full manual ISO/shutter control cannot be assumed for this lens.")
-                appendLine(if (rawSupported) "The sensor advertises RAW output. A separate Camera2 DNG capture pipeline is still required." else "RAW/DNG capture is not advertised for this lens.")
-                appendLine()
-                append("Normal capture uses processed JPEG; the separate CAPTURE RAW action attempts a genuine Camera2 DNG capture when the selected rear-camera hardware supports it. Manual ISO/shutter controls are a separate feature.")
-            }
-
-            AlertDialog.Builder(this)
-                .setTitle("Pro Camera · Hardware Check")
-                .setMessage(report)
-                .setPositiveButton("CLOSE", null)
-                .show()
-        } catch (e: Exception) {
-            toast("Could not inspect Pro capabilities: ${e.message ?: "camera unavailable"}")
+            val isoPicker = addPicker("ISO · lower is cleaner, higher is brighter", iso.lower, iso.upper,
+                ((iso.lower + iso.upper) / 2).coerceAtLeast(iso.lower)) { value -> value.toString() }
+            val minMs = (exposure.lower / 1_000_000L).toInt().coerceAtLeast(1)
+            val maxMs = (exposure.upper / 1_000_000L).toInt().coerceAtLeast(minMs)
+            val shutterPicker = addPicker("SHUTTER · exposure time (milliseconds)", minMs, maxMs,
+                10.coerceIn(minMs, maxMs)) { value -> "1/" + (1000 / value).coerceAtLeast(1) + " s" }
+            content.addView(TextView(this).apply {
+                text = "Manual exposure locks automatic exposure. Brightness and motion blur change with these settings. The camera hardware may reject some combinations."
+                textSize = 11f; setTextColor(Color.LTGRAY); setPadding(0, 10, 0, 0)
+            })
+            AlertDialog.Builder(this).setTitle("PRO CAMERA · MANUAL EXPOSURE").setView(content)
+                .setNeutralButton("AUTO", null).setNegativeButton("CANCEL", null).setPositiveButton("APPLY", null)
+                .create().also { dialog ->
+                    dialog.setOnShowListener {
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                            try {
+                                val options = CaptureRequestOptions.Builder()
+                                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+                                    .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, isoPicker.value)
+                                    .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterPicker.value.toLong() * 1_000_000L)
+                                    .build()
+                                Camera2CameraControl.from(camera!!.cameraControl).setCaptureRequestOptions(options)
+                                    .addListener({
+                                        runOnUiThread { toast("Manual exposure applied · ISO ${isoPicker.value} · ${shutterPicker.value} ms") }
+                                    }, ContextCompat.getMainExecutor(this))
+                                dialog.dismiss()
+                            } catch (error: Exception) {
+                                toast("Manual exposure could not be applied: ${error.message ?: "unsupported setting"}")
+                            }
+                        }
+                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                            try {
+                                Camera2CameraControl.from(camera!!.cameraControl).clearCaptureRequestOptions()
+                                    .addListener({ runOnUiThread { toast("Automatic exposure restored") } },
+                                        ContextCompat.getMainExecutor(this))
+                                dialog.dismiss()
+                            } catch (error: Exception) { toast("Could not restore automatic exposure.") }
+                        }
+                    }
+                }.show()
+        } catch (error: Exception) {
+            toast("Pro Camera unavailable: ${error.message ?: "camera error"}")
         }
     }
+
+    private fun dpForPro(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     /**
      * Performs a genuine Camera2 RAW_SENSOR still capture and writes the matching
