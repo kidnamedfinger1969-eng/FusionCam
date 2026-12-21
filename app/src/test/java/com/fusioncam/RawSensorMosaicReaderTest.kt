@@ -126,4 +126,47 @@ class RawSensorMosaicReaderTest {
         assertEquals(0.5f, reader.normalizedSampleAt(1, 1), 0.0001f)
     }
 
+    @Test
+    fun mapsDynamicBlackLevelsByCfaColourAndGreenRowForEveryBayerPattern() {
+        // Camera2 calibration order is R, G_even, G_odd, B. The 2x2
+        // positional order differs for three of the four Bayer patterns.
+        val cases = listOf(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB to listOf(0, 1, 2, 3),
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG to listOf(1, 0, 3, 2),
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG to listOf(1, 3, 0, 2),
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR to listOf(3, 1, 2, 0)
+        )
+        val blackLevels = listOf(100, 200, 300, 400)
+        cases.forEach { (arrangement, channelsByPixel) ->
+            val bytes = ByteArray(8)
+            channelsByPixel.forEachIndexed { pixel, channel ->
+                val sample = blackLevels[channel] + 500
+                bytes[pixel * 2] = (sample and 0xff).toByte()
+                bytes[pixel * 2 + 1] = (sample shr 8).toByte()
+            }
+            val base = frame(arrangement, bytes)
+            val metadata = RawCaptureMetadata(
+                sensorTimestampNs = 1L,
+                exposureTimeNs = null,
+                sensitivityIso = null,
+                frameDurationNs = null,
+                rollingShutterSkewNs = null,
+                aperture = null,
+                focalLengthMm = null,
+                aeState = null,
+                afState = null,
+                awbState = null,
+                dynamicBlackLevel = blackLevels.map { it.toFloat() },
+                dynamicWhiteLevel = 1100
+            )
+            val reader = RawSensorMosaicReader(base.copy(captureMetadata = metadata))
+            for (y in 0 until 2) {
+                for (x in 0 until 2) {
+                    assertEquals("arrangement=$arrangement x=$x y=$y",
+                        0.5f, reader.normalizedSampleAt(x, y), 0.0001f)
+                }
+            }
+        }
+    }
+
 }
