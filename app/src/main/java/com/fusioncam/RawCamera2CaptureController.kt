@@ -414,6 +414,8 @@ internal class RawCamera2CaptureController(
             device = null
             receivedImage?.close()
             receivedImage = null
+            receivedJpeg?.close()
+            receivedJpeg = null
             completedResult = null
             captureTimeout?.let(handler::removeCallbacks)
             captureTimeout = null
