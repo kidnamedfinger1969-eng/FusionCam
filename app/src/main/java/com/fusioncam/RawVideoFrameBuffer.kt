@@ -57,9 +57,20 @@ internal class RawVideoFrameBuffer(
         height: Int = 0,
         rowStride: Int = 0,
         pixelStride: Int = 0
-    ): Boolean = enqueue(
-        timestampNs, bytes.copyOf(), width, height, rowStride, pixelStride
-    )
+    ): Boolean {
+        // Reject oversized input before copying it. RAW frames can be very large,
+        // so checking only inside enqueue() would still allow a needless full-size
+        // temporary allocation on the caller thread.
+        if (bytes.isEmpty() || bytes.size.toLong() > maxBytes) {
+            return synchronized(lock) {
+                rejectedFrames++
+                false
+            }
+        }
+        return enqueue(
+            timestampNs, bytes.copyOf(), width, height, rowStride, pixelStride
+        )
+    }
 
     /**
      * Takes ownership of a freshly allocated byte array without another copy.
