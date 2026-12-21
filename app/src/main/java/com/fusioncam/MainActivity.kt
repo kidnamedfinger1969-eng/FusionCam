@@ -1062,7 +1062,7 @@ class MainActivity : ComponentActivity() {
             val compensationStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(8), dp(20), dp(4))
+                setPadding(dpForPro(20), dpForPro(8), dpForPro(20), dpForPro(4))
             }
             content.addView(TextView(this).apply {
                 text = "DNG RESOLUTION"
@@ -1074,13 +1074,13 @@ class MainActivity : ComponentActivity() {
                 maxValue = sizeChoices.lastIndex
                 displayedValues = sizeChoices.map { "${it.width} × ${it.height}" }.toTypedArray()
                 wrapSelectorWheel = false
-                content.addView(this, LinearLayout.LayoutParams(-1, dp(112)))
+                content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(112)))
             }
             content.addView(TextView(this).apply {
                 text = "EXPOSURE COMPENSATION"
                 textSize = 12f
                 setTextColor(Color.LTGRAY)
-                setPadding(0, dp(8), 0, 0)
+                setPadding(0, dpForPro(8), 0, 0)
             })
             val exposurePicker = NumberPicker(this).apply {
                 val range = compensationRange
@@ -1093,13 +1093,13 @@ class MainActivity : ComponentActivity() {
                     String.format(Locale.US, "%+.1f EV", ev)
                 }
                 isEnabled = compensationRange != null && compensationStep != null
-                content.addView(this, LinearLayout.LayoutParams(-1, dp(104)))
+                content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(104)))
             }
             content.addView(TextView(this).apply {
                 text = "RAW files preserve sensor data and are larger than JPEGs. Exposure compensation changes automatic exposure before the DNG is written."
                 textSize = 11f
                 setTextColor(Color.LTGRAY)
-                setPadding(0, dp(8), 0, 0)
+                setPadding(0, dpForPro(8), 0, 0)
             })
 
             val dialog = AlertDialog.Builder(this)
