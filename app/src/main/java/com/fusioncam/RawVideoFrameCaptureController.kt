@@ -186,24 +186,20 @@ internal class RawVideoFrameCaptureController(
                     fail("RAW frame contained no image plane.")
                     return
                 }
-            // Check the queue's single-frame ceiling before allocating. RAW frames
-            // can be tens of megabytes; rejecting here avoids a temporary oversized
-            // allocation on the camera callback thread.
+            // Reject before allocating: RAW frames can be tens of megabytes.
             val frameBytes = plane.buffer.remaining()
             if (frameBytes <= 0 || frameBytes.toLong() > maxQueuedBytes) {
-                listener.onError("RAW frame size is empty or exceeds the configured staging limit.")
+                fail("RAW frame size is empty or exceeds the configured staging limit.")
                 return
             }
-            // RAW rows may contain padding. Preserve the plane layout so consumers
-            // do not mistake this for a tightly packed width × height byte array.
+            // Preserve row/pixel stride; consumers must not assume tight packing.
             val bytes = copyRemaining(plane.buffer)
             if (!buffer.offerOwned(
                     image.timestamp, bytes, image.width, image.height,
                     plane.rowStride, plane.pixelStride
                 )
             ) {
-                // A single frame larger than the configured cap is rejected.
-                listener.onError("RAW frame exceeded the staging buffer limit and was rejected.")
+                fail("RAW frame exceeded the staging buffer limit and was rejected.")
                 return
             }
             listener.onFrameAvailable(buffer.stats())
@@ -219,26 +215,44 @@ internal class RawVideoFrameCaptureController(
 
     fun stats(): RawVideoFrameBuffer.Stats = buffer.stats()
 
+    /**
+     * A failed source is terminal. Report only the first error, release every
+     * owned camera resource on the camera handler, and stop its thread. This
+     * prevents a rejected session from leaving the camera busy indefinitely.
+     */
     private fun fail(message: String) {
-        if (closed.get()) return
-        listener.onError(message)
+        if (!closed.compareAndSet(false, true)) return
+        try {
+            listener.onError(message)
+        } finally {
+            releaseResources()
+            thread.quitSafely()
+        }
     }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        handler.post {
-            try { session?.stopRepeating() } catch (_: Exception) { }
-            try { session?.abortCaptures() } catch (_: Exception) { }
-            session?.close()
-            session = null
-            device?.close()
-            device = null
-            reader?.setOnImageAvailableListener(null, null)
-            reader?.close()
-            reader = null
-            buffer.close()
+        if (!handler.post {
+                releaseResources()
+                thread.quitSafely()
+            }) {
+            // The handler is already shutting down; still close the thread.
             thread.quitSafely()
         }
+    }
+
+    /** Must run on the camera handler thread. Safe to call more than once. */
+    private fun releaseResources() {
+        try { session?.stopRepeating() } catch (_: Exception) { }
+        try { session?.abortCaptures() } catch (_: Exception) { }
+        try { session?.close() } catch (_: Exception) { }
+        session = null
+        try { device?.close() } catch (_: Exception) { }
+        device = null
+        try { reader?.setOnImageAvailableListener(null, null) } catch (_: Exception) { }
+        try { reader?.close() } catch (_: Exception) { }
+        reader = null
+        buffer.close()
     }
 
     private fun copyRemaining(source: ByteBuffer): ByteArray {
