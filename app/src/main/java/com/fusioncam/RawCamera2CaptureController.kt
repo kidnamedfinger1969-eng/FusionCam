@@ -349,4 +349,8 @@ internal class RawCamera2CaptureController(
             thread.quitSafely()
         }
     }
+
+    private companion object {
+        const val CAPTURE_TIMEOUT_MS = 15_000L
+    }
 }
