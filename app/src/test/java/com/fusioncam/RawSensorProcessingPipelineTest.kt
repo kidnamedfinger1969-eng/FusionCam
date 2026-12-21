@@ -135,14 +135,13 @@ class RawSensorProcessingPipelineTest {
     @Test
     fun mapsDynamicBlackLevelsAcrossAllBayerArrangements() {
         val cases = listOf(
-            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB to listOf(110, 120, 130, 140),
-            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG to listOf(120, 110, 140, 130),
-            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG to listOf(120, 140, 110, 130),
-            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR to listOf(140, 120, 130, 110)
+            Triple(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB, listOf(110, 120, 130, 140), listOf(10, 20, 30, 40)),
+            Triple(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG, listOf(120, 110, 140, 130), listOf(20, 10, 40, 30)),
+            Triple(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG, listOf(120, 140, 110, 130), listOf(20, 40, 10, 30)),
+            Triple(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR, listOf(140, 120, 130, 110), listOf(40, 20, 30, 10))
         )
-        val expected = 100f / 990f
 
-        cases.forEach { (arrangement, samples) ->
+        cases.forEach { (arrangement, samples, expectedBlackLevels) ->
             val bytes = ByteArray(8)
             samples.forEachIndexed { index, sample ->
                 bytes[index * 2] = (sample and 0xFF).toByte()
@@ -186,6 +185,9 @@ class RawSensorProcessingPipelineTest {
             val reader = RawSensorMosaicReader(frame)
             for (y in 0 until 2) {
                 for (x in 0 until 2) {
+                    val index = y * 2 + x
+                    val expected = (samples[index] - expectedBlackLevels[index]).toFloat() /
+                        (1000 - expectedBlackLevels[index]).toFloat()
                     assertEquals("Incorrect dynamic black-level channel for CFA $arrangement at ($x,$y).",
                         expected, reader.normalizedSampleAt(x, y), 0.00001f)
                 }
