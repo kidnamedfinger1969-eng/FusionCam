@@ -63,6 +63,7 @@ internal class RawCamera2CaptureController(
     // the same capture. Both callbacks are serialized on the RAW handler.
     private var completedResult: CaptureResult? = null
     private var receivedImage: Image? = null
+    private var captureTimeout: Runnable? = null
 
     fun start() {
         handler.post {
@@ -194,6 +195,12 @@ internal class RawCamera2CaptureController(
 
             try {
                 captureInProgress = true
+                captureTimeout?.let(handler::removeCallbacks)
+                captureTimeout = Runnable {
+                    if (captureInProgress) {
+                        fail("RAW capture timed out while waiting for the sensor frame. Please try again.")
+                    }
+                }.also { handler.postDelayed(it, CAPTURE_TIMEOUT_MS) }
                 completedResult = null
                 receivedImage?.close()
                 receivedImage = null
@@ -227,7 +234,6 @@ internal class RawCamera2CaptureController(
                             request: CaptureRequest,
                             failure: CaptureFailure
                         ) {
-                            captureInProgress = false
                             fail("RAW sensor capture failed (reason ${failure.reason}).")
                         }
                     },
@@ -287,12 +293,19 @@ internal class RawCamera2CaptureController(
             fail("Could not save DNG: ${error.message ?: error.javaClass.simpleName}")
         } finally {
             image.close()
+            captureTimeout?.let(handler::removeCallbacks)
+            captureTimeout = null
             captureInProgress = false
         }
     }
 
     private fun fail(message: String) {
+        captureTimeout?.let(handler::removeCallbacks)
+        captureTimeout = null
         captureInProgress = false
+        completedResult = null
+        receivedImage?.close()
+        receivedImage = null
         if (!closed.get()) listener.onError(message)
     }
 
@@ -308,6 +321,8 @@ internal class RawCamera2CaptureController(
             receivedImage?.close()
             receivedImage = null
             completedResult = null
+            captureTimeout?.let(handler::removeCallbacks)
+            captureTimeout = null
             reader?.setOnImageAvailableListener(null, null)
             reader?.close()
             reader = null
