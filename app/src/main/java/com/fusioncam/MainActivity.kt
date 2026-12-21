@@ -1464,28 +1464,45 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openGallery() {
-        // Open the system gallery's full image collection instead of sending
-        // ACTION_VIEW a single newest-photo URI. ACTION_PICK presents the
-        // complete MediaStore image library so older FusionCam captures can
-        // be browsed and selected as well.
+        AlertDialog.Builder(this)
+            .setTitle("OPEN GALLERY")
+            .setItems(arrayOf("PHOTOS", "VIDEOS")) { _, which ->
+                if (which == 0) {
+                    openMediaCollection(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*", "Choose a photo")
+                } else {
+                    openMediaCollection(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video/*", "Choose a video")
+                }
+            }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
+
+    /**
+     * Opens the complete system MediaStore collection for the requested media
+     * type. This deliberately avoids ACTION_VIEW on a single latest-capture URI,
+     * which made the Gallery control appear to contain only one item.
+     */
+    private fun openMediaCollection(collection: Uri, mimeType: String, chooserTitle: String) {
         val galleryIntent = android.content.Intent(
             android.content.Intent.ACTION_PICK,
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            collection
         ).apply {
-            type = "image/*"
+            type = mimeType
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
         try {
             startActivity(galleryIntent)
         } catch (_: Exception) {
-            // Some devices do not expose a dedicated ACTION_PICK handler.
+            // Fall back to Android's document/media picker on devices without
+            // an OEM ACTION_PICK handler for this collection.
             val pickerIntent = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
-                type = "image/*"
+                type = mimeType
                 addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             try {
-                startActivity(android.content.Intent.createChooser(pickerIntent, "Choose a photo"))
+                startActivity(android.content.Intent.createChooser(pickerIntent, chooserTitle))
             } catch (_: Exception) {
                 toast("No gallery app found")
             }
