@@ -44,6 +44,26 @@ internal class RawSensorMosaicReader(
             ((frame.data[index + 1].toInt() and 0xff) shl 8)
     }
 
+    /**
+     * Normalizes a sample to 0..1 using per-frame dynamic calibration when
+     * available, otherwise the camera-static calibration descriptor.
+     */
+    fun normalizedSampleAt(x: Int, y: Int): Float {
+        val sample = sampleAt(x, y).toFloat()
+        val channel = ((y and 1) * 2) + (x and 1)
+        val metadata = frame.captureMetadata
+        val black = metadata?.dynamicBlackLevel?.takeIf { it.size == 4 }?.get(channel)
+            ?: frame.sensorFormat?.blackLevelOffsets?.takeIf { it.size == 4 }?.get(channel)?.toFloat()
+            ?: throw IllegalStateException("RAW black-level calibration is unavailable.")
+        val white = metadata?.dynamicWhiteLevel?.toFloat()
+            ?: frame.sensorFormat?.whiteLevel?.toFloat()
+            ?: throw IllegalStateException("RAW white-level calibration is unavailable.")
+        require(black.isFinite() && white.isFinite() && white > black) {
+            "RAW black/white calibration levels are invalid."
+        }
+        return ((sample - black) / (white - black)).coerceIn(0f, 1f)
+    }
+
     /** Returns the Bayer colour sampled at the requested sensor coordinate. */
     fun colorAt(x: Int, y: Int): SiteColor {
         require(x in 0 until frame.width && y in 0 until frame.height) {
