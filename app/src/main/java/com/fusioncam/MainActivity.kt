@@ -680,7 +680,7 @@ class MainActivity : ComponentActivity() {
                 put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/FusionCam")
             }
             val externalVideoFile = if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
-                File(cacheDir, name).also { if (it.exists()) it.delete() }
+                createExternalStagingFile(name)
             } else null
             val pending = try {
                 val recorder = videoCapture?.output
@@ -797,7 +797,7 @@ class MainActivity : ComponentActivity() {
                 put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/FusionCam")
             }
             val externalPhotoFile = if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
-                File(cacheDir, values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME)).also { if (it.exists()) it.delete() }
+                createExternalStagingFile(values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME))
             } else null
             val recoverAfterFlash = flashOn
             val output = if (externalPhotoFile != null) ImageCapture.OutputFileOptions.Builder(externalPhotoFile).build()
@@ -1513,6 +1513,23 @@ class MainActivity : ComponentActivity() {
                 startActivity(android.content.Intent.createChooser(pickerIntent, chooserTitle))
             } catch (_: Exception) {
                 toast("No gallery app found")
+            }
+        }
+    }
+
+    /**
+     * Stages captures privately until a removable-storage copy is verified.
+     * filesDir is persistent app storage; cacheDir may be purged before a
+     * failed external copy can be retried or recovered.
+     */
+    private fun createExternalStagingFile(displayName: String): File {
+        val directory = File(filesDir, "pending_external")
+        check(directory.isDirectory || directory.mkdirs()) {
+            "Could not create the internal recovery folder."
+        }
+        return File(directory, displayName).also { target ->
+            check(!target.exists() || target.delete()) {
+                "Could not replace an unfinished staged capture."
             }
         }
     }
