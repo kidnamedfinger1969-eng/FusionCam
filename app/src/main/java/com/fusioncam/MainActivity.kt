@@ -312,7 +312,7 @@ class MainActivity : ComponentActivity() {
             toast("Photo timer cancelled")
             return
         }
-        if (!videoMode && selectedTimerSeconds > 0 && !timerTriggered) {
+        if (selectedTimerSeconds > 0 && !timerTriggered) {
             timerRemaining = selectedTimerSeconds
             shutterButton.isEnabled = false
             shutterButton.text = timerRemaining.toString()
@@ -335,6 +335,8 @@ class MainActivity : ComponentActivity() {
             mainHandler.postDelayed(tick, 1000L)
             return
         }
+        // The countdown has completed; allow the action to proceed exactly once.
+        timerTriggered = false
         if (videoMode) {
             if (recording != null) {
                 shutterButton.isEnabled = false
@@ -398,8 +400,9 @@ class MainActivity : ComponentActivity() {
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
-        timerButton.visibility = if (videoMode) View.GONE else View.VISIBLE
-        shutterButton.text = if (videoMode) "●" else "●"
+        timerButton.visibility = View.VISIBLE
+        updateTimerButtonLabel()
+        shutterButton.text = "●"
     }
 
     private fun cyclePhotoTimer() {
@@ -409,12 +412,18 @@ class MainActivity : ComponentActivity() {
             5 -> 10
             else -> 0
         }
-        timerButton.text = when (selectedTimerSeconds) {
-            3 -> "PHOTO TIMER  ·  3 SECONDS"
-            5 -> "PHOTO TIMER  ·  5 SECONDS"
-            10 -> "PHOTO TIMER  ·  10 SECONDS"
-            else -> "PHOTO TIMER  ·  OFF"
+        updateTimerButtonLabel()
+    }
+
+    private fun updateTimerButtonLabel() {
+        val modeLabel = if (videoMode) "VIDEO TIMER" else "PHOTO TIMER"
+        val durationLabel = when (selectedTimerSeconds) {
+            3 -> "3 SECONDS"
+            5 -> "5 SECONDS"
+            10 -> "10 SECONDS"
+            else -> "OFF"
         }
+        timerButton.text = "$modeLabel  ·  $durationLabel"
     }
 
     private fun cyclePhotoQuality() {
