@@ -501,6 +501,26 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    /**
+     * Some device camera HALs can leave the preview stream stalled after a
+     * flash still capture. Rebinding CameraX after the still has been saved
+     * gives the preview a fresh repeating request without losing user settings.
+     */
+    private fun recoverPreviewAfterFlashCapture() {
+        if (isFinishing || isDestroyed ||
+            !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
+            !hasCameraPermission()
+        ) return
+        previewView.postDelayed({
+            if (!isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                !photoCaptureInProgress && recording == null
+            ) {
+                startCamera()
+            }
+        }, 350L)
+    }
+
     private fun startCamera() {
         if (isFinishing || isDestroyed ||
             !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
@@ -778,6 +798,7 @@ class MainActivity : ComponentActivity() {
             val externalPhotoFile = if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
                 File(cacheDir, values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME)).also { if (it.exists()) it.delete() }
             } else null
+            val recoverAfterFlash = flashOn
             val output = if (externalPhotoFile != null) ImageCapture.OutputFileOptions.Builder(externalPhotoFile).build()
             else ImageCapture.OutputFileOptions.Builder(contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build()
             capture.takePicture(output, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
@@ -792,6 +813,7 @@ class MainActivity : ComponentActivity() {
                             "Photo captured, but external storage copy failed; temporary file retained in app cache."
                         )
                     } else toast("Photo saved to Pictures/FusionCam")
+                    if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
                 }
                 override fun onError(exception: ImageCaptureException) = runOnUiThread {
                     photoCaptureInProgress = false
@@ -799,6 +821,7 @@ class MainActivity : ComponentActivity() {
                     shutterButton.text = "●"
                     externalPhotoFile?.delete()
                     toast("Photo failed: ${exception.message}")
+                    if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
                 }
             })
         }
