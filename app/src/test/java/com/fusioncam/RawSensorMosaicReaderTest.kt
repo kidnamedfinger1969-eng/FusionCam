@@ -101,8 +101,8 @@ class RawSensorMosaicReaderTest {
         val base = frame(
             CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
             byteArrayOf(
-                0x58, 0x02, 0xbc.toByte(), 0x02,
-                0x20, 0x03, 0x84.toByte(), 0x03
+                0x58, 0x02, 0x8a.toByte(), 0x02,
+                0xbc.toByte(), 0x02, 0xee.toByte(), 0x02
             )
         )
         val metadata = RawCaptureMetadata(
@@ -140,7 +140,7 @@ class RawSensorMosaicReaderTest {
         cases.forEach { (arrangement, channelsByPixel) ->
             val bytes = ByteArray(8)
             channelsByPixel.forEachIndexed { pixel, channel ->
-                val sample = blackLevels[channel] + 500
+                val sample = blackLevels[channel] + (1100 - blackLevels[channel]) / 2
                 bytes[pixel * 2] = (sample and 0xff).toByte()
                 bytes[pixel * 2 + 1] = (sample shr 8).toByte()
             }
