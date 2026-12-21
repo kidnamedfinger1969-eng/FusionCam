@@ -26,6 +26,8 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 ### Video format limits
 - The current CameraX 1.4.1 Recorder path uses the codec/container selected by CameraX; this app version does not expose a selectable HEVC/ProRes codec setting.
 - ProRes, ProRes RAW, and uncompressed RAW video are not implemented. They must not be inferred from a high-bitrate MP4 setting.
+- The experimental RAW_SENSOR acquisition path now records a bounded subset of Camera2 capture metadata (sensor timestamp, exposure time, ISO, frame duration, rolling-shutter skew, lens aperture/focal length, and AE/AF/AWB states) and joins results to RAW images using exact sensor timestamps. Unmatched images remain usable as RAW frame data but carry null capture metadata; callback order is never used to guess a match.
+- This metadata-aware staging layer is still not a recorder: there is no ProRes RAW encoder, ProRes RAW bitstream writer, audio muxer, finalized media container, or completed long-duration capture path.
 - Actual supported resolution, frame rate, bitrate, audio behavior, thermal stability, and output quality still require physical Samsung Galaxy A54 testing.
 
 ## RAW/DNG limitations and validation
@@ -34,7 +36,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - Pro Camera manual ISO/shutter controls are a separate processed-camera workflow, not a RAW/DNG control panel. Their compilation, runtime behavior, and Samsung camera-HAL compatibility have not yet been verified by a CI result or physical Galaxy A54 test.
 - A device advertising RAW support does not guarantee that its vendor camera HAL will accept the RAW-only session. The app handles session/capture errors and attempts to restore the normal preview.
 - **The RAW capture path has not yet been verified on a physical Samsung Galaxy A54.** A successful CI build proves compilation only, not that the camera HAL accepts the RAW session, the DNG opens in editing software, or image quality is correct.
-- Pro Camera manual controls and RAW/DNG are separate features. ProRes/ProRes RAW video is not implemented or claimed.
+- Pro Camera manual controls and RAW/DNG are separate features. The new metadata join is groundwork only; ProRes/ProRes RAW video is not implemented or claimed.
 
 ## Build
 Pushes to `main` trigger the GitHub Actions Android build workflow. The debug APK is uploaded as a workflow artifact.
