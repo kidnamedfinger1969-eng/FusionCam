@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
         videoToolsRow.visibility = if (videoMode) View.VISIBLE else View.GONE
+        rawVideoSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoPauseButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         recordingStatsLabel.visibility = if (videoMode) View.VISIBLE else View.GONE
@@ -351,6 +352,24 @@ class MainActivity : ComponentActivity() {
         videoToolsRow.addView(videoBitrateButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
         videoToolsRow.addView(videoPauseButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(5) })
         panel.addView(videoToolsRow)
+
+        val rawVideoSurveyButton = pill("RAW VIDEO · CHECK DEVICE") {
+            runCatching { ProResRawFeasibility.inspect(this).toDisplayText() }
+                .onSuccess { report ->
+                    AlertDialog.Builder(this)
+                        .setTitle("RAW Video Feasibility")
+                        .setMessage(report)
+                        .setPositiveButton("CLOSE", null)
+                        .show()
+                }
+                .onFailure { error ->
+                    toast("Could not inspect RAW video support: ${error.message ?: "unknown error"}")
+                }
+        }
+        rawVideoSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        panel.addView(rawVideoSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
+            topMargin = dp(4)
+        })
 
         recordingStatsLabel = text("READY · MP4", 10f, Color.LTGRAY)
         recordingStatsLabel.gravity = Gravity.CENTER
