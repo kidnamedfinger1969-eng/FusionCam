@@ -83,9 +83,12 @@ internal object RawDngWriter {
             published = true
             return uri
         } finally {
-            creator.close()
-            if (!published) {
-                resolver.delete(uri, null, null)
+            try {
+                creator.close()
+            } finally {
+                if (!published) {
+                    resolver.delete(uri, null, null)
+                }
             }
         }
     }
