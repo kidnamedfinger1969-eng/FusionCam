@@ -5,7 +5,6 @@ import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.util.Size
-import android.util.SizeF
 import java.util.Locale
 
 /**
@@ -35,7 +34,7 @@ internal object ProResRawFeasibility {
         fun toDisplayText(): String = buildString {
             appendLine("PRORES RAW · HARDWARE SURVEY")
             appendLine("Camera ID: $cameraId")
-            appendLine("Hardware level: ${hardwareLevel?.let(::hardwareLevelName) ?: "unknown"}")
+            appendLine("Hardware level: ${hardwareLevel?.let(ProResRawFeasibility::hardwareLevelName) ?: "unknown"}")
             appendLine("RAW_SENSOR capability: ${if (rawCapabilityAdvertised) "advertised" else "not advertised"}")
             appendLine("Sensor pixel array: ${sensorPixelArray?.let { "${it.width} × ${it.height}" } ?: "unknown"}")
             appendLine()
