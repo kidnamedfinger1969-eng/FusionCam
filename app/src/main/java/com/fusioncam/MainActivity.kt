@@ -103,7 +103,53 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = Color.BLACK
         cameraExecutor = Executors.newSingleThreadExecutor()
         buildCameraUi()
+        restoreUserSettings()
         if (!hasCameraPermission()) permissions.launch(arrayOf(Manifest.permission.CAMERA))
+    }
+
+    private fun restoreUserSettings() {
+        val prefs = getSharedPreferences("camera_settings", MODE_PRIVATE)
+        videoMode = prefs.getBoolean("video_mode", false)
+        frontCamera = prefs.getBoolean("front_camera", false)
+        flashOn = prefs.getBoolean("flash_on", false)
+        selectedTimerSeconds = prefs.getInt("timer_seconds", 0).let {
+            if (it in listOf(0, 3, 5, 10)) it else 0
+        }
+        selectedJpegQuality = prefs.getInt("jpeg_quality", 100).let {
+            if (it in listOf(100, 95, 85)) it else 100
+        }
+        selectedVideoQuality = runCatching {
+            Quality.valueOf(prefs.getString("video_quality", Quality.FHD.name) ?: Quality.FHD.name)
+        }.getOrDefault(Quality.FHD)
+        zoomRatio = prefs.getFloat("zoom_ratio", 1f).coerceIn(0.5f, 20f)
+
+        modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
+        videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
+        photoQualityButton.text = "PHOTO QUALITY  ·  " + when (selectedJpegQuality) {
+            100 -> "MAX (100%)"
+            95 -> "HIGH (95%)"
+            else -> "STANDARD (85%)"
+        }
+        flashButton.text = if (videoMode) {
+            if (flashOn) "TORCH ON" else "TORCH OFF"
+        } else {
+            if (flashOn) "FLASH ON" else "FLASH OFF"
+        }
+        updateTimerButtonLabel()
+        updateVideoQualityLabel()
+    }
+
+    private fun persistUserSettings() {
+        getSharedPreferences("camera_settings", MODE_PRIVATE).edit()
+            .putBoolean("video_mode", videoMode)
+            .putBoolean("front_camera", frontCamera)
+            .putBoolean("flash_on", flashOn)
+            .putInt("timer_seconds", selectedTimerSeconds)
+            .putInt("jpeg_quality", selectedJpegQuality)
+            .putString("video_quality", selectedVideoQuality.name)
+            .putFloat("zoom_ratio", zoomRatio)
+            .apply()
     }
 
     private fun buildCameraUi() {
@@ -705,6 +751,11 @@ class MainActivity : ComponentActivity() {
         cameraProvider?.unbindAll()
         camera = null
         super.onStop()
+    }
+
+    override fun onPause() {
+        persistUserSettings()
+        super.onPause()
     }
 
     override fun onDestroy() {
