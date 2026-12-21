@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var cameraExecutor: ExecutorService
     private var camera: Camera? = null
+    private var cameraProvider: ProcessCameraProvider? = null
+    private var cameraStartRequestId = 0
     private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
     private var recording: Recording? = null
@@ -82,7 +84,7 @@ class MainActivity : ComponentActivity() {
     private var supportedVideoQualities: List<Quality> = emptyList()
     private var selectedVideoQuality: Quality = Quality.FHD
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result[Manifest.permission.CAMERA] == true) startCamera()
+        if (result[Manifest.permission.CAMERA] == true && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) startCamera()
         else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
         if (pendingVideoStart) {
             pendingVideoStart = false
@@ -101,7 +103,7 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = Color.BLACK
         cameraExecutor = Executors.newSingleThreadExecutor()
         buildCameraUi()
-        if (hasCameraPermission()) startCamera() else permissions.launch(arrayOf(Manifest.permission.CAMERA))
+        if (!hasCameraPermission()) permissions.launch(arrayOf(Manifest.permission.CAMERA))
     }
 
     private fun buildCameraUi() {
@@ -304,10 +306,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (hasCameraPermission()) startCamera()
+    }
+
     private fun startCamera() {
+        if (isFinishing || isDestroyed ||
+            !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
+            !hasCameraPermission()
+        ) return
+
+        val requestId = ++cameraStartRequestId
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
-            val provider = future.get()
+            // Ignore stale async results after a newer request or foreground transition.
+            if (requestId != cameraStartRequestId || isFinishing || isDestroyed ||
+                !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            ) return@addListener
+
+            val provider = try {
+                future.get().also { cameraProvider = it }
+            } catch (e: Exception) {
+                toast("Camera initialization failed: ${e.message}")
+                return@addListener
+            }
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
             imageCapture = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
@@ -660,18 +683,28 @@ class MainActivity : ComponentActivity() {
         )
     }
     override fun onStop() {
-        // Never fire a delayed capture after the user has left the camera screen.
+        // Invalidate any asynchronous camera bind still waiting for CameraX.
+        cameraStartRequestId++
         cancelPendingTimer()
+        // Finish an active recording cleanly when the camera screen leaves foreground.
+        recording?.stop()
         super.onStop()
     }
 
     override fun onDestroy() {
+        cameraStartRequestId++
         timerRunnable?.let { mainHandler.removeCallbacks(it) }
         timerRunnable = null
         recordingTimerRunnable?.let { mainHandler.removeCallbacks(it) }
         recordingTimerRunnable = null
-        super.onDestroy()
         recording?.stop()
+        recording = null
+        cameraProvider?.unbindAll()
+        camera = null
+        imageCapture = null
+        videoCapture = null
+        cameraProvider = null
         cameraExecutor.shutdown()
+        super.onDestroy()
     }
 }
