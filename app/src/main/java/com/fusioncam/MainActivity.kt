@@ -371,13 +371,17 @@ class MainActivity : ComponentActivity() {
     // users expect from a dedicated camera app. Long-press repeats are ignored.
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val cameraReady = if (videoMode) videoCapture != null else imageCapture != null
             if (event.repeatCount == 0 &&
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
-                hasCameraPermission()
+                hasCameraPermission() &&
+                (cameraReady || recording != null)
             ) {
                 captureOrRecord()
+                return true
             }
-            return true
+            // Leave volume control available until the camera is actually ready.
+            return super.onKeyDown(keyCode, event)
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -488,7 +492,7 @@ class MainActivity : ComponentActivity() {
             timerRunnable = null
             shutterButton.isEnabled = true
             shutterButton.text = "●"
-            toast("Photo timer cancelled")
+            toast(if (videoMode) "Video countdown cancelled" else "Photo timer cancelled")
             return
         }
         if (selectedTimerSeconds > 0 && !timerTriggered) {
