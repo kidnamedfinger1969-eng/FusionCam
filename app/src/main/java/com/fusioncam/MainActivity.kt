@@ -1013,10 +1013,20 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     .build()
-                                Camera2CameraControl.from(camera!!.cameraControl).setCaptureRequestOptions(options)
-                                    .addListener({
-                                        runOnUiThread { toast("Manual exposure applied · ISO ${isoPicker.value} · ${shutterPicker.value} ms") }
-                                    }, ContextCompat.getMainExecutor(this))
+                                val applyFuture = Camera2CameraControl.from(camera!!.cameraControl)
+                                    .setCaptureRequestOptions(options)
+                                applyFuture.addListener({
+                                    try {
+                                        applyFuture.get()
+                                        runOnUiThread {
+                                            toast("Manual exposure applied · ISO ${isoPicker.value} · ${shutterPicker.value} ms")
+                                        }
+                                    } catch (error: Exception) {
+                                        runOnUiThread {
+                                            toast("Camera rejected the manual settings: ${error.cause?.message ?: error.message ?: "unsupported combination"}")
+                                        }
+                                    }
+                                }, ContextCompat.getMainExecutor(this))
                                 dialog.dismiss()
                             } catch (error: Exception) {
                                 toast("Manual exposure could not be applied: ${error.message ?: "unsupported setting"}")
@@ -1024,9 +1034,17 @@ class MainActivity : ComponentActivity() {
                         }
                         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                             try {
-                                Camera2CameraControl.from(camera!!.cameraControl).clearCaptureRequestOptions()
-                                    .addListener({ runOnUiThread { toast("Automatic exposure restored") } },
-                                        ContextCompat.getMainExecutor(this))
+                                val resetFuture = Camera2CameraControl.from(camera!!.cameraControl).clearCaptureRequestOptions()
+                                resetFuture.addListener({
+                                    try {
+                                        resetFuture.get()
+                                        runOnUiThread { toast("Automatic exposure restored") }
+                                    } catch (error: Exception) {
+                                        runOnUiThread {
+                                            toast("Could not restore automatic exposure: ${error.cause?.message ?: error.message ?: "camera error"}")
+                                        }
+                                    }
+                                }, ContextCompat.getMainExecutor(this))
                                 dialog.dismiss()
                             } catch (error: Exception) { toast("Could not restore automatic exposure.") }
                         }
