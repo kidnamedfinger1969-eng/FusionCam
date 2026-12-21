@@ -1078,9 +1078,27 @@ class MainActivity : ComponentActivity() {
             val iso = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
             val exposure = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
             if (!manual || iso == null || exposure == null) {
-                AlertDialog.Builder(this).setTitle("Pro Camera · Limited support")
-                    .setMessage("This rear camera does not advertise the manual-sensor capability required for reliable ISO and shutter-speed control. Auto exposure and EV compensation remain available.")
-                    .setPositiveButton("CLOSE", null).show()
+                val report = buildRearCameraCapabilityReport(manager, cameraId)
+                val reportView = TextView(this).apply {
+                    text = report
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Pro Camera · Capability report")
+                    .setView(ScrollView(this).apply { addView(reportView) })
+                    .setNeutralButton("COPY REPORT", null)
+                    .setPositiveButton("CLOSE", null)
+                    .create().also { dialog ->
+                        dialog.setOnShowListener {
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FusionCam camera capabilities", report))
+                                toast("Camera capability report copied")
+                            }
+                        }
+                    }.show()
                 return
             }
             val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 12, 36, 4) }
@@ -1189,6 +1207,55 @@ class MainActivity : ComponentActivity() {
             toast("Pro Camera unavailable: ${error.message ?: "camera error"}")
         }
     }
+
+
+    /**
+     * Shareable read-only Camera2 diagnostics for all rear lenses. This
+     * distinguishes the active preview lens from other advertised cameras.
+     */
+    private fun buildRearCameraCapabilityReport(manager: CameraManager, activeCameraId: String): String {
+        val output = StringBuilder()
+        output.append("FusionCam Camera2 capability report\n")
+        output.append("Active preview camera: ").append(activeCameraId).append("\n")
+        output.append("Android API: ").append(Build.VERSION.SDK_INT).append("\n\n")
+        for (id in manager.cameraIdList) {
+            try {
+                val chars = manager.getCameraCharacteristics(id)
+                if (chars.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) continue
+                val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
+                val level = when (chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
+                    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
+                    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "LIMITED"
+                    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "FULL"
+                    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "LEVEL_3"
+                    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL -> "EXTERNAL"
+                    else -> "UNKNOWN"
+                }
+                val iso = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+                val exposure = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+                val rawSizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                    ?.joinToString { "${it.width}x${it.height}" }.orEmpty().ifEmpty { "none" }
+                output.append("Camera ID: ").append(id)
+                    .append(if (id == activeCameraId) " [ACTIVE PREVIEW]" else "").append("\n")
+                output.append("Hardware level: ").append(level).append("\n")
+                output.append("MANUAL_SENSOR: ").append(caps.contains(
+                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)).append("\n")
+                output.append("RAW capability: ").append(caps.contains(
+                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)).append("\n")
+                output.append("ISO range: ").append(iso?.let { "${it.lower}–${it.upper}" } ?: "not advertised").append("\n")
+                output.append("Exposure range (ns): ").append(
+                    exposure?.let { "${it.lower}–${it.upper}" } ?: "not advertised").append("\n")
+                output.append("RAW_SENSOR sizes: ").append(rawSizes).append("\n\n")
+            } catch (error: Exception) {
+                output.append("Camera ID ").append(id).append(": inspection failed (")
+                    .append(error.javaClass.simpleName).append(")\n\n")
+            }
+        }
+        output.append("Advertised capabilities do not guarantee every capture combination will work.")
+        return output.toString()
+    }
+
 
     private fun dpForPro(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
