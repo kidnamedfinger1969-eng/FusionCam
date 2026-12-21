@@ -77,6 +77,8 @@ class MainActivity : ComponentActivity() {
     private var timerRemaining = 0
     private var timerTriggered = false
     private var timerRunnable: Runnable? = null
+    private var recordingStartedAt = 0L
+    private var recordingTimerRunnable: Runnable? = null
     private var supportedVideoQualities: List<Quality> = emptyList()
     private var selectedVideoQuality: Quality = Quality.FHD
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -439,9 +441,24 @@ class MainActivity : ComponentActivity() {
             var pending = videoCapture?.output?.prepareRecording(this, output)?.withAudioEnabled()
             recording = pending?.start(ContextCompat.getMainExecutor(this)) { event ->
                 if (event is VideoRecordEvent.Start) {
-                    shutterButton.text = "■"
+                    recordingStartedAt = android.os.SystemClock.elapsedRealtime()
+                    shutterButton.text = "■ 00:00"
                     camera?.cameraControl?.enableTorch(flashOn)
+                    val tick = object : Runnable {
+                        override fun run() {
+                            if (recording == null) return
+                            val elapsed = ((android.os.SystemClock.elapsedRealtime() - recordingStartedAt) / 1000L).coerceAtLeast(0L)
+                            val minutes = elapsed / 60L
+                            val seconds = elapsed % 60L
+                            shutterButton.text = "■ %02d:%02d".format(Locale.US, minutes, seconds)
+                            mainHandler.postDelayed(this, 1000L)
+                        }
+                    }
+                    recordingTimerRunnable = tick
+                    mainHandler.post(tick)
                 } else if (event is VideoRecordEvent.Finalize) {
+                    recordingTimerRunnable?.let { mainHandler.removeCallbacks(it) }
+                    recordingTimerRunnable = null
                     camera?.cameraControl?.enableTorch(videoMode && flashOn)
                     recording = null
                     shutterButton.isEnabled = true
@@ -623,6 +640,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         timerRunnable?.let { mainHandler.removeCallbacks(it) }
         timerRunnable = null
+        recordingTimerRunnable?.let { mainHandler.removeCallbacks(it) }
+        recordingTimerRunnable = null
         super.onDestroy()
         recording?.stop()
         cameraExecutor.shutdown()
