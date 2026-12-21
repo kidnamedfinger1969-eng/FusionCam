@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var videoBitrateButton: Button
     private lateinit var videoPauseButton: Button
     private lateinit var recordingStatsLabel: TextView
+    private lateinit var videoToolsRow: LinearLayout
     private lateinit var photoQualityButton: Button
     private lateinit var timerButton: Button
     private var selectedJpegQuality = 100
@@ -142,6 +143,7 @@ class MainActivity : ComponentActivity() {
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
+        videoToolsRow.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoPauseButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         recordingStatsLabel.visibility = if (videoMode) View.VISIBLE else View.GONE
@@ -330,7 +332,7 @@ class MainActivity : ComponentActivity() {
         quickSettings.addView(videoQualityButton, LinearLayout.LayoutParams(-1, dp(40)))
         panel.addView(quickSettings)
 
-        val videoTools = LinearLayout(this).apply {
+        videoToolsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             visibility = if (videoMode) View.VISIBLE else View.GONE
@@ -341,9 +343,9 @@ class MainActivity : ComponentActivity() {
             alpha = 0.45f
             setOnClickListener { toggleVideoPause() }
         }
-        videoTools.addView(videoBitrateButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
-        videoTools.addView(videoPauseButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(5) })
-        panel.addView(videoTools)
+        videoToolsRow.addView(videoBitrateButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
+        videoToolsRow.addView(videoPauseButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(5) })
+        panel.addView(videoToolsRow)
 
         recordingStatsLabel = text("READY · MP4", 10f, Color.LTGRAY)
         recordingStatsLabel.gravity = Gravity.CENTER
