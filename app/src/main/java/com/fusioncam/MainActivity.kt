@@ -112,12 +112,12 @@ class MainActivity : ComponentActivity() {
                 val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
                     android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 contentResolver.takePersistableUriPermission(uri, flags)
-                if (!verifyExternalStorageWriteAccess(uri)) {
+                if (verifyExternalStorageWriteAccess(uri)) {
+                    StorageDestination.setExternal(this, uri)
+                    toast("External storage destination selected: ${StorageDestination.displayName(this)}")
+                } else {
                     toast("This folder could not be verified for writing. Your previous save location is unchanged.")
-                    return@registerForActivityResult
                 }
-                StorageDestination.setExternal(this, uri)
-                toast("External storage destination selected: ${StorageDestination.displayName(this)}")
             } catch (error: Exception) {
                 // Keep the previously selected destination if a newly chosen
                 // removable folder cannot grant a persistent read/write access.
