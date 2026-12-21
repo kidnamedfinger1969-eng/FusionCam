@@ -40,6 +40,7 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
@@ -50,6 +51,7 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.ExecutorService
@@ -655,7 +657,11 @@ class MainActivity : ComponentActivity() {
                 put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
                 put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/FusionCam")
             }
-            val output = MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            val externalVideoFile = if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
+                File(cacheDir, name).also { if (it.exists()) it.delete() }
+            } else null
+            val output = if (externalVideoFile != null) FileOutputOptions.Builder(externalVideoFile).build()
+            else MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
                 .setContentValues(values).build()
             val pending = try {
                 videoCapture?.output?.prepareRecording(this, output)?.withAudioEnabled()
@@ -719,8 +725,16 @@ class MainActivity : ComponentActivity() {
                     shutterButton.isEnabled = true
                     shutterButton.text = "●"
                     setRecordingVisual(false)
-                    if (!event.hasError()) toast("Video saved to Movies/FusionCam")
-                    else toast("Video failed: ${event.error}")
+                    if (!event.hasError()) {
+                        if (externalVideoFile != null) {
+                            val copied = StorageDestination.copyCaptureToExternal(this@MainActivity, externalVideoFile, "Movies/FusionCam", name, "video/mp4")
+                            if (copied) toast("Video saved to selected external storage")
+                            else toast("Video captured, but external storage copy failed; temporary file retained in app cache.")
+                        } else toast("Video saved to Movies/FusionCam")
+                    } else {
+                        externalVideoFile?.delete()
+                        toast("Video failed: ${event.error}")
+                    }
                     // If the user returned while finalization was pending, resume the preview now.
                     if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
                         hasCameraPermission() && !isFinishing && !isDestroyed
@@ -752,20 +766,27 @@ class MainActivity : ComponentActivity() {
                 put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
                 put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/FusionCam")
             }
-            val output = ImageCapture.OutputFileOptions.Builder(
-                contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
-            ).build()
+            val externalPhotoFile = if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
+                File(cacheDir, values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME)).also { if (it.exists()) it.delete() }
+            } else null
+            val output = if (externalPhotoFile != null) ImageCapture.OutputFileOptions.Builder(externalPhotoFile).build()
+            else ImageCapture.OutputFileOptions.Builder(contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build()
             capture.takePicture(output, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) = runOnUiThread {
                     photoCaptureInProgress = false
                     shutterButton.isEnabled = true
                     shutterButton.text = "●"
-                    toast("Photo saved to Pictures/FusionCam")
+                    if (externalPhotoFile != null) {
+                        val copied = StorageDestination.copyCaptureToExternal(this@MainActivity, externalPhotoFile, "Pictures/FusionCam", externalPhotoFile.name, "image/jpeg")
+                        if (copied) toast("Photo saved to selected external storage")
+                        else toast("Photo captured, but external storage copy failed; temporary file retained in app cache.")
+                    } else toast("Photo saved to Pictures/FusionCam")
                 }
                 override fun onError(exception: ImageCaptureException) = runOnUiThread {
                     photoCaptureInProgress = false
                     shutterButton.isEnabled = true
                     shutterButton.text = "●"
+                    externalPhotoFile?.delete()
                     toast("Photo failed: ${exception.message}")
                 }
             })
