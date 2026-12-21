@@ -131,4 +131,65 @@ class RawSensorProcessingPipelineTest {
         val correctedGreen = (corrected[0] ushr 8) and 0xFF
         assertTrue("The frame's red/green transform should swap the brighter channels.", correctedGreen > correctedRed)
     }
+
+    @Test
+    fun mapsDynamicBlackLevelsAcrossAllBayerArrangements() {
+        val cases = listOf(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB to listOf(110, 120, 130, 140),
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG to listOf(120, 110, 140, 130),
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG to listOf(120, 140, 110, 130),
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR to listOf(140, 120, 130, 110)
+        )
+        val expected = 100f / 990f
+
+        cases.forEach { (arrangement, samples) ->
+            val bytes = ByteArray(8)
+            samples.forEachIndexed { index, sample ->
+                bytes[index * 2] = (sample and 0xFF).toByte()
+                bytes[index * 2 + 1] = (sample ushr 8).toByte()
+            }
+            val frame = RawVideoFrameBuffer.Frame(
+                timestampNs = 1L,
+                data = bytes,
+                width = 2,
+                height = 2,
+                rowStride = 4,
+                pixelStride = 2,
+                captureMetadata = RawCaptureMetadata(
+                    sensorTimestampNs = 1L,
+                    exposureTimeNs = null,
+                    sensitivityIso = null,
+                    frameDurationNs = null,
+                    rollingShutterSkewNs = null,
+                    aperture = null,
+                    focalLengthMm = null,
+                    aeState = null,
+                    afState = null,
+                    awbState = null,
+                    dynamicBlackLevel = listOf(10f, 20f, 30f, 40f),
+                    dynamicWhiteLevel = 1000
+                ),
+                sensorFormat = RawSensorFormat(
+                    pixelArrayWidth = 2,
+                    pixelArrayHeight = 2,
+                    activeArrayLeft = 0,
+                    activeArrayTop = 0,
+                    activeArrayRight = 2,
+                    activeArrayBottom = 2,
+                    colorFilterArrangement = arrangement,
+                    blackLevelOffsets = listOf(0, 0, 0, 0),
+                    whiteLevel = 1023,
+                    rawOutputWidth = 2,
+                    rawOutputHeight = 2
+                )
+            )
+            val reader = RawSensorMosaicReader(frame)
+            for (y in 0 until 2) {
+                for (x in 0 until 2) {
+                    assertEquals("Incorrect dynamic black-level channel for CFA $arrangement at ($x,$y).",
+                        expected, reader.normalizedSampleAt(x, y), 0.00001f)
+                }
+            }
+        }
+    }
 }
