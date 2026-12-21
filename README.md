@@ -13,6 +13,20 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - Runtime capability-aware controls
 - **Experimental genuine RAW/DNG still capture:** the app checks rear-camera RAW_SENSOR capability, temporarily releases CameraX, opens a dedicated Camera2 RAW_SENSOR session, matches the received RAW image to its CaptureResult timestamp, writes a DNG with Android's DngCreator, then returns to the normal CameraX preview.
 
+## Video recording
+- MP4 recording through CameraX Recorder with microphone audio when permission is granted.
+- Runtime-supported quality selection (UHD/FHD/HD/SD when reported by the active lens).
+- Five-second (and other supported) start countdown.
+- Pause and resume during an active recording.
+- Live recording status showing bytes written and recorded duration; duration is based on CameraX recording statistics so paused time is not counted as captured footage.
+- Selectable automatic, high, and maximum *target* video bitrate presets. These are encoder targets, not guaranteed fixed bitrates; CameraX/platform capability checks may adjust them.
+- Video output is saved to Movies/FusionCam through MediaStore.
+
+### Video format limits
+- The current CameraX 1.4.1 Recorder path uses the codec/container selected by CameraX; this app version does not expose a selectable HEVC/ProRes codec setting.
+- ProRes, ProRes RAW, and uncompressed RAW video are not implemented. They must not be inferred from a high-bitrate MP4 setting.
+- Actual supported resolution, frame rate, bitrate, audio behavior, thermal stability, and output quality still require physical Samsung Galaxy A54 testing.
+
 ## RAW/DNG limitations and validation
 - RAW capture is offered only when Android advertises a rear camera with RAW_SENSOR output sizes.
 - The current implementation uses the largest advertised RAW_SENSOR output size and automatic exposure/focus. It is not yet a manual RAW exposure workflow.
