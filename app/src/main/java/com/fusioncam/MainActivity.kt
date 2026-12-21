@@ -304,6 +304,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun captureOrRecord() {
+        // While a video is already recording, the shutter must stop it immediately.
+        // The self-timer applies only to starting a capture, never to stopping a recording.
+        if (videoMode && recording != null && timerRunnable == null) {
+            timerTriggered = false
+            shutterButton.isEnabled = false
+            shutterButton.text = "…"
+            recording?.stop()
+            return
+        }
         if (timerRunnable != null) {
             timerRunnable?.let { mainHandler.removeCallbacks(it) }
             timerRunnable = null
