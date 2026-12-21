@@ -196,8 +196,11 @@ internal class RawVideoFrameCaptureController(
             try { source.acquireLatestImage()?.close() } catch (_: Exception) { }
             return
         }
+        // A recorder must not intentionally skip queued sensor frames.
+        // acquireNextImage preserves delivery order; the bounded staging queue
+        // applies explicit back-pressure/old-frame eviction downstream.
         val image = try {
-            source.acquireLatestImage()
+            source.acquireNextImage()
         } catch (error: Exception) {
             fail("Could not acquire RAW frame: ${error.message ?: error.javaClass.simpleName}")
             return
