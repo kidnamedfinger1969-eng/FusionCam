@@ -48,6 +48,28 @@ class RawVideoFrameBufferTest {
         buffer.close()
     }
 
+
+    @Test
+    fun offerCopiesCallerBytesSoLaterMutationCannotChangeQueuedFrame() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 16)
+        val callerBytes = byteArrayOf(4, 5, 6)
+        assertTrue(buffer.offer(7L, callerBytes))
+        callerBytes[0] = 99
+        assertArrayEquals(byteArrayOf(4, 5, 6), buffer.poll()?.data)
+        buffer.close()
+    }
+
+    @Test
+    fun evictsOldestFramesToRespectByteBudget() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 4, maxBytes = 6)
+        assertTrue(buffer.offer(1L, byteArrayOf(1, 1, 1, 1)))
+        assertTrue(buffer.offer(2L, byteArrayOf(2, 2, 2, 2)))
+        assertEquals(1L, buffer.stats().evictedFrames)
+        assertEquals(2L, buffer.poll()?.timestampNs)
+        assertEquals(0L, buffer.stats().queuedBytes)
+        buffer.close()
+    }
+
     @Test
     fun closeRejectsNewFramesAndClearsQueue() {
         val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = 16)
