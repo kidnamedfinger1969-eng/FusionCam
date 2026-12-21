@@ -44,6 +44,11 @@ internal object RawDngWriter {
             "DNG writer requires an ImageFormat.RAW_SENSOR image."
         }
 
+        val resultTimestampNs = captureResult.get(CaptureResult.SENSOR_TIMESTAMP)
+        if (!hasMatchingSensorTimestamp(image.timestamp, resultTimestampNs)) {
+            throw IOException("RAW image and Camera2 capture metadata do not describe the same sensor frame.")
+        }
+
         val rawPayloadBytes = image.planes.firstOrNull()?.buffer?.remaining() ?: 0
         if (!isNonEmptyCapturePayload(rawPayloadBytes)) {
             throw IOException("Camera returned an empty RAW image.")
@@ -151,6 +156,13 @@ internal object RawDngWriter {
 
 }
 
-
 /** Reject empty camera payloads before creating a visible MediaStore item. */
 internal fun isNonEmptyCapturePayload(byteCount: Int): Boolean = byteCount > 0
+
+/**
+ * DNG metadata is only valid when it belongs to the exact RAW image timestamp.
+ * Zero/null timestamps are not usable for a reliable image/result association.
+ */
+internal fun hasMatchingSensorTimestamp(imageTimestampNs: Long, resultTimestampNs: Long?): Boolean =
+    imageTimestampNs > 0L && resultTimestampNs != null &&
+        resultTimestampNs > 0L && imageTimestampNs == resultTimestampNs
