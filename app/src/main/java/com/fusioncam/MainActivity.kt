@@ -1621,7 +1621,7 @@ class MainActivity : ComponentActivity() {
         }
         val rawLabels = pendingRawPairs.mapIndexed { index, pair ->
             val dngName = pair.dngUri.lastPathSegment?.substringAfterLast('/') ?: "DNG"
-            "RAW pair \${index + 1} · $dngName + JPEG"
+            "RAW pair ${index + 1} · $dngName + JPEG"
         }
         val labels = (fileLabels + rawLabels).toTypedArray()
         AlertDialog.Builder(this)
