@@ -98,9 +98,7 @@ internal object StorageDestination {
                     source.inputStream().use { input -> input.copyTo(destination) }
                 } ?: throw IOException("Could not open destination file")
             val reportedLength = target.length()
-            if (copiedBytes != source.length() ||
-                (reportedLength > 0L && reportedLength != source.length())
-            ) {
+            if (!isVerifiedCaptureCopy(copiedBytes, source.length(), reportedLength)) {
                 throw IOException("External copy verification failed")
             }
             if (!source.delete()) source.deleteOnExit()
@@ -155,10 +153,7 @@ internal object StorageDestination {
                 val copiedBytes = input.use { source ->
                     output.use { destination -> source.copyTo(destination) }
                 }
-                if (expectedBytes >= 0L &&
-                    (copiedBytes != expectedBytes ||
-                        (target.length() > 0L && target.length() != expectedBytes))
-                ) {
+                if (!isVerifiedCaptureCopy(copiedBytes, expectedBytes, target.length())) {
                     throw IOException("External copy verification failed for $displayName")
                 }
             }
@@ -225,4 +220,20 @@ internal fun nextAvailableCaptureName(
         suffix++
     }
     return candidate
+}
+
+
+/**
+ * A successful stream open is not proof that a media file was copied.
+ * Reject empty transfers, enforce the source length when the provider reports
+ * it, and compare the destination length whenever the provider exposes it.
+ */
+internal fun isVerifiedCaptureCopy(
+    copiedBytes: Long,
+    expectedBytes: Long,
+    reportedDestinationBytes: Long
+): Boolean {
+    if (copiedBytes <= 0L) return false
+    if (expectedBytes >= 0L && copiedBytes != expectedBytes) return false
+    return reportedDestinationBytes <= 0L || reportedDestinationBytes == copiedBytes
 }
