@@ -162,8 +162,11 @@ internal class RawVideoFrameBuffer(
         // cover every pixel and the byte array must contain the final row.
         val minimumRowBytes = width.toLong() * pixelStride.toLong()
         if (rowStride.toLong() < minimumRowBytes) return false
-        val requiredBytes = (height.toLong() - 1L) * rowStride.toLong() + minimumRowBytes
-        return requiredBytes <= dataSize.toLong()
+        val finalRowOffset = (height.toLong() - 1L) * rowStride.toLong()
+        // Compare against the remaining byte count instead of adding the
+        // final row width, keeping the bounds check safe from integer overflow.
+        if (finalRowOffset > dataSize.toLong()) return false
+        return minimumRowBytes <= dataSize.toLong() - finalRowOffset
     }
 
     /**
