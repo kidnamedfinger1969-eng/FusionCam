@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
     private var selectedVideoQuality: Quality = Quality.FHD
     private var selectedBitrateMode = 0 // 0 = CameraX automatic, 1 = high, 2 = maximum target
     private var recordingPaused = false
+    private var recordedDurationNanos = 0L
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.CAMERA] == true && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) startCamera()
         else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
@@ -633,13 +634,14 @@ class MainActivity : ComponentActivity() {
                     videoPauseButton.text = "Ⅱ  PAUSE"
                     recordingStatsLabel.text = "RECORDING · MP4"
                     recordingStartedAt = android.os.SystemClock.elapsedRealtime()
+                    recordedDurationNanos = 0L
                     shutterButton.text = "■ 00:00"
                     setRecordingVisual(true)
                     camera?.cameraControl?.enableTorch(flashOn)
                     val tick = object : Runnable {
                         override fun run() {
                             if (recording == null) return
-                            val elapsed = ((android.os.SystemClock.elapsedRealtime() - recordingStartedAt) / 1000L).coerceAtLeast(0L)
+                            val elapsed = (recordedDurationNanos / 1_000_000_000L).coerceAtLeast(0L)
                             val minutes = elapsed / 60L
                             val seconds = elapsed % 60L
                             shutterButton.text = "■ %02d:%02d".format(Locale.US, minutes, seconds)
@@ -651,6 +653,7 @@ class MainActivity : ComponentActivity() {
                 } else if (event is VideoRecordEvent.Status) {
                     val stats = event.recordingStats
                     val bytes = android.text.format.Formatter.formatShortFileSize(this, stats.numBytesRecorded)
+                    recordedDurationNanos = stats.recordedDurationNanos
                     val seconds = stats.recordedDurationNanos / 1_000_000_000L
                     recordingStatsLabel.text = "${if (recordingPaused) "PAUSED" else "REC"} · $bytes · ${seconds}s"
                 } else if (event is VideoRecordEvent.Pause) {
@@ -666,6 +669,7 @@ class MainActivity : ComponentActivity() {
                     camera?.cameraControl?.enableTorch(videoMode && flashOn)
                     recording = null
                     recordingPaused = false
+                    recordedDurationNanos = 0L
                     videoPauseButton.isEnabled = false
                     videoPauseButton.alpha = 0.45f
                     videoPauseButton.text = "Ⅱ  PAUSE"
@@ -738,6 +742,9 @@ class MainActivity : ComponentActivity() {
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
+        videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        videoPauseButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        recordingStatsLabel.visibility = if (videoMode) View.VISIBLE else View.GONE
         timerButton.visibility = View.VISIBLE
         updateTimerButtonLabel()
         shutterButton.text = "●"
