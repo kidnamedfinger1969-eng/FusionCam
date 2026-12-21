@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var cameraExecutor: ExecutorService
     private var camera: Camera? = null
     private var cameraProvider: ProcessCameraProvider? = null
+    private var rawCaptureController: RawCamera2CaptureController? = null
     private var cameraStartRequestId = 0
     private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
@@ -288,7 +289,7 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
         }
         val proCameraButton = pill("PRO CAMERA") { showProCameraCapabilities() }
-        val rawButton = pill("RAW / DNG") { showRawCapabilities() }
+        val rawButton = pill("CAPTURE RAW") { captureRawDng() }
         val storageButton = pill("STORAGE") { showStorageReport() }
         proActions.addView(proCameraButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             marginEnd = dp(3)
@@ -891,6 +892,92 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Performs a genuine Camera2 RAW_SENSOR still capture and writes the matching
+     * sensor frame plus CaptureResult as a DNG. CameraX is unbound first because
+     * this isolated RAW session owns the camera device while the capture runs.
+     */
+    private fun captureRawDng() {
+        if (!hasCameraPermission()) {
+            toast("Camera permission is required for RAW capture.")
+            return
+        }
+        if (videoMode || recording != null) {
+            toast("Stop video recording and switch to photo mode before RAW capture.")
+            return
+        }
+        if (rawCaptureController != null) {
+            toast("RAW capture is already starting.")
+            return
+        }
+
+        val manager = getSystemService(CAMERA_SERVICE) as CameraManager
+        val rawCameraId = try {
+            manager.cameraIdList.firstOrNull { id ->
+                val chars = manager.getCameraCharacteristics(id)
+                chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK &&
+                    chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                        ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true &&
+                    chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                        ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                        ?.isNotEmpty() == true
+            }
+        } catch (error: Exception) {
+            toast("Could not inspect RAW camera: ${error.message ?: "camera unavailable"}")
+            return
+        }
+
+        if (rawCameraId == null) {
+            AlertDialog.Builder(this)
+                .setTitle("RAW / DNG unavailable")
+                .setMessage("Android does not advertise a rear camera with RAW_SENSOR output on this device. FusionCam cannot create genuine DNG files from processed JPEG images.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        cameraStartRequestId++
+        cameraProvider?.unbindAll()
+        camera = null
+        imageCapture = null
+        videoCapture = null
+
+        val controller = RawCamera2CaptureController(this, rawCameraId, object : RawCamera2CaptureController.Listener {
+            override fun onReady(rawSize: android.util.Size) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) {
+                        rawCaptureController?.close()
+                        rawCaptureController = null
+                        return@runOnUiThread
+                    }
+                    toast("Capturing RAW · ${rawSize.width}×${rawSize.height}")
+                    rawCaptureController?.takePicture()
+                }
+            }
+
+            override fun onSaved(uri: Uri) {
+                runOnUiThread {
+                    rawCaptureController?.close()
+                    rawCaptureController = null
+                    toast("Genuine DNG saved to Pictures/FusionCam/RAW")
+                    startCamera()
+                }
+            }
+
+            override fun onError(message: String) {
+                runOnUiThread {
+                    rawCaptureController?.close()
+                    rawCaptureController = null
+                    toast(message)
+                    startCamera()
+                }
+            }
+        })
+        rawCaptureController = controller
+        toast("Preparing RAW camera…")
+        controller.start()
+    }
+
+    /**
      * Enumerates every Camera2 lens rather than assuming the first rear lens
      * represents the whole device. This is a diagnostic foundation only:
      * it does not open a camera or interrupt the active CameraX preview.
@@ -1052,6 +1139,9 @@ class MainActivity : ComponentActivity() {
         cancelPendingTimer()
         // Finish an active recording cleanly when the camera screen leaves foreground.
         recording?.stop()
+        // Release an in-flight exclusive Camera2 RAW session when leaving the screen.
+        rawCaptureController?.close()
+        rawCaptureController = null
         // Explicitly release CameraX use cases while the activity is not visible.
         cameraProvider?.unbindAll()
         camera = null
@@ -1071,6 +1161,8 @@ class MainActivity : ComponentActivity() {
         recordingTimerRunnable = null
         recording?.stop()
         recording = null
+        rawCaptureController?.close()
+        rawCaptureController = null
         cameraProvider?.unbindAll()
         camera = null
         imageCapture = null
