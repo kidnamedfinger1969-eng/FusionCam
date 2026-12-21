@@ -50,28 +50,39 @@ internal class RawSensorDemosaicer(
             "Demosaiced image is too large for a single JVM array."
         }
 
-        // Calibrate each mosaic sample and resolve its CFA colour once. The
-        // previous inner loop repeatedly decoded strides, black levels and CFA
-        // positions for every neighbouring output pixel. On full-resolution
-        // RAW frames that multiplied sensor reads and metadata work needlessly.
-        val mosaic = FloatArray(pixelCount.toInt())
-        val colours = ByteArray(pixelCount.toInt())
-        for (y in 0 until height) {
-            var index = y * width
+        // Keep only the rows needed by the 5x5 neighbourhood. A full-frame
+        // FloatArray + ByteArray cache costs another five bytes per sensor
+        // pixel; on a 12 MP phone image that is roughly 60 MiB of extra peak
+        // memory. A five-row ring preserves the same one-time calibration
+        // while keeping scratch memory proportional to image width.
+        val ringHeight = minOf(height, SEARCH_RADIUS * 2 + 1)
+        val ringSize = width.toLong() * ringHeight.toLong()
+        require(ringSize <= Int.MAX_VALUE) { "RAW row cache is too large for a single JVM array." }
+        val mosaicRows = FloatArray(ringSize.toInt())
+        val colourRows = ByteArray(ringSize.toInt())
+        var nextRowToLoad = 0
+
+        fun loadRow(row: Int) {
+            val slotOffset = (row % ringHeight) * width
             for (x in 0 until width) {
-                mosaic[index] = reader.normalizedSampleAt(x, y)
-                colours[index] = reader.colorAt(x, y).ordinal.toByte()
-                index++
+                val index = slotOffset + x
+                mosaicRows[index] = reader.normalizedSampleAt(x, row)
+                colourRows[index] = reader.colorAt(x, row).ordinal.toByte()
             }
         }
 
         val output = FloatArray(outputSize.toInt())
         for (y in 0 until height) {
+            val requiredBottom = minOf(height - 1, y + SEARCH_RADIUS)
+            while (nextRowToLoad <= requiredBottom) {
+                loadRow(nextRowToLoad)
+                nextRowToLoad++
+            }
             for (x in 0 until width) {
                 val offset = (y * width + x) * 3
-                output[offset] = interpolate(x, y, RawSensorMosaicReader.SiteColor.RED, mosaic, colours)
-                output[offset + 1] = interpolate(x, y, RawSensorMosaicReader.SiteColor.GREEN, mosaic, colours)
-                output[offset + 2] = interpolate(x, y, RawSensorMosaicReader.SiteColor.BLUE, mosaic, colours)
+                output[offset] = interpolate(x, y, RawSensorMosaicReader.SiteColor.RED, mosaicRows, colourRows, ringHeight)
+                output[offset + 1] = interpolate(x, y, RawSensorMosaicReader.SiteColor.GREEN, mosaicRows, colourRows, ringHeight)
+                output[offset + 2] = interpolate(x, y, RawSensorMosaicReader.SiteColor.BLUE, mosaicRows, colourRows, ringHeight)
             }
         }
         return RgbImage(width, height, output)
@@ -81,8 +92,9 @@ internal class RawSensorDemosaicer(
         x: Int,
         y: Int,
         target: RawSensorMosaicReader.SiteColor,
-        mosaic: FloatArray,
-        colours: ByteArray
+        mosaicRows: FloatArray,
+        colourRows: ByteArray,
+        ringHeight: Int
     ): Float {
         var nearestDistance = Int.MAX_VALUE
         var sum = 0f
@@ -93,18 +105,19 @@ internal class RawSensorDemosaicer(
         val bottom = minOf(reader.height - 1, y + SEARCH_RADIUS)
 
         for (sampleY in top..bottom) {
-            var sampleIndex = sampleY * reader.width + left
+            val rowOffset = (sampleY % ringHeight) * reader.width
+            var sampleIndex = rowOffset + left
             for (sampleX in left..right) {
-                if (colours[sampleIndex].toInt() == target.ordinal) {
+                if (colourRows[sampleIndex].toInt() == target.ordinal) {
                     val dx = sampleX - x
                     val dy = sampleY - y
                     val distance = dx * dx + dy * dy
                     if (distance < nearestDistance) {
                         nearestDistance = distance
-                        sum = mosaic[sampleIndex]
+                        sum = mosaicRows[sampleIndex]
                         count = 1
                     } else if (distance == nearestDistance) {
-                        sum += mosaic[sampleIndex]
+                        sum += mosaicRows[sampleIndex]
                         count++
                     }
                 }
