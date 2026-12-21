@@ -361,12 +361,16 @@ internal class RawCamera2CaptureController(
         receivedImage = null
         receivedJpeg = null
 
+        var dngUri: android.net.Uri? = null
         try {
-            val dngUri = RawDngWriter.save(appContext, chars, result, image)
+            dngUri = RawDngWriter.save(appContext, chars, result, image)
             val jpegUri = RawDngWriter.saveJpeg(appContext, jpeg)
             listener.onSaved(dngUri, jpegUri)
         } catch (error: Exception) {
-            fail("Could not save DNG: ${error.message ?: error.javaClass.simpleName}")
+            // Treat the pair atomically from the user's perspective: do not
+            // leave a DNG behind if its matching JPEG could not be saved.
+            dngUri?.let { appContext.contentResolver.delete(it, null, null) }
+            fail("Could not save the matched RAW + JPEG pair: ${error.message ?: error.javaClass.simpleName}")
         } finally {
             image.close()
             jpeg.close()
