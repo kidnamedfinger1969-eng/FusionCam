@@ -157,6 +157,27 @@ class RawVideoFrameBufferTest {
     }
 
     @Test
+    fun rejectsInvalidPlaneLayoutBeforeAcceptingCopiedFrame() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = 64)
+        assertTrue(buffer.offer(1L, byteArrayOf(1, 2, 3, 4)))
+        // Four 16-bit pixels require at least eight bytes per row.
+        assertFalse(
+            buffer.offer(
+                2L,
+                ByteArray(16),
+                width = 4,
+                height = 2,
+                rowStride = 7,
+                pixelStride = 2
+            )
+        )
+        assertEquals(1, buffer.stats().queuedFrames)
+        assertEquals(1L, buffer.stats().rejectedFrames)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), buffer.poll()?.data)
+        buffer.close()
+    }
+
+    @Test
     fun rejectsHugeRawPlaneDimensionsWithoutOverflowingBoundsMath() {
         val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = 64)
         assertFalse(
