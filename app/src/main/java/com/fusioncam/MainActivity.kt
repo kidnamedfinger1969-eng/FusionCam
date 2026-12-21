@@ -1200,11 +1200,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                override fun onSaved(uri: Uri) {
+                override fun onSaved(dngUri: Uri, jpegUri: Uri) {
                     runOnUiThread {
                         val controllerToClose = rawCaptureController
                         rawCaptureController = null
-                        toast("Genuine DNG saved to Pictures/FusionCam/RAW")
+                        toast("Matched DNG + JPEG saved to Pictures/FusionCam")
                         controllerToClose?.close { runOnUiThread { startCamera() } }
                             ?: startCamera()
                     }
