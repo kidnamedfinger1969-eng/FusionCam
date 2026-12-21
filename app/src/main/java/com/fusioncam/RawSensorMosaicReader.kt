@@ -56,8 +56,14 @@ internal class RawSensorMosaicReader(
         val sample = sampleAt(x, y).toFloat()
         val channel = dynamicBlackLevelChannelAt(x, y)
         val metadata = frame.captureMetadata
+        // SENSOR_BLACK_LEVEL_PATTERN is a 2x2 positional pattern, not the
+        // R/G_even/G_odd/B channel order used by dynamic black-level metadata.
+        // Keep these two calibration layouts distinct or GRBG/GBRG/BGGR frames
+        // will subtract the wrong static offset from several CFA sites.
+        val staticPatternIndex = (y and 1) * 2 + (x and 1)
         val black = metadata?.dynamicBlackLevel?.takeIf { it.size == 4 }?.get(channel)
-            ?: frame.sensorFormat?.blackLevelOffsets?.takeIf { it.size == 4 }?.get(channel)?.toFloat()
+            ?: frame.sensorFormat?.blackLevelOffsets?.takeIf { it.size == 4 }
+                ?.get(staticPatternIndex)?.toFloat()
             ?: throw IllegalStateException("RAW black-level calibration is unavailable.")
         val white = metadata?.dynamicWhiteLevel?.toFloat()
             ?: frame.sensorFormat?.whiteLevel?.toFloat()
