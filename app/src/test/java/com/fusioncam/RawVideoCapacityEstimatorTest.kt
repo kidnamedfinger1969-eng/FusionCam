@@ -24,10 +24,19 @@ class RawVideoCapacityEstimatorTest {
     }
 
     @Test
-    fun invalidStreamDimensionsProduceZeroBandwidth() {
+    fun supportsExplicitBytesPerPixelForAlternativePayloadEstimates() {
+        assertEquals(30L, RawVideoCapacityEstimator.bytesPerSecondAt30Fps(1, 1, 1L))
+        assertEquals(120L, RawVideoCapacityEstimator.bytesPerSecondAt30Fps(2, 2, 1L))
+        assertEquals(60L, RawVideoCapacityEstimator.bytesPerSecondAt30Fps(1, 1, 2L))
+    }
+
+    @Test
+    fun invalidStreamDimensionsAndPixelWidthsProduceZeroBandwidth() {
         assertEquals(0L, RawVideoCapacityEstimator.bytesPerSecondAt30Fps(0, 3_000))
         assertEquals(0L, RawVideoCapacityEstimator.bytesPerSecondAt30Fps(-1, 3_000))
+        assertEquals(0L, RawVideoCapacityEstimator.bytesPerSecondAt30Fps(4_000, -1))
         assertEquals(0L, RawVideoCapacityEstimator.bytesPerSecondAt30Fps(4_000, 3_000, 0L))
+        assertEquals(0L, RawVideoCapacityEstimator.bytesPerSecondAt30Fps(4_000, 3_000, -1L))
     }
 
     @Test
@@ -35,6 +44,14 @@ class RawVideoCapacityEstimatorTest {
         assertEquals(
             Long.MAX_VALUE,
             RawVideoCapacityEstimator.bytesPerSecondAt30Fps(Int.MAX_VALUE, Int.MAX_VALUE)
+        )
+    }
+
+    @Test
+    fun oversizedPixelWidthAlsoSaturatesInsteadOfOverflowing() {
+        assertEquals(
+            Long.MAX_VALUE,
+            RawVideoCapacityEstimator.bytesPerSecondAt30Fps(1, 1, Long.MAX_VALUE)
         )
     }
 }
