@@ -242,4 +242,31 @@ class RawVideoFrameBufferTest {
         buffer.close()
     }
 
+    @Test
+    fun stagedFrameRetainsStaticRawSensorFormat() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 16)
+        val format = RawSensorFormat(
+            pixelArrayWidth = 4000,
+            pixelArrayHeight = 3000,
+            activeArrayLeft = 0,
+            activeArrayTop = 0,
+            activeArrayRight = 4000,
+            activeArrayBottom = 3000,
+            colorFilterArrangement = 0,
+            blackLevelOffsets = listOf(64, 65, 64, 65),
+            whiteLevel = 4095,
+            rawOutputWidth = 1000,
+            rawOutputHeight = 750
+        )
+        assertTrue(
+            buffer.offerOwned(
+                88L, byteArrayOf(1, 2), 1, 1, 2, 2,
+                captureMetadata = null,
+                sensorFormat = format
+            )
+        )
+        assertEquals(format, buffer.poll()?.sensorFormat)
+        buffer.close()
+    }
+
 }
