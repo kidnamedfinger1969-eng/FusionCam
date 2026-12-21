@@ -31,8 +31,11 @@ internal class RawVideoFrameBuffer(
         val queuedBytes: Long,
         val peakQueuedBytes: Long,
         val acceptedFrames: Long,
+        val polledFrames: Long,
         val evictedFrames: Long,
-        val rejectedFrames: Long
+        val rejectedFrames: Long,
+        /** Accepted frames whose sensor timestamp did not advance. */
+        val nonMonotonicTimestampFrames: Long
     )
 
     private val lock = Any()
@@ -40,8 +43,11 @@ internal class RawVideoFrameBuffer(
     private var queuedBytes = 0L
     private var peakQueuedBytes = 0L
     private var acceptedFrames = 0L
+    private var polledFrames = 0L
     private var evictedFrames = 0L
     private var rejectedFrames = 0L
+    private var nonMonotonicTimestampFrames = 0L
+    private var lastAcceptedTimestampNs: Long? = null
     private var closed = false
 
     init {
@@ -110,6 +116,14 @@ internal class RawVideoFrameBuffer(
             evictedFrames++
         }
 
+        // Keep the frame for diagnostics rather than silently discarding it:
+        // a repeated or regressing sensor timestamp is evidence that the
+        // upstream source needs investigation before frames are encoded.
+        val previousTimestamp = lastAcceptedTimestampNs
+        if (previousTimestamp != null && timestampNs <= previousTimestamp) {
+            nonMonotonicTimestampFrames++
+        }
+        lastAcceptedTimestampNs = timestampNs
         frames.addLast(Frame(timestampNs, bytes, width, height, rowStride, pixelStride))
         queuedBytes += bytes.size.toLong()
         acceptedFrames++
@@ -139,7 +153,10 @@ internal class RawVideoFrameBuffer(
     /** Returns the oldest queued frame, transferring ownership to the caller. */
     fun poll(): Frame? = synchronized(lock) {
         if (closed || frames.isEmpty()) return@synchronized null
-        frames.removeFirst().also { queuedBytes -= it.data.size.toLong() }
+        frames.removeFirst().also {
+            queuedBytes -= it.data.size.toLong()
+            polledFrames++
+        }
     }
 
     fun stats(): Stats = synchronized(lock) {
@@ -148,8 +165,10 @@ internal class RawVideoFrameBuffer(
             queuedBytes = queuedBytes,
             peakQueuedBytes = peakQueuedBytes,
             acceptedFrames = acceptedFrames,
+            polledFrames = polledFrames,
             evictedFrames = evictedFrames,
-            rejectedFrames = rejectedFrames
+            rejectedFrames = rejectedFrames,
+            nonMonotonicTimestampFrames = nonMonotonicTimestampFrames
         )
     }
 
