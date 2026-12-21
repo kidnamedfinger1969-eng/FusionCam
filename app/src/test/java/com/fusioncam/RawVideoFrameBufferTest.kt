@@ -98,6 +98,27 @@ class RawVideoFrameBufferTest {
     }
 
     @Test
+    fun rejectsNonPositiveSensorTimestampsWithoutEvictingQueuedFrames() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 8)
+        assertTrue(buffer.offer(10L, byteArrayOf(1)))
+        assertFalse(buffer.offer(0L, byteArrayOf(2)))
+        assertFalse(buffer.offer(-1L, byteArrayOf(3)))
+        assertEquals(2L, buffer.stats().rejectedFrames)
+        assertEquals(1, buffer.stats().queuedFrames)
+        assertEquals(10L, buffer.poll()?.timestampNs)
+        buffer.close()
+    }
+
+    @Test
+    fun byteBudgetCheckDoesNotDependOnSignedAddition() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = Long.MAX_VALUE)
+        assertTrue(buffer.offer(1L, ByteArray(8)))
+        assertTrue(buffer.offer(2L, ByteArray(8)))
+        assertEquals(16L, buffer.stats().queuedBytes)
+        buffer.close()
+    }
+
+    @Test
     fun emptyFramesAreRejectedAndCounted() {
         val buffer = RawVideoFrameBuffer(maxFrames = 2, maxBytes = 8)
         assertFalse(buffer.offer(1L, byteArrayOf()))
