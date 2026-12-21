@@ -362,15 +362,23 @@ internal class RawCamera2CaptureController(
         receivedJpeg = null
 
         var dngUri: android.net.Uri? = null
+        var jpegUri: android.net.Uri? = null
         try {
             val savedDngUri = RawDngWriter.save(appContext, chars, result, image)
             dngUri = savedDngUri
-            val jpegUri = RawDngWriter.saveJpeg(appContext, jpeg)
-            listener.onSaved(savedDngUri, jpegUri)
+            val savedJpegUri = RawDngWriter.saveJpeg(appContext, jpeg)
+            jpegUri = savedJpegUri
+            if (StorageDestination.mode(appContext) == StorageDestination.MODE_EXTERNAL &&
+                !StorageDestination.copyMediaPairToExternal(appContext, savedDngUri, savedJpegUri)
+            ) {
+                throw IllegalStateException("Could not copy the RAW + JPEG pair to the selected external storage. Check that it is connected and writable.")
+            }
+            listener.onSaved(savedDngUri, savedJpegUri)
         } catch (error: Exception) {
             // Treat the pair atomically from the user's perspective: do not
-            // leave a DNG behind if its matching JPEG could not be saved.
+            // leave a partial MediaStore pair if writing or external copy fails.
             dngUri?.let { appContext.contentResolver.delete(it, null, null) }
+            jpegUri?.let { appContext.contentResolver.delete(it, null, null) }
             fail("Could not save the matched RAW + JPEG pair: ${error.message ?: error.javaClass.simpleName}")
         } finally {
             image.close()
