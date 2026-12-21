@@ -659,6 +659,12 @@ class MainActivity : ComponentActivity() {
             if (recordingNow) Color.WHITE else if (videoMode) 0xFFE53935.toInt() else Color.DKGRAY
         )
     }
+    override fun onStop() {
+        // Never fire a delayed capture after the user has left the camera screen.
+        cancelPendingTimer()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         timerRunnable?.let { mainHandler.removeCallbacks(it) }
         timerRunnable = null
