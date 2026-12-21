@@ -225,7 +225,7 @@ class RawSensorMosaicReaderTest {
             aeState = null,
             afState = null,
             awbState = null,
-            dynamicBlackLevel = listOf(-100f, 200f, 300f, 400f),
+            dynamicBlackLevel = listOf(-100f, Float.NaN, Float.POSITIVE_INFINITY, -1f),
             dynamicWhiteLevel = 50
         )
         val reader = RawSensorMosaicReader(
