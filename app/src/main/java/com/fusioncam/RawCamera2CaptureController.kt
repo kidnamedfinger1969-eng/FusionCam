@@ -1,0 +1,299 @@
+package com.fusioncam
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.ImageFormat
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureFailure
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.media.Image
+import android.media.ImageReader
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Size
+import android.view.Surface
+import androidx.core.content.ContextCompat
+import java.io.Closeable
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Experimental, isolated still-RAW capture path.
+ *
+ * This controller owns a Camera2 device and a RAW_SENSOR-only output session.
+ * The caller must first unbind CameraX use cases, choose a camera ID known to
+ * advertise RAW_SENSOR, and invoke this class away from the UI thread.
+ *
+ * It intentionally does not change MainActivity or the normal CameraX path.
+ * A successful callback means a DNG was written; it does not guarantee that
+ * every vendor camera HAL will accept a RAW-only session configuration.
+ */
+internal class RawCamera2CaptureController(
+    context: Context,
+    private val cameraId: String,
+    private val listener: Listener
+) : Closeable {
+
+    interface Listener {
+        fun onReady(rawSize: Size)
+        fun onSaved(uri: android.net.Uri)
+        fun onError(message: String)
+    }
+
+    private val appContext = context.applicationContext
+    private val manager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    private val thread = HandlerThread("FusionCam-RAW").apply { start() }
+    private val handler = Handler(thread.looper)
+    private val closed = AtomicBoolean(false)
+
+    @Volatile private var device: CameraDevice? = null
+    @Volatile private var session: CameraCaptureSession? = null
+    @Volatile private var reader: ImageReader? = null
+    @Volatile private var characteristics: CameraCharacteristics? = null
+    @Volatile private var captureInProgress = false
+
+    // Only one still request is allowed in flight, so this pair belongs to
+    // the same capture. Both callbacks are serialized on the RAW handler.
+    private var completedResult: CaptureResult? = null
+    private var receivedImage: Image? = null
+
+    fun start() {
+        handler.post {
+            if (closed.get()) return@post
+            try {
+                if (ContextCompat.checkSelfPermission(
+                        appContext, Manifest.permission.CAMERA
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    fail("Camera permission is not granted.")
+                    return@post
+                }
+
+                val chars = manager.getCameraCharacteristics(cameraId)
+                characteristics = chars
+                val capabilities = chars.get(
+                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                )?.toSet().orEmpty()
+                if (!capabilities.contains(
+                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW
+                    )
+                ) {
+                    fail("This camera does not advertise Camera2 RAW_SENSOR support.")
+                    return@post
+                }
+
+                val streamMap = chars.get(
+                    CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
+                ) ?: run {
+                    fail("Camera stream configuration is unavailable.")
+                    return@post
+                }
+                val sizes = streamMap.getOutputSizes(ImageFormat.RAW_SENSOR)
+                    ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
+                    .orEmpty()
+                val rawSize = sizes.firstOrNull() ?: run {
+                    fail("No RAW_SENSOR output sizes are advertised.")
+                    return@post
+                }
+
+                reader = ImageReader.newInstance(
+                    rawSize.width,
+                    rawSize.height,
+                    ImageFormat.RAW_SENSOR,
+                    2
+                ).also { imageReader ->
+                    imageReader.setOnImageAvailableListener({ source ->
+                        handleImage(source)
+                    }, handler)
+                }
+
+                if (closed.get()) return@post
+                manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+                    override fun onOpened(camera: CameraDevice) {
+                        if (closed.get()) {
+                            camera.close()
+                            return
+                        }
+                        device = camera
+                        createRawSession(camera, rawSize)
+                    }
+
+                    override fun onDisconnected(camera: CameraDevice) {
+                        camera.close()
+                        if (device === camera) device = null
+                        fail("Camera disconnected while preparing RAW capture.")
+                    }
+
+                    override fun onError(camera: CameraDevice, error: Int) {
+                        camera.close()
+                        if (device === camera) device = null
+                        fail("Camera2 failed to open (error $error).")
+                    }
+                }, handler)
+            } catch (security: SecurityException) {
+                fail("Camera permission was denied.")
+            } catch (error: Exception) {
+                fail("Could not prepare RAW capture: ${error.message ?: error.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun createRawSession(camera: CameraDevice, rawSize: Size) {
+        val surface = reader?.surface ?: run {
+            fail("RAW image reader is unavailable.")
+            return
+        }
+        try {
+            camera.createCaptureSession(
+                listOf(surface),
+                object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(configured: CameraCaptureSession) {
+                        if (closed.get()) {
+                            configured.close()
+                            return
+                        }
+                        session = configured
+                        listener.onReady(rawSize)
+                    }
+
+                    override fun onConfigureFailed(failed: CameraCaptureSession) {
+                        failed.close()
+                        fail("The A54 camera HAL rejected the RAW output session.")
+                    }
+                },
+                handler
+            )
+        } catch (error: Exception) {
+            fail("Could not configure RAW output: ${error.message ?: error.javaClass.simpleName}")
+        }
+    }
+
+    /** Captures one RAW_SENSOR frame. Call only after onReady(). */
+    fun takePicture() {
+        handler.post {
+            if (closed.get()) return@post
+            val camera = device
+            val activeSession = session
+            val rawSurface = reader?.surface
+            val chars = characteristics
+            if (camera == null || activeSession == null || rawSurface == null || chars == null) {
+                fail("RAW camera session is not ready.")
+                return@post
+            }
+            if (captureInProgress) {
+                fail("A RAW capture is already in progress.")
+                return@post
+            }
+
+            try {
+                captureInProgress = true
+                completedResult = null
+                receivedImage?.close()
+                receivedImage = null
+
+                val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                    addTarget(rawSurface)
+                    set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                    set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                }.build()
+
+                activeSession.capture(
+                    request,
+                    object : CameraCaptureSession.CaptureCallback() {
+                        override fun onCaptureCompleted(
+                            session: CameraCaptureSession,
+                            request: CaptureRequest,
+                            result: TotalCaptureResult
+                        ) {
+                            completedResult = result
+                            writeWhenPairReady(chars)
+                        }
+
+                        override fun onCaptureFailed(
+                            session: CameraCaptureSession,
+                            request: CaptureRequest,
+                            failure: CaptureFailure
+                        ) {
+                            captureInProgress = false
+                            fail("RAW sensor capture failed (reason ${failure.reason}).")
+                        }
+                    },
+                    handler
+                )
+            } catch (error: Exception) {
+                captureInProgress = false
+                fail("Could not capture RAW frame: ${error.message ?: error.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun handleImage(source: ImageReader) {
+        val image = try {
+            source.acquireNextImage()
+        } catch (error: Exception) {
+            fail("Could not receive RAW image: ${error.message ?: error.javaClass.simpleName}")
+            return
+        } ?: return
+
+        if (image.format != ImageFormat.RAW_SENSOR) {
+            image.close()
+            fail("Camera returned an unexpected image format; RAW_SENSOR was required.")
+            return
+        }
+
+        receivedImage?.close()
+        receivedImage = image
+        val chars = characteristics ?: run {
+            image.close()
+            receivedImage = null
+            fail("Camera characteristics were lost before RAW delivery.")
+            return
+        }
+        writeWhenPairReady(chars)
+    }
+
+    private fun writeWhenPairReady(chars: CameraCharacteristics) {
+        val result = completedResult ?: return
+        val image = receivedImage ?: return
+        completedResult = null
+        receivedImage = null
+
+        try {
+            val uri = RawDngWriter.save(appContext, chars, result, image)
+            listener.onSaved(uri)
+        } catch (error: Exception) {
+            fail("Could not save DNG: ${error.message ?: error.javaClass.simpleName}")
+        } finally {
+            image.close()
+            captureInProgress = false
+        }
+    }
+
+    private fun fail(message: String) {
+        listener.onError(message)
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        handler.post {
+            try { session?.stopRepeating() } catch (_: Exception) { }
+            try { session?.abortCaptures() } catch (_: Exception) { }
+            session?.close()
+            session = null
+            device?.close()
+            device = null
+            receivedImage?.close()
+            receivedImage = null
+            completedResult = null
+            reader?.setOnImageAvailableListener(null, null)
+            reader?.close()
+            reader = null
+            thread.quitSafely()
+        }
+    }
+}
