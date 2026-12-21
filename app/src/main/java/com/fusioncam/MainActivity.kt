@@ -282,9 +282,20 @@ class MainActivity : ComponentActivity() {
         }
         panel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, dp(25)))
 
-        // Dedicated entry point for professional capture capabilities.
-        val proButton = pill("PRO CAMERA  ·  RAW") { showProCameraCapabilities() }
-        panel.addView(proButton, LinearLayout.LayoutParams(-1, dp(40)).apply {
+        // Keep Pro Camera controls and RAW capture as two distinct features.
+        val proActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val proCameraButton = pill("PRO CAMERA") { showProCameraCapabilities() }
+        val rawButton = pill("RAW / DNG") { showRawCapabilities() }
+        proActions.addView(proCameraButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+            marginEnd = dp(5)
+        })
+        proActions.addView(rawButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+            marginStart = dp(5)
+        })
+        panel.addView(proActions, LinearLayout.LayoutParams(-1, dp(40)).apply {
             topMargin = dp(6)
             bottomMargin = dp(8)
         })
@@ -871,6 +882,47 @@ class MainActivity : ComponentActivity() {
                 .show()
         } catch (e: Exception) {
             toast("Could not inspect Pro capabilities: ${e.message ?: "camera unavailable"}")
+        }
+    }
+
+    /**
+     * RAW is deliberately separate from Pro Camera. This reports Camera2 RAW
+     * availability without pretending that a DNG pipeline already exists.
+     */
+    private fun showRawCapabilities() {
+        if (!hasCameraPermission()) {
+            toast("Camera permission is required to inspect RAW capabilities.")
+            return
+        }
+        try {
+            val manager = getSystemService(CAMERA_SERVICE) as CameraManager
+            val facing = if (frontCamera) CameraCharacteristics.LENS_FACING_FRONT
+                else CameraCharacteristics.LENS_FACING_BACK
+            val id = manager.cameraIdList.firstOrNull {
+                manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == facing
+            }
+            if (id == null) {
+                toast("No matching camera was reported by Android.")
+                return
+            }
+            val chars = manager.getCameraCharacteristics(id)
+            val capabilities = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                ?.toSet().orEmpty()
+            val raw = capabilities.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)
+            val output = if (raw) {
+                "Camera2 reports RAW_SENSOR support for this lens. FusionCam still needs a dedicated RAW_SENSOR ImageReader + DngCreator pipeline before it can save DNG files."
+            } else {
+                "This lens does not advertise Camera2 RAW_SENSOR support. DNG capture cannot be enabled for this lens through the standard Android camera API."
+            }
+            AlertDialog.Builder(this)
+                .setTitle("RAW / DNG")
+                .setMessage(
+                    "$output\n\nProRes RAW is a separate Apple video format, not the same thing as still-photo DNG. FusionCam does not currently record ProRes RAW."
+                )
+                .setPositiveButton("CLOSE", null)
+                .show()
+        } catch (e: Exception) {
+            toast("Could not inspect RAW support: ${e.message ?: "camera unavailable"}")
         }
     }
 
