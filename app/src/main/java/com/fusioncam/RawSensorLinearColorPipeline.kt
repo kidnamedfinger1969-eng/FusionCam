@@ -20,26 +20,40 @@ internal object RawSensorLinearColorPipeline {
         val greenGain = gains?.let { it[1] * 0.5f + it[2] * 0.5f } ?: 1f
         val redScale = gains?.let { it[0] / greenGain } ?: 1f
         val blueScale = gains?.let { it[3] / greenGain } ?: 1f
-        val matrix = transform
         val output = FloatArray(image.pixels.size)
-        var index = 0
-        while (index < image.pixels.size) {
-            // Keep the same operation order as the standalone stages:
-            // white balance first, then the row-major 3x3 colour transform.
-            val red = image.pixels[index] * redScale
-            val green = image.pixels[index + 1]
-            val blue = image.pixels[index + 2] * blueScale
-            if (matrix == null) {
-                output[index] = red
-                output[index + 1] = green
-                output[index + 2] = blue
-            } else {
-                output[index] = matrix[0] * red + matrix[1] * green + matrix[2] * blue
-                output[index + 1] = matrix[3] * red + matrix[4] * green + matrix[5] * blue
-                output[index + 2] = matrix[6] * red + matrix[7] * green + matrix[8] * blue
+
+        if (transform == null) {
+            // Keep the no-matrix path branch-free inside the pixel loop.
+            var index = 0
+            while (index < image.pixels.size) {
+                output[index] = image.pixels[index] * redScale
+                output[index + 1] = image.pixels[index + 1]
+                output[index + 2] = image.pixels[index + 2] * blueScale
+                index += 3
             }
-            index += 3
+        } else {
+            // Hoist the matrix coefficients and WB scales out of the hot loop.
+            val m0 = transform[0]
+            val m1 = transform[1]
+            val m2 = transform[2]
+            val m3 = transform[3]
+            val m4 = transform[4]
+            val m5 = transform[5]
+            val m6 = transform[6]
+            val m7 = transform[7]
+            val m8 = transform[8]
+            var index = 0
+            while (index < image.pixels.size) {
+                val red = image.pixels[index] * redScale
+                val green = image.pixels[index + 1]
+                val blue = image.pixels[index + 2] * blueScale
+                output[index] = m0 * red + m1 * green + m2 * blue
+                output[index + 1] = m3 * red + m4 * green + m5 * blue
+                output[index + 2] = m6 * red + m7 * green + m8 * blue
+                index += 3
+            }
         }
+
         return RawSensorDemosaicer.RgbImage(image.width, image.height, output)
     }
 
