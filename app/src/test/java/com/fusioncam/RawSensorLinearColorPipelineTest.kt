@@ -1,0 +1,78 @@
+package com.fusioncam
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertSame
+import org.junit.Test
+
+class RawSensorLinearColorPipelineTest {
+    private fun image() = RawSensorDemosaicer.RgbImage(
+        width = 2,
+        height = 1,
+        pixels = floatArrayOf(0.2f, 0.4f, 0.6f, 0.7f, 0.3f, 0.1f)
+    )
+
+    private fun metadata(
+        gains: List<Float>? = listOf(2f, 1f, 1.5f, 0.5f),
+        transform: List<Float>? = listOf(
+            1.1f, 0.1f, 0f,
+            0f, 0.9f, 0.1f,
+            0.05f, 0f, 1f
+        )
+    ) = RawCaptureMetadata(
+        sensorTimestampNs = 1L,
+        exposureTimeNs = null,
+        sensitivityIso = null,
+        frameDurationNs = null,
+        rollingShutterSkewNs = null,
+        aperture = null,
+        focalLengthMm = null,
+        aeState = null,
+        afState = null,
+        awbState = null,
+        colorCorrectionGains = gains,
+        colorCorrectionTransform = transform
+    )
+
+    @Test
+    fun fusedPassMatchesSeparateWhiteBalanceThenColourCorrection() {
+        val source = image()
+        val metadata = metadata()
+        val separate = RawSensorColorCorrector.apply(
+            RawSensorWhiteBalancer.apply(source, metadata.colorCorrectionGains!!),
+            metadata.colorCorrectionTransform!!
+        )
+        val fused = RawSensorLinearColorPipeline.applyIfAvailable(source, metadata)
+
+        assertArrayEquals(separate.pixels, fused.pixels, 0.000001f)
+        // The fused stage returns one new output, without modifying its input.
+        assertArrayEquals(floatArrayOf(0.2f, 0.4f, 0.6f, 0.7f, 0.3f, 0.1f), source.pixels, 0f)
+    }
+
+    @Test
+    fun malformedOptionalMetadataIsIgnoredIndependently() {
+        val source = image()
+        assertSame(source, RawSensorLinearColorPipeline.applyIfAvailable(
+            source,
+            metadata(gains = listOf(Float.NaN), transform = listOf(1f))
+        ))
+    }
+
+    @Test
+    fun appliesOnlyValidTransformWhenWhiteBalanceGainsAreMalformed() {
+        val source = image()
+        val transform = listOf(
+            0f, 1f, 0f,
+            1f, 0f, 0f,
+            0f, 0f, 1f
+        )
+        val fused = RawSensorLinearColorPipeline.applyIfAvailable(
+            source,
+            metadata(gains = listOf(0f, 1f, 1f, 1f), transform = transform)
+        )
+        assertArrayEquals(
+            floatArrayOf(0.4f, 0.2f, 0.6f, 0.3f, 0.7f, 0.1f),
+            fused.pixels,
+            0.000001f
+        )
+    }
+}
