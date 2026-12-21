@@ -89,7 +89,10 @@ internal object StorageDestination {
                 ?.use { destination ->
                     source.inputStream().use { input -> input.copyTo(destination) }
                 } ?: throw IOException("Could not open destination file")
-            if (copiedBytes != source.length() || target.length() != source.length()) {
+            val reportedLength = target.length()
+            if (copiedBytes != source.length() ||
+                (reportedLength > 0L && reportedLength != source.length())
+            ) {
                 throw IOException("External copy verification failed")
             }
             if (!source.delete()) source.deleteOnExit()
@@ -145,7 +148,8 @@ internal object StorageDestination {
                     output.use { destination -> source.copyTo(destination) }
                 }
                 if (expectedBytes >= 0L &&
-                    (copiedBytes != expectedBytes || target.length() != expectedBytes)
+                    (copiedBytes != expectedBytes ||
+                        (target.length() > 0L && target.length() != expectedBytes))
                 ) {
                     throw IOException("External copy verification failed for $displayName")
                 }
