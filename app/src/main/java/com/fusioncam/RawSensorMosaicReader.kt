@@ -1,0 +1,75 @@
+package com.fusioncam
+
+import android.hardware.camera2.CameraCharacteristics
+import java.nio.ByteOrder
+
+/**
+ * Safe reader for Android RAW_SENSOR's 16-bit-per-sample mosaic plane.
+ *
+ * It deliberately exposes sensor samples and CFA site identity rather than
+ * pretending the mosaic is already RGB. Demosaicing and colour conversion are
+ * separate processing stages. Android camera devices use little-endian sample
+ * storage; row and pixel strides remain authoritative for addressing.
+ */
+internal class RawSensorMosaicReader(
+    private val frame: RawVideoFrameBuffer.Frame
+) {
+    enum class SiteColor { RED, GREEN, BLUE }
+
+    init {
+        require(frame.width > 0 && frame.height > 0) { "RAW frame dimensions are missing." }
+        require(frame.pixelStride >= 2) { "RAW_SENSOR samples require at least two bytes per pixel." }
+        require(frame.rowStride.toLong() >= frame.width.toLong() * frame.pixelStride) {
+            "RAW frame row stride is smaller than its pixel data."
+        }
+        val required = frame.rowStride.toLong() * (frame.height - 1L) +
+            (frame.width - 1L) * frame.pixelStride + 2L
+        require(required <= frame.data.size.toLong()) { "RAW frame buffer is truncated." }
+        require(frame.sensorFormat?.colorFilterArrangement != null) {
+            "RAW frame has no CFA arrangement metadata."
+        }
+    }
+
+    /** Returns the unsigned 16-bit sensor code at the requested pixel. */
+    fun sampleAt(x: Int, y: Int): Int {
+        require(x in 0 until frame.width && y in 0 until frame.height) {
+            "RAW pixel coordinate is outside the frame."
+        }
+        val offset = y.toLong() * frame.rowStride + x.toLong() * frame.pixelStride
+        require(offset >= 0L && offset + 1L < frame.data.size.toLong()) {
+            "RAW pixel address is outside the staged buffer."
+        }
+        val index = offset.toInt()
+        return (frame.data[index].toInt() and 0xff) or
+            ((frame.data[index + 1].toInt() and 0xff) shl 8)
+    }
+
+    /** Returns the Bayer colour sampled at the requested sensor coordinate. */
+    fun colorAt(x: Int, y: Int): SiteColor {
+        require(x in 0 until frame.width && y in 0 until frame.height) {
+            "RAW pixel coordinate is outside the frame."
+        }
+        val arrangement = frame.sensorFormat!!.colorFilterArrangement
+        val evenX = x and 1 == 0
+        val evenY = y and 1 == 0
+        return when (arrangement) {
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB ->
+                if (evenY) { if (evenX) SiteColor.RED else SiteColor.GREEN }
+                else { if (evenX) SiteColor.GREEN else SiteColor.BLUE }
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG ->
+                if (evenY) { if (evenX) SiteColor.GREEN else SiteColor.RED }
+                else { if (evenX) SiteColor.BLUE else SiteColor.GREEN }
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG ->
+                if (evenY) { if (evenX) SiteColor.GREEN else SiteColor.BLUE }
+                else { if (evenX) SiteColor.RED else SiteColor.GREEN }
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR ->
+                if (evenY) { if (evenX) SiteColor.BLUE else SiteColor.GREEN }
+                else { if (evenX) SiteColor.GREEN else SiteColor.RED }
+            else -> throw IllegalStateException("Unsupported or non-Bayer CFA arrangement: $arrangement")
+        }
+    }
+
+    companion object {
+        val SAMPLE_BYTE_ORDER: ByteOrder = ByteOrder.LITTLE_ENDIAN
+    }
+}
