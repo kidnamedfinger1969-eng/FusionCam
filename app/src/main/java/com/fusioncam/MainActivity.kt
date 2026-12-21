@@ -249,6 +249,13 @@ class MainActivity : ComponentActivity() {
                 videoCapture = VideoCapture.withOutput(recorder)
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
+                val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
+                flashButton.isEnabled = hasFlash
+                if (!hasFlash) {
+                    flashOn = false
+                    flashButton.text = if (videoMode) "TORCH OFF" else "FLASH OFF"
+                }
+                camera?.cameraControl?.enableTorch(videoMode && flashOn && hasFlash)
                 val zoomState = camera?.cameraInfo?.zoomState?.value
                 if (zoomState != null) {
                     zoomRatio = zoomRatio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
@@ -332,6 +339,7 @@ class MainActivity : ComponentActivity() {
         }
         videoMode = !videoMode
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
+        flashButton.text = if (videoMode) { if (flashOn) "TORCH ON" else "TORCH OFF" } else { if (flashOn) "FLASH ON" else "FLASH OFF" }
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         shutterButton.text = if (videoMode) "●" else "●"
@@ -367,8 +375,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cycleFlash() {
+        if (camera?.cameraInfo?.hasFlashUnit() != true) {
+            toast("Flash or torch is not available on this camera.")
+            return
+        }
         flashOn = !flashOn
-        flashButton.text = if (flashOn) "FLASH ON" else "FLASH OFF"
+        flashButton.text = if (videoMode) { if (flashOn) "TORCH ON" else "TORCH OFF" } else { if (flashOn) "FLASH ON" else "FLASH OFF" }
         imageCapture?.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
     }
