@@ -35,7 +35,7 @@ class RawVideoFrameBufferTest {
     @Test
     fun preservesRawPlaneMetadataAndTransfersOwnedBytes() {
         val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 16)
-        val bytes = byteArrayOf(7, 8, 9, 10)
+        val bytes = byteArrayOf(7, 8, 9, 10, 11, 12, 13, 14)
         assertTrue(buffer.offerOwned(42L, bytes, 2, 2, 4, 2))
         val frame = buffer.poll()
         assertNotNull(frame)
@@ -132,6 +132,21 @@ class RawVideoFrameBufferTest {
         assertEquals(6L, buffer.stats().rejectedFrames)
         assertEquals(0, buffer.stats().queuedFrames)
 
+        buffer.close()
+    }
+
+    @Test
+    fun rejectsRawPlanesWhoseStridesOrByteArrayCannotCoverAllPixels() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 4, maxBytes = 64)
+
+        // Two 16-bit pixels need four bytes per row.
+        assertFalse(buffer.offerOwned(1L, ByteArray(8), 2, 2, 3, 2))
+        // The final row is truncated even though the first row is complete.
+        assertFalse(buffer.offerOwned(2L, ByteArray(7), 2, 2, 4, 2))
+        // Padding is allowed when the backing array covers the padded rows.
+        assertTrue(buffer.offerOwned(3L, ByteArray(10), 2, 2, 6, 2))
+        assertEquals(2L, buffer.stats().rejectedFrames)
+        assertEquals(1, buffer.stats().queuedFrames)
         buffer.close()
     }
 
