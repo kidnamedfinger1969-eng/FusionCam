@@ -261,6 +261,8 @@ internal class RawCamera2CaptureController(
                         ) {
                             if (captureInProgress && target == rawSurface) {
                                 fail("The camera lost the RAW image buffer for frame $frameNumber. Please try again.")
+                            } else if (captureInProgress && target == jpegSurface) {
+                                fail("The camera lost the companion JPEG buffer for frame $frameNumber. Please try again.")
                             }
                         }
 
