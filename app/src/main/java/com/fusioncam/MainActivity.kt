@@ -1266,7 +1266,7 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         val controllerToClose = rawCaptureController
                         rawCaptureController = null
-                        toast("Matched DNG + JPEG saved to Pictures/FusionCam")
+                        toast("Matched DNG + JPEG saved to ${StorageDestination.displayName(this)}")
                         controllerToClose?.close { runOnUiThread { startCamera() } }
                             ?: startCamera()
                     }
