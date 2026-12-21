@@ -239,4 +239,35 @@ class RawSensorMosaicReaderTest {
         }
     }
 
+
+    @Test
+    fun fallsBackToStaticWhiteLevelWhenDynamicWhiteIsNotAboveBlack() {
+        val bytes = byteArrayOf(0x58, 0x02, 0x8a.toByte(), 0x02, 0xbc.toByte(), 0x02, 0xee.toByte(), 0x02)
+        val base = frame(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB, bytes)
+        val format = base.sensorFormat!!.copy(blackLevelOffsets = listOf(100, 100, 100, 100), whiteLevel = 1100)
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 1L, exposureTimeNs = null, sensitivityIso = null,
+            frameDurationNs = null, rollingShutterSkewNs = null, aperture = null,
+            focalLengthMm = null, aeState = null, afState = null, awbState = null,
+            dynamicBlackLevel = listOf(100f, 100f, 100f, 100f), dynamicWhiteLevel = 50
+        )
+        val reader = RawSensorMosaicReader(base.copy(sensorFormat = format, captureMetadata = metadata))
+        assertEquals(0.5f, reader.normalizedSampleAt(0, 0), 0.0001f)
+    }
+
+    @Test
+    fun fallsBackToStaticBlackLevelWhenDynamicBlackLevelIsNegative() {
+        val bytes = byteArrayOf(0x58, 0x02, 0x8a.toByte(), 0x02, 0xbc.toByte(), 0x02, 0xee.toByte(), 0x02)
+        val base = frame(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB, bytes)
+        val format = base.sensorFormat!!.copy(blackLevelOffsets = listOf(100, 100, 100, 100), whiteLevel = 1100)
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 1L, exposureTimeNs = null, sensitivityIso = null,
+            frameDurationNs = null, rollingShutterSkewNs = null, aperture = null,
+            focalLengthMm = null, aeState = null, afState = null, awbState = null,
+            dynamicBlackLevel = listOf(-1f, 100f, 100f, 100f), dynamicWhiteLevel = 1100
+        )
+        val reader = RawSensorMosaicReader(base.copy(sensorFormat = format, captureMetadata = metadata))
+        assertEquals(0.5f, reader.normalizedSampleAt(0, 0), 0.0001f)
+    }
+
 }
