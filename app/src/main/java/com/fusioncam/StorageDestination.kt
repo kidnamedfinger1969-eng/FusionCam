@@ -3,6 +3,9 @@ package com.fusioncam
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
+import java.io.File
+import java.io.IOException
 
 /**
  * Persists the user's storage destination choice.
@@ -55,6 +58,43 @@ internal object StorageDestination {
             .remove(KEY_TREE_URI)
             .putString(KEY_MODE, MODE_INTERNAL)
             .apply()
+    }
+
+    /**
+     * Publishes a completed temporary camera file into the selected SAF tree.
+     * The source is deleted only after the destination stream has been written.
+     */
+    fun copyCaptureToExternal(
+        context: Context,
+        source: File,
+        relativeFolder: String,
+        displayName: String,
+        mimeType: String
+    ): Boolean {
+        if (!source.isFile || source.length() <= 0L) return false
+        val selectedTree = treeUri(context) ?: return false
+        return try {
+            val root = DocumentFile.fromTreeUri(context, selectedTree) ?: return false
+            if (!root.canWrite()) return false
+            var folder = root
+            relativeFolder.split('/').filter { it.isNotBlank() }.forEach { segment ->
+                folder = folder.findFile(segment)?.takeIf { it.isDirectory }
+                    ?: folder.createDirectory(segment)
+                    ?: throw IOException("Could not create folder $segment")
+            }
+            folder.findFile(displayName)?.delete()
+            val target = folder.createFile(mimeType, displayName)
+                ?: throw IOException("Could not create destination file")
+            val output = context.contentResolver.openOutputStream(target.uri, "w")
+                ?: throw IOException("Could not open destination file")
+            output.use { destination ->
+                source.inputStream().use { input -> input.copyTo(destination) }
+            }
+            if (!source.delete()) source.deleteOnExit()
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun displayName(context: Context): String {
