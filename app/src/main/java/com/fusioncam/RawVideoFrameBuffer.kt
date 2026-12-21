@@ -128,9 +128,12 @@ internal class RawVideoFrameBuffer(
         pixelStride: Int
     ): Boolean {
         if (width < 0 || height < 0 || rowStride < 0 || pixelStride < 0) return false
-        if ((width == 0) != (height == 0)) return false
-        if ((rowStride == 0) != (pixelStride == 0)) return false
-        return width == 0 || rowStride > 0
+        // Generic buffer users may omit all plane metadata. Camera RAW users
+        // must provide the complete tuple; partial metadata is ambiguous and
+        // can cause downstream row/plane reads to address invalid memory.
+        val metadataFree = width == 0 && height == 0 && rowStride == 0 && pixelStride == 0
+        val complete = width > 0 && height > 0 && rowStride > 0 && pixelStride > 0
+        return metadataFree || complete
     }
 
     /** Returns the oldest queued frame, transferring ownership to the caller. */
