@@ -132,13 +132,12 @@ internal object StorageDestination {
             sources.forEach { (sourceUri, _, _) ->
                 val descriptor = resolver.openAssetFileDescriptor(sourceUri, "r")
                     ?: throw IOException("A RAW pair source is unavailable.")
-                descriptor.use {
-                    if (!isAvailableCaptureSource(it.length)) {
-                        throw IOException("A RAW pair source is empty.")
-                    }
-                }
-                resolver.openInputStream(sourceUri)?.use { /* Confirm readable. */ }
+                val reportedBytes = descriptor.use { it.length }
+                val firstByte = resolver.openInputStream(sourceUri)?.use { it.read() }
                     ?: throw IOException("A RAW pair source cannot be opened.")
+                if (!isAvailableCaptureSource(reportedBytes, firstByte)) {
+                    throw IOException("A RAW pair source is empty.")
+                }
             }
             val root = DocumentFile.fromTreeUri(context, selectedTree)
                 ?: throw IOException("Selected storage folder is unavailable.")
@@ -254,4 +253,5 @@ internal fun isVerifiedCaptureCopy(
 
 
 /** A negative provider length means unknown; zero means definitely empty. */
-internal fun isAvailableCaptureSource(reportedBytes: Long): Boolean = reportedBytes != 0L
+internal fun isAvailableCaptureSource(reportedBytes: Long, firstByte: Int): Boolean =
+    reportedBytes != 0L && firstByte >= 0
