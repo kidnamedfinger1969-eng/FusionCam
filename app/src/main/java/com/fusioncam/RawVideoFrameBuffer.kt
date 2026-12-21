@@ -95,7 +95,9 @@ internal class RawVideoFrameBuffer(
         rowStride: Int,
         pixelStride: Int
     ): Boolean = synchronized(lock) {
-        if (closed || bytes.isEmpty() || bytes.size.toLong() > maxBytes) {
+        if (closed || bytes.isEmpty() || bytes.size.toLong() > maxBytes ||
+            !hasValidMetadata(width, height, rowStride, pixelStride)
+        ) {
             rejectedFrames++
             return@synchronized false
         }
@@ -113,6 +115,22 @@ internal class RawVideoFrameBuffer(
         acceptedFrames++
         if (queuedBytes > peakQueuedBytes) peakQueuedBytes = queuedBytes
         true
+    }
+
+    /**
+     * Metadata is optional for generic callers (all zeros), but partial or
+     * negative plane descriptions are never useful to a downstream RAW reader.
+     */
+    private fun hasValidMetadata(
+        width: Int,
+        height: Int,
+        rowStride: Int,
+        pixelStride: Int
+    ): Boolean {
+        if (width < 0 || height < 0 || rowStride < 0 || pixelStride < 0) return false
+        if ((width == 0) != (height == 0)) return false
+        if ((rowStride == 0) != (pixelStride == 0)) return false
+        return width == 0 || rowStride > 0
     }
 
     /** Returns the oldest queued frame, transferring ownership to the caller. */
