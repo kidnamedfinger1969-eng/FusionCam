@@ -308,7 +308,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (hasCameraPermission()) startCamera()
+        // A stopped recording may still be finalizing; its callback restarts the camera.
+        if (hasCameraPermission() && recording == null) startCamera()
     }
 
     private fun startCamera() {
@@ -485,6 +486,10 @@ class MainActivity : ComponentActivity() {
                     setRecordingVisual(false)
                     if (!event.hasError()) toast("Video saved to Movies/FusionCam")
                     else toast("Video failed: ${event.error}")
+                    // If the user returned while finalization was pending, resume the preview now.
+                    if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                        hasCameraPermission() && !isFinishing && !isDestroyed
+                    ) startCamera()
                 }
             }
         } else {
@@ -688,6 +693,9 @@ class MainActivity : ComponentActivity() {
         cancelPendingTimer()
         // Finish an active recording cleanly when the camera screen leaves foreground.
         recording?.stop()
+        // Explicitly release CameraX use cases while the activity is not visible.
+        cameraProvider?.unbindAll()
+        camera = null
         super.onStop()
     }
 
