@@ -35,3 +35,21 @@ class StorageDestinationCopyTest {
         assertTrue(isVerifiedCaptureCopy(128L, 128L, 0L))
     }
 }
+
+
+class StorageDestinationPairPreflightTest {
+    @Test
+    fun rejectsKnownEmptyRawOrJpegSource() {
+        assertFalse(isAvailableCaptureSource(0L))
+    }
+
+    @Test
+    fun acceptsReadableSourceWithKnownLength() {
+        assertTrue(isAvailableCaptureSource(4096L))
+    }
+
+    @Test
+    fun acceptsUnknownProviderLengthForStreamVerification() {
+        assertTrue(isAvailableCaptureSource(-1L))
+    }
+}
