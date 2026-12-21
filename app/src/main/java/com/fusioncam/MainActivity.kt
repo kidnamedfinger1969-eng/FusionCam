@@ -373,7 +373,7 @@ class MainActivity : ComponentActivity() {
         panel.addView(videoToolsRow)
 
         rawVideoSurveyButton = pill("RAW VIDEO · CHECK DEVICE") {
-            runCatching { ProResRawFeasibility.inspect(this).toDisplayText() }
+            runCatching { ProResRawFeasibility.inspectAllRearCameras(this) }
                 .onSuccess { report ->
                     AlertDialog.Builder(this)
                         .setTitle("RAW Video Feasibility")

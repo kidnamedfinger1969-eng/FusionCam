@@ -65,6 +65,29 @@ internal object ProResRawFeasibility {
         }
     }
 
+    /**
+     * Surveys every rear-facing Camera2 ID. A single first-camera survey can
+     * miss a RAW-capable auxiliary lens because camera ID ordering is vendor-defined.
+     */
+    fun inspectAllRearCameras(context: Context): String {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val rearIds = manager.cameraIdList.filter { id ->
+            manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
+                CameraCharacteristics.LENS_FACING_BACK
+        }
+        if (rearIds.isEmpty()) return "PRORES RAW · HARDWARE SURVEY\nNo rear-facing Camera2 cameras are reported."
+        return buildString {
+            appendLine("PRORES RAW · ALL REAR CAMERA SURVEY")
+            appendLine("Rear camera IDs reported: ${rearIds.size}")
+            appendLine("This is a hardware survey only; it does not record or encode ProRes RAW.")
+            rearIds.forEachIndexed { index, id ->
+                appendLine()
+                appendLine("=== REAR CAMERA ${index + 1} ===")
+                append(inspect(context, id).toDisplayText())
+            }
+        }
+    }
+
     fun inspect(context: Context, preferredCameraId: String? = null): Report {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val cameraId = preferredCameraId ?: manager.cameraIdList.firstOrNull { id ->
