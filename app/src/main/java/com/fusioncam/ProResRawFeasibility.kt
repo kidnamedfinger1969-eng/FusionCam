@@ -30,6 +30,7 @@ internal object ProResRawFeasibility {
         val sensorPixelArray: Size?,
         val maximumRawStreams: Int?,
         val maximumProcessedStreams: Int?,
+        val aeTargetFpsRanges: List<String>,
         val rawStreams: List<RawStream>,
         val notes: List<String>
     ) {
@@ -41,6 +42,11 @@ internal object ProResRawFeasibility {
             appendLine("Sensor pixel array: ${sensorPixelArray?.let { "${it.width} × ${it.height}" } ?: "unknown"}")
             appendLine("Maximum RAW outputs in one session: ${maximumRawStreams?.toString() ?: "not reported"}")
             appendLine("Maximum processed outputs in one session: ${maximumProcessedStreams?.toString() ?: "not reported"}")
+            appendLine(
+                "Advertised AE target FPS ranges: " +
+                    if (aeTargetFpsRanges.isEmpty()) "not reported" else aeTargetFpsRanges.joinToString()
+            )
+            appendLine("Note: AE FPS ranges describe request options, not guaranteed RAW recording rates.")
             appendLine()
             if (rawStreams.isEmpty()) {
                 appendLine("No RAW_SENSOR output sizes are advertised.")
@@ -99,6 +105,9 @@ internal object ProResRawFeasibility {
         notes += "Bandwidth estimates assume 16 bits per pixel and exclude row padding, metadata, buffering and processing overhead."
         val rawStreamLimit = chars.get(CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_RAW)
         val processedStreamLimit = chars.get(CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_PROC)
+        val aeTargetFpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            ?.map { "${it.lower}–${it.upper} fps" }
+            .orEmpty()
         if (rawStreamLimit == null || rawStreamLimit < 1) {
             notes += "The device reports no available simultaneous RAW output stream slot."
         } else {
@@ -118,6 +127,7 @@ internal object ProResRawFeasibility {
             sensorPixelArray = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE),
             maximumRawStreams = chars.get(CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_RAW),
             maximumProcessedStreams = chars.get(CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_PROC),
+            aeTargetFpsRanges = aeTargetFpsRanges,
             rawStreams = streams,
             notes = notes
         )
