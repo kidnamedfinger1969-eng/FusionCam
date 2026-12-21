@@ -44,6 +44,11 @@ internal object RawDngWriter {
             "DNG writer requires an ImageFormat.RAW_SENSOR image."
         }
 
+        val rawPayloadBytes = image.planes.firstOrNull()?.buffer?.remaining() ?: 0
+        if (!isNonEmptyCapturePayload(rawPayloadBytes)) {
+            throw IOException("Camera returned an empty RAW image.")
+        }
+
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "FusionCam_RAW_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.dng")
             put(MediaStore.MediaColumns.MIME_TYPE, "image/x-adobe-dng")
@@ -106,6 +111,9 @@ internal object RawDngWriter {
         val jpegBytes = image.planes.firstOrNull()?.buffer?.let { buffer ->
             ByteArray(buffer.remaining()).also { buffer.get(it) }
         } ?: throw IOException("Camera returned an empty JPEG image.")
+        if (!isNonEmptyCapturePayload(jpegBytes.size)) {
+            throw IOException("Camera returned an empty JPEG image.")
+        }
 
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "FusionCam_RAW_Pair_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg")
@@ -142,3 +150,7 @@ internal object RawDngWriter {
     }
 
 }
+
+
+/** Reject empty camera payloads before creating a visible MediaStore item. */
+internal fun isNonEmptyCapturePayload(byteCount: Int): Boolean = byteCount > 0
