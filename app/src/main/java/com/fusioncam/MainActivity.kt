@@ -1663,14 +1663,20 @@ class MainActivity : ComponentActivity() {
             val verified = contentResolver.openInputStream(probe.uri)?.use { input ->
                 input.read() == marker
             } ?: false
-            verified
+
+            // A folder is not a safe capture destination if the provider can
+            // create files but cannot remove its own temporary files. Treat a
+            // failed cleanup as a failed probe so we never silently leave test
+            // artifacts on a user's SD card or USB drive.
+            val cleaned = probe.delete() || !probe.exists()
+            verified && cleaned
         } catch (_: Exception) {
             false
         } finally {
-            // The probe is never user content. Best-effort cleanup also runs
-            // when a provider reports a write/read error.
+            // Retry cleanup after any write/read/delete exception. This probe
+            // contains no user data and must never be retained intentionally.
             try {
-                probe?.delete()
+                probe?.takeIf { it.exists() }?.delete()
             } catch (_: Exception) {
                 // Do not mask the original validation result.
             }
