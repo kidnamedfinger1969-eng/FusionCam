@@ -38,7 +38,11 @@ internal object StorageDestination {
     }
 
     fun setInternal(context: Context) {
+        // Switching back to internal storage should also revoke the app's
+        // persisted access to the previously selected removable folder.
+        releaseTreePermission(context, treeUri(context))
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_TREE_URI)
             .putString(KEY_MODE, MODE_INTERNAL)
             .apply()
     }
@@ -47,17 +51,21 @@ internal object StorageDestination {
         require(DocumentsContract.isTreeUri(treeUri)) {
             "A removable-storage folder must be selected."
         }
+        val previousUri = treeUri(context)
+        if (previousUri != treeUri) releaseTreePermission(context, previousUri)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_MODE, MODE_EXTERNAL)
             .putString(KEY_TREE_URI, treeUri.toString())
             .apply()
     }
 
-    fun clearExternal(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove(KEY_TREE_URI)
-            .putString(KEY_MODE, MODE_INTERNAL)
-            .apply()
+    fun clearExternal(context: Context) = setInternal(context)
+
+    private fun releaseTreePermission(context: Context, uri: Uri?) {
+        if (uri == null) return
+        val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { context.contentResolver.releasePersistableUriPermission(uri, flags) }
     }
 
     /**
