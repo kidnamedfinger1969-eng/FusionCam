@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var selectedTimerSeconds = 0
     private var timerRemaining = 0
     private var timerTriggered = false
+    private var photoCaptureInProgress = false
     private var timerRunnable: Runnable? = null
     private var recordingStartedAt = 0L
     private var recordingTimerRunnable: Runnable? = null
@@ -606,7 +607,15 @@ class MainActivity : ComponentActivity() {
             }
         } else {
             timerTriggered = false
-            val capture = imageCapture ?: return
+            if (photoCaptureInProgress) return
+            val capture = imageCapture
+            if (capture == null) {
+                toast("Camera is still preparing. Please try again.")
+                return
+            }
+            photoCaptureInProgress = true
+            shutterButton.isEnabled = false
+            shutterButton.text = "…"
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "FusionCam_${stamp()}.jpg")
                 put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
@@ -616,8 +625,18 @@ class MainActivity : ComponentActivity() {
                 contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
             ).build()
             capture.takePicture(output, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(result: ImageCapture.OutputFileResults) = runOnUiThread { toast("Photo saved to Pictures/FusionCam") }
-                override fun onError(exception: ImageCaptureException) = runOnUiThread { toast("Photo failed: ${exception.message}") }
+                override fun onImageSaved(result: ImageCapture.OutputFileResults) = runOnUiThread {
+                    photoCaptureInProgress = false
+                    shutterButton.isEnabled = true
+                    shutterButton.text = "●"
+                    toast("Photo saved to Pictures/FusionCam")
+                }
+                override fun onError(exception: ImageCaptureException) = runOnUiThread {
+                    photoCaptureInProgress = false
+                    shutterButton.isEnabled = true
+                    shutterButton.text = "●"
+                    toast("Photo failed: ${exception.message}")
+                }
             })
         }
     }
