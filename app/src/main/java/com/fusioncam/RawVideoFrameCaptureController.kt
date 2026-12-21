@@ -1,0 +1,231 @@
+package com.fusioncam
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.ImageFormat
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.media.Image
+import android.media.ImageReader
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Size
+import android.view.Surface
+import androidx.core.content.ContextCompat
+import java.io.Closeable
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Experimental continuous Camera2 RAW_SENSOR frame source.
+ *
+ * Frames are copied off the ImageReader-owned memory and placed in a bounded
+ * queue. This is acquisition/staging only: it does not encode or save video,
+ * and Camera2 RAW_SENSOR support does not guarantee a sustainable video rate.
+ */
+internal class RawVideoFrameCaptureController(
+    context: Context,
+    private val cameraId: String,
+    private val listener: Listener,
+    private val requestedSize: Size? = null,
+    private val maxQueuedFrames: Int = 4,
+    private val maxQueuedBytes: Long = 128L * 1024L * 1024L
+) : Closeable {
+
+    interface Listener {
+        fun onReady(size: Size)
+        fun onFrameAvailable(stats: RawVideoFrameBuffer.Stats)
+        fun onError(message: String)
+    }
+
+    private val appContext = context.applicationContext
+    private val manager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    private val thread = HandlerThread("FusionCam-RAW-VIDEO").apply { start() }
+    private val handler = Handler(thread.looper)
+    private val closed = AtomicBoolean(false)
+    private val buffer = RawVideoFrameBuffer(maxQueuedFrames, maxQueuedBytes)
+
+    @Volatile private var device: CameraDevice? = null
+    @Volatile private var session: CameraCaptureSession? = null
+    @Volatile private var reader: ImageReader? = null
+    @Volatile private var selectedSize: Size? = null
+    @Volatile private var frameCount = 0L
+
+    fun start() {
+        handler.post {
+            if (closed.get()) return@post
+            try {
+                if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    fail("Camera permission is not granted.")
+                    return@post
+                }
+
+                val characteristics = manager.getCameraCharacteristics(cameraId)
+                val capabilities = characteristics.get(
+                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                )?.toSet().orEmpty()
+                if (!capabilities.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)) {
+                    fail("This camera does not advertise RAW_SENSOR support.")
+                    return@post
+                }
+                val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    ?: run {
+                        fail("Camera stream configuration is unavailable.")
+                        return@post
+                    }
+                val sizes = map.getOutputSizes(ImageFormat.RAW_SENSOR)
+                    ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
+                    .orEmpty()
+                val size = requestedSize?.takeIf { it in sizes } ?: sizes.firstOrNull()
+                    ?: run {
+                        fail("No RAW_SENSOR output sizes are advertised.")
+                        return@post
+                    }
+                selectedSize = size
+                reader = ImageReader.newInstance(size.width, size.height, ImageFormat.RAW_SENSOR, 3)
+                    .also { it.setOnImageAvailableListener(::onImageAvailable, handler) }
+
+                manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+                    override fun onOpened(camera: CameraDevice) {
+                        if (closed.get()) {
+                            camera.close()
+                            return
+                        }
+                        device = camera
+                        configureSession(camera)
+                    }
+
+                    override fun onDisconnected(camera: CameraDevice) {
+                        camera.close()
+                        if (device === camera) device = null
+                        fail("Camera disconnected during RAW video acquisition.")
+                    }
+
+                    override fun onError(camera: CameraDevice, error: Int) {
+                        camera.close()
+                        if (device === camera) device = null
+                        fail("Camera2 failed to open (error $error).")
+                    }
+                }, handler)
+            } catch (error: Exception) {
+                fail("Could not start RAW frame source: ${error.message ?: error.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun configureSession(camera: CameraDevice) {
+        val output = reader?.surface ?: run {
+            fail("RAW image reader is unavailable.")
+            return
+        }
+        try {
+            camera.createCaptureSession(
+                listOf(output),
+                object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(configured: CameraCaptureSession) {
+                        if (closed.get()) {
+                            configured.close()
+                            return
+                        }
+                        try {
+                            val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                                addTarget(output)
+                                set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                                set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                                set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                            }.build()
+                            configured.setRepeatingRequest(request, null, handler)
+                            session = configured
+                            selectedSize?.let(listener::onReady)
+                        } catch (error: Exception) {
+                            configured.close()
+                            fail("Could not start repeating RAW requests: ${error.message ?: error.javaClass.simpleName}")
+                        }
+                    }
+
+                    override fun onConfigureFailed(failed: CameraCaptureSession) {
+                        failed.close()
+                        fail("Camera HAL rejected the continuous RAW_SENSOR output session.")
+                    }
+                },
+                handler
+            )
+        } catch (error: Exception) {
+            fail("Could not configure RAW frame session: ${error.message ?: error.javaClass.simpleName}")
+        }
+    }
+
+    private fun onImageAvailable(source: ImageReader) {
+        if (closed.get()) {
+            try { source.acquireLatestImage()?.close() } catch (_: Exception) { }
+            return
+        }
+        val image = try {
+            source.acquireLatestImage()
+        } catch (error: Exception) {
+            fail("Could not acquire RAW frame: ${error.message ?: error.javaClass.simpleName}")
+            return
+        } ?: return
+
+        try {
+            if (image.format != ImageFormat.RAW_SENSOR) {
+                fail("Camera returned a non-RAW frame; frame discarded.")
+                return
+            }
+            val plane = image.planes.firstOrNull()
+                ?: run {
+                    fail("RAW frame contained no image plane.")
+                    return
+                }
+            val bytes = copyRemaining(plane.buffer)
+            if (!buffer.offer(image.timestamp, bytes)) {
+                // A single frame larger than the configured cap is rejected.
+                listener.onError("RAW frame exceeded the staging buffer limit and was rejected.")
+                return
+            }
+            frameCount++
+            listener.onFrameAvailable(buffer.stats())
+        } catch (error: Exception) {
+            fail("Could not stage RAW frame: ${error.message ?: error.javaClass.simpleName}")
+        } finally {
+            image.close()
+        }
+    }
+
+    /** Transfers the oldest staged frame to the caller; safe from any thread. */
+    fun pollFrame(): RawVideoFrameBuffer.Frame? = buffer.poll()
+
+    fun stats(): RawVideoFrameBuffer.Stats = buffer.stats()
+
+    private fun fail(message: String) {
+        if (!closed.get()) listener.onError(message)
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        handler.post {
+            try { session?.stopRepeating() } catch (_: Exception) { }
+            try { session?.abortCaptures() } catch (_: Exception) { }
+            session?.close()
+            session = null
+            device?.close()
+            device = null
+            reader?.setOnImageAvailableListener(null, null)
+            reader?.close()
+            reader = null
+            buffer.close()
+            thread.quitSafely()
+        }
+    }
+
+    private fun copyRemaining(source: ByteBuffer): ByteArray {
+        val view = source.duplicate()
+        return ByteArray(view.remaining()).also { view.get(it) }
+    }
+}
