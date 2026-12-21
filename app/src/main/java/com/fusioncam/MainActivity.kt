@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(16, 12, 16, 22)
+            setPadding(12, 6, 12, 24)
             setBackgroundColor(0x99000000.toInt())
         }
         zoomLabel = text("1.0×", 14f, Color.WHITE)
@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        panel.addView(zoom, LinearLayout.LayoutParams(-1, 36))
+        panel.addView(zoom, LinearLayout.LayoutParams(-1, 28))
         exposureLabel = text("EXPOSURE  0", 12f, Color.WHITE)
         panel.addView(exposureLabel)
         val exposure = SeekBar(this).apply {
@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        panel.addView(exposure, LinearLayout.LayoutParams(-1, 32))
+        panel.addView(exposure, LinearLayout.LayoutParams(-1, 26))
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -141,12 +141,18 @@ class MainActivity : ComponentActivity() {
             background = circleBackground()
         }
         val gallery = button("GALLERY") { openGallery() }
-        controls.addView(modeButton, LinearLayout.LayoutParams(0, 58, 1f))
-        controls.addView(shutterButton, LinearLayout.LayoutParams(0, 76, 1.2f))
-        controls.addView(gallery, LinearLayout.LayoutParams(0, 58, 1f))
+        controls.addView(modeButton, LinearLayout.LayoutParams(0, 52, 1f))
+        controls.addView(shutterButton, LinearLayout.LayoutParams(0, 64, 1.2f))
+        controls.addView(gallery, LinearLayout.LayoutParams(0, 52, 1f))
         panel.addView(controls)
         root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            // Keep the bottom camera controls above Android navigation/gesture area.
+            panel.setPadding(12, 6, 12, maxOf(24, insets.systemWindowInsetBottom + 12))
+            insets
+        }
         setContentView(root)
+        root.requestApplyInsets()
 
         var lastPoint: MeteringPoint? = null
         previewView.setOnTouchListener { _, event ->
