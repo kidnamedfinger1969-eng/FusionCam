@@ -194,4 +194,52 @@ class RawVideoFrameBufferTest {
         buffer.close()
     }
 
+    @Test
+    fun lateCaptureMetadataAttachesToExactQueuedFrame() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 3, maxBytes = 32)
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 200L,
+            exposureTimeNs = 7_000_000L,
+            sensitivityIso = 320,
+            frameDurationNs = 33_333_333L,
+            rollingShutterSkewNs = null,
+            aperture = 1.8f,
+            focalLengthMm = 5.4f,
+            aeState = null,
+            afState = null,
+            awbState = null
+        )
+        assertTrue(buffer.offerOwned(100L, byteArrayOf(1), 1, 1, 1, 1))
+        assertTrue(buffer.offerOwned(200L, byteArrayOf(2), 1, 1, 1, 1))
+        assertTrue(buffer.offerOwned(300L, byteArrayOf(3), 1, 1, 1, 1))
+
+        assertTrue(buffer.attachCaptureMetadata(metadata))
+        assertEquals(null, buffer.poll()?.captureMetadata)
+        assertEquals(metadata, buffer.poll()?.captureMetadata)
+        assertEquals(null, buffer.poll()?.captureMetadata)
+        assertFalse(buffer.attachCaptureMetadata(metadata))
+        buffer.close()
+    }
+
+    @Test
+    fun lateMetadataCannotAttachAfterFrameHasBeenPolledOrEvicted() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 8)
+        assertTrue(buffer.offerOwned(10L, byteArrayOf(1), 1, 1, 1, 1))
+        assertEquals(10L, buffer.poll()?.timestampNs)
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 10L,
+            exposureTimeNs = null,
+            sensitivityIso = null,
+            frameDurationNs = null,
+            rollingShutterSkewNs = null,
+            aperture = null,
+            focalLengthMm = null,
+            aeState = null,
+            afState = null,
+            awbState = null
+        )
+        assertFalse(buffer.attachCaptureMetadata(metadata))
+        buffer.close()
+    }
+
 }
