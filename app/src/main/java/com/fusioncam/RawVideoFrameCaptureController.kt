@@ -55,6 +55,7 @@ internal class RawVideoFrameCaptureController(
     @Volatile private var session: CameraCaptureSession? = null
     @Volatile private var reader: ImageReader? = null
     @Volatile private var selectedSize: Size? = null
+    @Volatile private var sensorFormat: RawSensorFormat? = null
 
     fun start() {
         // This controller owns one Camera2 device/session for its lifetime.
@@ -101,6 +102,7 @@ internal class RawVideoFrameCaptureController(
                         return@post
                     }
                 selectedSize = size
+                sensorFormat = RawSensorFormat.from(characteristics, size)
                 reader = ImageReader.newInstance(size.width, size.height, ImageFormat.RAW_SENSOR, 3)
                     .also { it.setOnImageAvailableListener(::onImageAvailable, handler) }
 
@@ -211,10 +213,19 @@ internal class RawVideoFrameCaptureController(
                     fail("RAW frame contained no image plane.")
                     return
                 }
-            // Reject before allocating: RAW frames can be tens of megabytes.
+            // Validate plane geometry before copying a potentially large RAW buffer.
             val frameBytes = plane.buffer.remaining()
-            if (frameBytes <= 0 || frameBytes.toLong() > maxQueuedBytes) {
-                fail("RAW frame size is empty or exceeds the configured staging limit.")
+            val minimumRowBytes = image.width.toLong() * plane.pixelStride.toLong()
+            val minimumPlaneBytes = if (image.height > 0) {
+                plane.rowStride.toLong() * (image.height - 1L) + minimumRowBytes
+            } else 0L
+            if (image.width <= 0 || image.height <= 0 ||
+                plane.rowStride <= 0 || plane.pixelStride <= 0 ||
+                plane.rowStride.toLong() < minimumRowBytes ||
+                frameBytes <= 0 || frameBytes.toLong() < minimumPlaneBytes ||
+                frameBytes.toLong() > maxQueuedBytes
+            ) {
+                fail("RAW frame plane geometry is invalid or exceeds the staging limit.")
                 return
             }
             // Preserve row/pixel stride; consumers must not assume tight packing.
@@ -224,7 +235,7 @@ internal class RawVideoFrameCaptureController(
             val captureMetadata = metadataCache.takeIfAvailable(image.timestamp)
             if (!buffer.offerOwned(
                     image.timestamp, bytes, image.width, image.height,
-                    plane.rowStride, plane.pixelStride, captureMetadata
+                    plane.rowStride, plane.pixelStride, captureMetadata, sensorFormat
                 )
             ) {
                 fail("RAW frame exceeded the staging buffer limit and was rejected.")
@@ -280,6 +291,7 @@ internal class RawVideoFrameCaptureController(
         try { reader?.setOnImageAvailableListener(null, null) } catch (_: Exception) { }
         try { reader?.close() } catch (_: Exception) { }
         reader = null
+        sensorFormat = null
         metadataCache.clear()
         buffer.close()
     }
