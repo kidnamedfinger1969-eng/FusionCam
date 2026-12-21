@@ -1,0 +1,87 @@
+package com.fusioncam
+
+import android.content.ContentValues
+import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.DngCreator
+import android.graphics.ImageFormat
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.media.Image
+import java.io.IOException
+
+/**
+ * Writes one genuine Camera2 RAW_SENSOR image as a DNG file.
+ *
+ * This is deliberately only the file-writing layer. A caller must obtain a
+ * RAW_SENSOR Image and its matching CaptureResult from a Camera2 capture
+ * session, and must call this off the main thread. This class does not open
+ * the camera, create a capture session, or convert JPEG/HEIF into RAW.
+ */
+internal object RawDngWriter {
+
+    /**
+     * Saves [image] as a DNG in Pictures/FusionCam/RAW.
+     *
+     * The caller retains ownership of [image] and must close it after this
+     * method returns. The CaptureResult must describe this exact RAW frame.
+     *
+     * @return the MediaStore URI for the saved DNG.
+     * @throws IllegalArgumentException if the supplied image is not RAW_SENSOR.
+     * @throws IOException if the DNG cannot be written or published.
+     */
+    @Throws(IOException::class)
+    fun save(
+        context: Context,
+        characteristics: CameraCharacteristics,
+        captureResult: CaptureResult,
+        image: Image
+    ): Uri {
+        require(image.format == ImageFormat.RAW_SENSOR) {
+            "DNG writer requires an ImageFormat.RAW_SENSOR image."
+        }
+
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "FusionCam_RAW_${System.currentTimeMillis()}.dng")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/x-adobe-dng")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/FusionCam/RAW")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+        }
+
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("MediaStore could not create the DNG destination.")
+
+        var published = false
+        val creator = DngCreator(characteristics, captureResult)
+        try {
+            val output = resolver.openOutputStream(uri, "w")
+                ?: throw IOException("Could not open the DNG destination.")
+            output.use {
+                creator.writeImage(it, image)
+                it.flush()
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val publishValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                if (resolver.update(uri, publishValues, null, null) != 1) {
+                    throw IOException("DNG was written but could not be published.")
+                }
+            }
+
+            published = true
+            return uri
+        } finally {
+            creator.close()
+            if (!published) {
+                resolver.delete(uri, null, null)
+            }
+        }
+    }
+}
