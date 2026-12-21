@@ -236,6 +236,26 @@ internal class RawCamera2CaptureController(
                         ) {
                             fail("RAW sensor capture failed (reason ${failure.reason}).")
                         }
+
+                        override fun onCaptureBufferLost(
+                            session: CameraCaptureSession,
+                            request: CaptureRequest,
+                            target: Surface,
+                            frameNumber: Long
+                        ) {
+                            if (target == rawSurface) {
+                                fail("The camera lost the RAW image buffer for frame $frameNumber. Please try again.")
+                            }
+                        }
+
+                        override fun onCaptureSequenceAborted(
+                            session: CameraCaptureSession,
+                            sequenceId: Int
+                        ) {
+                            if (captureInProgress) {
+                                fail("The camera aborted the RAW capture sequence. Please try again.")
+                            }
+                        }
                     },
                     handler
                 )
