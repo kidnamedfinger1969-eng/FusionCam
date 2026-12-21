@@ -75,6 +75,7 @@ class RawCaptureMetadataCacheTest {
         assertEquals(1L, cache.stats().invalidResults)
         assertTrue(cache.stats().pendingResults == 0)
     }
+
     @Test
     fun earlyImageLookupDoesNotCountAsPermanentlyUnmatched() {
         val cache = RawCaptureMetadataCache()
@@ -87,4 +88,18 @@ class RawCaptureMetadataCacheTest {
         assertEquals(0L, cache.stats().unmatchedFrames)
     }
 
+    @Test
+    fun duplicateTimestampDoesNotReplaceOriginalCaptureMetadata() {
+        val cache = RawCaptureMetadataCache()
+        val original = metadata(1_000L)
+        val duplicate = original.copy(sensitivityIso = 1_600)
+
+        cache.record(original)
+        cache.record(duplicate)
+
+        assertEquals(original, cache.take(1_000L))
+        assertEquals(1L, cache.stats().duplicateResults)
+        assertEquals(1L, cache.stats().matchedFrames)
+        assertEquals(0L, cache.stats().pendingResults)
+    }
 }
