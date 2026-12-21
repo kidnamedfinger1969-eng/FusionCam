@@ -263,11 +263,8 @@ class MainActivity : ComponentActivity() {
             setTextColor(Color.WHITE)
             minWidth = dp(76)
             minHeight = dp(76)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0xFFE8E8E8.toInt())
-                setStroke(dp(5), Color.WHITE)
-            }
+            background = circleBackground(false)
+            setTextColor(Color.DKGRAY)
             setOnClickListener { captureOrRecord() }
         }
         controls.addView(gallery, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -441,6 +438,7 @@ class MainActivity : ComponentActivity() {
                 if (event is VideoRecordEvent.Start) {
                     recordingStartedAt = android.os.SystemClock.elapsedRealtime()
                     shutterButton.text = "■ 00:00"
+                    setRecordingVisual(true)
                     camera?.cameraControl?.enableTorch(flashOn)
                     val tick = object : Runnable {
                         override fun run() {
@@ -461,6 +459,7 @@ class MainActivity : ComponentActivity() {
                     recording = null
                     shutterButton.isEnabled = true
                     shutterButton.text = "●"
+                    setRecordingVisual(false)
                     if (!event.hasError()) toast("Video saved to Movies/FusionCam")
                     else toast("Video failed: ${event.error}")
                 }
@@ -497,6 +496,7 @@ class MainActivity : ComponentActivity() {
         timerButton.visibility = View.VISIBLE
         updateTimerButtonLabel()
         shutterButton.text = "●"
+        setRecordingVisual(false)
     }
 
     private fun cyclePhotoTimer() {
@@ -628,12 +628,20 @@ class MainActivity : ComponentActivity() {
         setTextColor(Color.WHITE); setBackgroundColor(0x55333333)
         setOnClickListener { action() }
     }
-    private fun circleBackground(): android.graphics.drawable.Drawable {
+    private fun circleBackground(recordingNow: Boolean = false): android.graphics.drawable.Drawable {
         return android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
-            setColor(0xFFE53935.toInt())
+            setColor(if (recordingNow) 0xFFE53935.toInt() else 0xFFE8E8E8.toInt())
             setStroke(5, Color.WHITE)
         }
+    }
+
+    private fun setRecordingVisual(recordingNow: Boolean) {
+        if (!::shutterButton.isInitialized) return
+        shutterButton.background = circleBackground(recordingNow)
+        shutterButton.setTextColor(
+            if (recordingNow) Color.WHITE else if (videoMode) 0xFFE53935.toInt() else Color.DKGRAY
+        )
     }
     override fun onDestroy() {
         timerRunnable?.let { mainHandler.removeCallbacks(it) }
