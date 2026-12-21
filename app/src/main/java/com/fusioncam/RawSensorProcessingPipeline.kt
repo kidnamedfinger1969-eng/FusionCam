@@ -15,16 +15,14 @@ internal object RawSensorProcessingPipeline {
     ): IntArray {
         val mosaic = RawSensorMosaicReader(frame)
         val linearRgb = RawSensorDemosaicer(mosaic).demosaic()
-        val whiteBalanced = RawSensorWhiteBalancer.applyIfAvailable(
+        // Apply both metadata-driven transforms in one full-frame pass to
+        // avoid retaining two extra RGB arrays on high-resolution RAW frames.
+        val corrected = RawSensorLinearColorPipeline.applyIfAvailable(
             linearRgb,
             frame.captureMetadata
         )
-        val colourCorrected = RawSensorColorCorrector.applyIfAvailable(
-            whiteBalanced,
-            frame.captureMetadata
-        )
         return RawSensorDisplayRenderer.renderArgb(
-            colourCorrected,
+            corrected,
             exposureCompensationEv
         )
     }
