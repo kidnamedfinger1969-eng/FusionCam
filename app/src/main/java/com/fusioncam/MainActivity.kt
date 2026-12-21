@@ -169,10 +169,6 @@ class MainActivity : ComponentActivity() {
             }
             zoomChoices.addView(choice)
         }
-        root.addView(zoomChoices, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply {
-            bottomMargin = dp(252)
-        })
-
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -185,6 +181,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Keep zoom presets inside the control panel so they never overlap its bottom controls.
+        panel.addView(zoomChoices, LinearLayout.LayoutParams(-2, dp(38)))
         zoomLabel = text("1.0×", 12f, Color.WHITE)
         zoomLabel.alpha = 0.9f
         panel.addView(zoomLabel)
