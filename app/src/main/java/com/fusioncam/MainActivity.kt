@@ -114,7 +114,8 @@ class MainActivity : ComponentActivity() {
                 StorageDestination.setExternal(this, uri)
                 toast("External storage destination selected: ${StorageDestination.displayName(this)}")
             } catch (error: Exception) {
-                StorageDestination.clearExternal(this)
+                // Keep the previously selected destination if a newly chosen
+                // removable folder cannot grant a persistent read/write access.
                 toast("Could not access that storage device: ${error.message ?: "permission unavailable"}")
             }
         }
