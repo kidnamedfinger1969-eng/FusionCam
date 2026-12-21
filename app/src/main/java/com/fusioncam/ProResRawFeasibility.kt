@@ -102,7 +102,6 @@ internal object ProResRawFeasibility {
         if (streams.any { it.minimumFrameDurationNs <= 0L }) {
             notes += "Some RAW stream frame durations are unavailable; their sustainable frame rate is unknown."
         }
-        notes += "Bandwidth estimates assume 16 bits per pixel and exclude row padding, metadata, buffering and processing overhead."
         val rawStreamLimit = chars.get(CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_RAW)
         val processedStreamLimit = chars.get(CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_PROC)
         val aeTargetFpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
