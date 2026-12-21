@@ -1025,68 +1025,151 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val manager = getSystemService(CAMERA_SERVICE) as CameraManager
-        val rawCameraId = try {
-            manager.cameraIdList.firstOrNull { id ->
+        try {
+            val manager = getSystemService(CAMERA_SERVICE) as CameraManager
+            // Camera ID order is vendor-defined. Prefer the rear RAW sensor with
+            // the largest advertised output rather than blindly taking the first.
+            val candidates = manager.cameraIdList.mapNotNull { id ->
                 val chars = manager.getCameraCharacteristics(id)
-                chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK &&
+                val supportsRaw = chars.get(CameraCharacteristics.LENS_FACING) ==
+                    CameraCharacteristics.LENS_FACING_BACK &&
                     chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
-                        ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true &&
-                    chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                        ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
-                        ?.isNotEmpty() == true
+                        ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
+                if (!supportsRaw) return@mapNotNull null
+                val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                    ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
+                    .orEmpty()
+                if (sizes.isEmpty()) null else id to sizes
             }
+            val selectedCamera = candidates.maxByOrNull { (_, sizes) ->
+                sizes.first().width.toLong() * sizes.first().height.toLong()
+            }
+
+            if (selectedCamera == null) {
+                AlertDialog.Builder(this)
+                    .setTitle("RAW / DNG unavailable")
+                    .setMessage("Android does not advertise a rear camera with RAW_SENSOR output sizes on this device. FusionCam cannot create genuine DNG files from processed JPEG images.")
+                    .setPositiveButton("OK", null)
+                    .show()
+                return
+            }
+
+            val (rawCameraId, rawSizes) = selectedCamera
+            val sizeChoices = rawSizes.take(5)
+            val chars = manager.getCameraCharacteristics(rawCameraId)
+            val compensationRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+            val compensationStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(8), dp(20), dp(4))
+            }
+            content.addView(TextView(this).apply {
+                text = "DNG RESOLUTION"
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+            })
+            val sizePicker = NumberPicker(this).apply {
+                minValue = 0
+                maxValue = sizeChoices.lastIndex
+                displayedValues = sizeChoices.map { "${it.width} × ${it.height}" }.toTypedArray()
+                wrapSelectorWheel = false
+                content.addView(this, LinearLayout.LayoutParams(-1, dp(112)))
+            }
+            content.addView(TextView(this).apply {
+                text = "EXPOSURE COMPENSATION"
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+                setPadding(0, dp(8), 0, 0)
+            })
+            val exposurePicker = NumberPicker(this).apply {
+                val range = compensationRange
+                minValue = range?.lower ?: 0
+                maxValue = range?.upper ?: 0
+                value = 0.coerceIn(minValue, maxValue)
+                wrapSelectorWheel = false
+                setFormatter { index ->
+                    val ev = index * (compensationStep?.toFloat() ?: 0f)
+                    String.format(Locale.US, "%+.1f EV", ev)
+                }
+                isEnabled = compensationRange != null && compensationStep != null
+                content.addView(this, LinearLayout.LayoutParams(-1, dp(104)))
+            }
+            content.addView(TextView(this).apply {
+                text = "RAW files preserve sensor data and are larger than JPEGs. Exposure compensation changes automatic exposure before the DNG is written."
+                textSize = 11f
+                setTextColor(Color.LTGRAY)
+                setPadding(0, dp(8), 0, 0)
+            })
+
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("RAW PHOTO · DNG")
+                .setView(content)
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("CAPTURE", null)
+                .create()
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val requestedSize = sizeChoices[sizePicker.value]
+                    val exposureIndex = if (exposurePicker.isEnabled) exposurePicker.value else 0
+                    dialog.dismiss()
+                    startRawDngCapture(rawCameraId, requestedSize, exposureIndex)
+                }
+            }
+            dialog.show()
         } catch (error: Exception) {
             toast("Could not inspect RAW camera: ${error.message ?: "camera unavailable"}")
-            return
         }
+    }
 
-        if (rawCameraId == null) {
-            AlertDialog.Builder(this)
-                .setTitle("RAW / DNG unavailable")
-                .setMessage("Android does not advertise a rear camera with RAW_SENSOR output on this device. FusionCam cannot create genuine DNG files from processed JPEG images.")
-                .setPositiveButton("OK", null)
-                .show()
-            return
-        }
-
+    private fun startRawDngCapture(
+        rawCameraId: String,
+        rawSize: android.util.Size,
+        exposureCompensation: Int
+    ) {
         cameraStartRequestId++
         cameraProvider?.unbindAll()
         camera = null
         imageCapture = null
         videoCapture = null
 
-        val controller = RawCamera2CaptureController(this, rawCameraId, object : RawCamera2CaptureController.Listener {
-            override fun onReady(rawSize: android.util.Size) {
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) {
+        val controller = RawCamera2CaptureController(
+            this,
+            rawCameraId,
+            object : RawCamera2CaptureController.Listener {
+                override fun onReady(rawSize: android.util.Size) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) {
+                            rawCaptureController?.close()
+                            rawCaptureController = null
+                            return@runOnUiThread
+                        }
+                        toast("Capturing RAW · ${rawSize.width}×${rawSize.height}")
+                        rawCaptureController?.takePicture()
+                    }
+                }
+
+                override fun onSaved(uri: Uri) {
+                    runOnUiThread {
                         rawCaptureController?.close()
                         rawCaptureController = null
-                        return@runOnUiThread
+                        toast("Genuine DNG saved to Pictures/FusionCam/RAW")
+                        startCamera()
                     }
-                    toast("Capturing RAW · ${rawSize.width}×${rawSize.height}")
-                    rawCaptureController?.takePicture()
                 }
-            }
 
-            override fun onSaved(uri: Uri) {
-                runOnUiThread {
-                    rawCaptureController?.close()
-                    rawCaptureController = null
-                    toast("Genuine DNG saved to Pictures/FusionCam/RAW")
-                    startCamera()
+                override fun onError(message: String) {
+                    runOnUiThread {
+                        rawCaptureController?.close()
+                        rawCaptureController = null
+                        toast(message)
+                        startCamera()
+                    }
                 }
-            }
-
-            override fun onError(message: String) {
-                runOnUiThread {
-                    rawCaptureController?.close()
-                    rawCaptureController = null
-                    toast(message)
-                    startCamera()
-                }
-            }
-        })
+            },
+            rawSize,
+            exposureCompensation
+        )
         rawCaptureController = controller
         toast("Preparing RAW camera…")
         controller.start()
