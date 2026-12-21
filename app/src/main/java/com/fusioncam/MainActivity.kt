@@ -1518,12 +1518,24 @@ class MainActivity : ComponentActivity() {
         successMessage: String,
         failureMessage: String
     ) {
-        storageExecutor.execute {
-            val copied = StorageDestination.copyCaptureToExternal(
-                applicationContext, source, relativeFolder, displayName, mimeType
-            )
-            runOnUiThread {
-                toast(if (copied) successMessage else failureMessage)
+        try {
+            storageExecutor.execute {
+                val copied = StorageDestination.copyCaptureToExternal(
+                    applicationContext, source, relativeFolder, displayName, mimeType
+                )
+                runOnUiThread {
+                    // A removable-storage copy may finish after the camera screen
+                    // has been closed. Never post UI feedback to a dead Activity.
+                    if (!isFinishing && !isDestroyed) {
+                        toast(if (copied) successMessage else failureMessage)
+                    }
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // The Activity is shutting down; keep the completed capture in its
+            // temporary location rather than crashing on a rejected task.
+            if (!isFinishing && !isDestroyed) {
+                toast("Storage copy could not be queued; the capture remains available internally.")
             }
         }
     }
