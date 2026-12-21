@@ -964,7 +964,7 @@ class MainActivity : ComponentActivity() {
             val minMs = (exposure.lower / 1_000_000L).toInt().coerceAtLeast(1)
             val maxMs = (exposure.upper / 1_000_000L).toInt().coerceAtLeast(minMs)
             val shutterPicker = addPicker("SHUTTER · exposure time (milliseconds)", minMs, maxMs,
-                10.coerceIn(minMs, maxMs)) { value -> "1/" + (1000 / value).coerceAtLeast(1) + " s" }
+                10.coerceIn(minMs, maxMs)) { value -> if (value >= 1000) (value / 1000f).toString() + " s" else "1/" + (1000 / value).coerceAtLeast(1) + " s" }
             content.addView(TextView(this).apply {
                 text = "Manual exposure locks automatic exposure. Brightness and motion blur change with these settings. The camera hardware may reject some combinations."
                 textSize = 11f; setTextColor(Color.LTGRAY); setPadding(0, 10, 0, 0)
