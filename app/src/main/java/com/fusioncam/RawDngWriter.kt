@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.media.Image
 import java.io.IOException
+import java.util.UUID
 
 /**
  * Writes one genuine Camera2 RAW_SENSOR image as a DNG file.
@@ -44,7 +45,7 @@ internal object RawDngWriter {
         }
 
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "FusionCam_RAW_${System.currentTimeMillis()}.dng")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "FusionCam_RAW_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.dng")
             put(MediaStore.MediaColumns.MIME_TYPE, "image/x-adobe-dng")
             put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/FusionCam/RAW")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
