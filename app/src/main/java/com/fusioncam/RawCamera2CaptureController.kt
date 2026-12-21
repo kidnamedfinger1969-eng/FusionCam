@@ -261,6 +261,15 @@ internal class RawCamera2CaptureController(
     private fun writeWhenPairReady(chars: CameraCharacteristics) {
         val result = completedResult ?: return
         val image = receivedImage ?: return
+        val resultTimestamp = result.get(CaptureResult.SENSOR_TIMESTAMP)
+        if (resultTimestamp == null || resultTimestamp != image.timestamp) {
+            receivedImage = null
+            image.close()
+            completedResult = null
+            captureInProgress = false
+            fail("RAW image metadata did not match the sensor frame; the DNG was discarded.")
+            return
+        }
         completedResult = null
         receivedImage = null
 
