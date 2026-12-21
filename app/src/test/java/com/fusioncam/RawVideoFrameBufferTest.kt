@@ -118,4 +118,27 @@ class RawVideoFrameBufferTest {
         buffer.close()
     }
 
+
+    @Test
+    fun rejectsIncompleteOrNegativeRawPlaneMetadata() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 3, maxBytes = 32)
+
+        assertFalse(buffer.offerOwned(1L, byteArrayOf(1), width = 4))
+        assertFalse(buffer.offerOwned(2L, byteArrayOf(2), width = 4, height = 4, rowStride = -1, pixelStride = 2))
+        assertFalse(buffer.offerOwned(3L, byteArrayOf(3), width = 4, height = 4, rowStride = 8))
+        assertEquals(3L, buffer.stats().rejectedFrames)
+        assertEquals(0, buffer.stats().queuedFrames)
+
+        buffer.close()
+    }
+
+    @Test
+    fun acceptsMetadataFreeFramesForGenericBufferUsers() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 8)
+        assertTrue(buffer.offer(1L, byteArrayOf(1, 2, 3)))
+        assertArrayEquals(byteArrayOf(1, 2, 3), buffer.poll()?.data)
+        assertEquals(0L, buffer.stats().rejectedFrames)
+        buffer.close()
+    }
+
 }
