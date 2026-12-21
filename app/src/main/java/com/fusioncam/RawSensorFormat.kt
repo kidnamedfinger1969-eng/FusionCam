@@ -31,9 +31,12 @@ internal data class RawSensorFormat(
             val activeArray = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
             val blackPattern: BlackLevelPattern? =
                 characteristics.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN)
+            // BlackLevelPattern addresses pixels as (column, row).
+            // Store the four values in row-major order because the mosaic
+            // reader indexes them as row * 2 + column.
             val blackOffsets = blackPattern?.let { pattern ->
                 (0..3).map { index ->
-                    pattern.getOffsetForIndex(index / 2, index % 2)
+                    pattern.getOffsetForIndex(index % 2, index / 2)
                 }
             }
             return RawSensorFormat(
