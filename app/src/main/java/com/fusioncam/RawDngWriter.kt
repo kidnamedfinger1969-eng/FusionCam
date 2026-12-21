@@ -93,4 +93,52 @@ internal object RawDngWriter {
             }
         }
     }
+
+    /**
+     * Saves the JPEG companion from the exact same Camera2 exposure as the DNG.
+     * The caller retains ownership of [image] and must close it.
+     */
+    @Throws(IOException::class)
+    fun saveJpeg(context: Context, image: Image): Uri {
+        require(image.format == ImageFormat.JPEG) {
+            "JPEG companion writer requires an ImageFormat.JPEG image."
+        }
+        val jpegBytes = image.planes.firstOrNull()?.buffer?.let { buffer ->
+            ByteArray(buffer.remaining()).also { buffer.get(it) }
+        } ?: throw IOException("Camera returned an empty JPEG image.")
+
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "FusionCam_RAW_Pair_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/FusionCam/RAW+JPEG")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("MediaStore could not create the companion JPEG destination.")
+        var published = false
+        try {
+            val output = resolver.openOutputStream(uri, "w")
+                ?: throw IOException("Could not open the companion JPEG destination.")
+            output.use {
+                it.write(jpegBytes)
+                it.flush()
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val publishValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                if (resolver.update(uri, publishValues, null, null) != 1) {
+                    throw IOException("JPEG was written but could not be published.")
+                }
+            }
+            published = true
+            return uri
+        } finally {
+            if (!published) resolver.delete(uri, null, null)
+        }
+    }
+
 }
