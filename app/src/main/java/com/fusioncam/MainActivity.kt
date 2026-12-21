@@ -51,6 +51,7 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -111,6 +112,10 @@ class MainActivity : ComponentActivity() {
                 val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
                     android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 contentResolver.takePersistableUriPermission(uri, flags)
+                if (!verifyExternalStorageWriteAccess(uri)) {
+                    toast("This folder could not be verified for writing. Your previous save location is unchanged.")
+                    return@registerForActivityResult
+                }
                 StorageDestination.setExternal(this, uri)
                 toast("External storage destination selected: ${StorageDestination.displayName(this)}")
             } catch (error: Exception) {
@@ -1532,6 +1537,47 @@ class MainActivity : ComponentActivity() {
             }
             .setNegativeButton("CLOSE", null)
             .show()
+    }
+
+    /**
+     * Performs a small write/read/delete check before switching the active
+     * destination. A folder can be selectable in Android's picker but still
+     * be unavailable for writes (for example, a disconnected or restricted USB
+     * volume). Never replace the current destination until this check passes.
+     */
+    private fun verifyExternalStorageWriteAccess(treeUri: Uri): Boolean {
+        var probe: DocumentFile? = null
+        return try {
+            val root = DocumentFile.fromTreeUri(this, treeUri)
+                ?: return false
+            if (!root.isDirectory || !root.canWrite()) return false
+
+            probe = root.createFile(
+                "application/octet-stream",
+                ".fusioncam-check-${java.util.UUID.randomUUID()}.tmp"
+            ) ?: return false
+
+            val marker = 0x46
+            contentResolver.openOutputStream(probe.uri, "w")?.use { output ->
+                output.write(marker)
+                output.flush()
+            } ?: return false
+
+            val verified = contentResolver.openInputStream(probe.uri)?.use { input ->
+                input.read() == marker
+            } ?: false
+            verified
+        } catch (_: Exception) {
+            false
+        } finally {
+            // The probe is never user content. Best-effort cleanup also runs
+            // when a provider reports a write/read error.
+            try {
+                probe?.delete()
+            } catch (_: Exception) {
+                // Do not mask the original validation result.
+            }
+        }
     }
 
     private fun showStorageDestinationDialog() {
