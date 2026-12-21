@@ -483,6 +483,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleMode() {
+        cancelPendingTimer()
         if (recording != null) {
             toast("Stop recording before changing camera mode.")
             return
@@ -499,7 +500,21 @@ class MainActivity : ComponentActivity() {
         setRecordingVisual(false)
     }
 
+    private fun cancelPendingTimer() {
+        timerRunnable?.let { mainHandler.removeCallbacks(it) }
+        if (timerRunnable != null) {
+            timerRunnable = null
+            timerRemaining = 0
+            timerTriggered = false
+            shutterButton.isEnabled = true
+            shutterButton.text = "●"
+            setRecordingVisual(false)
+            toast("Countdown cancelled")
+        }
+    }
+
     private fun cyclePhotoTimer() {
+        cancelPendingTimer()
         selectedTimerSeconds = when (selectedTimerSeconds) {
             0 -> 3
             3 -> 5
@@ -579,6 +594,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun switchCamera() {
+        cancelPendingTimer()
         if (recording != null) { toast("Stop recording before switching cameras"); return }
         frontCamera = !frontCamera
         startCamera()
