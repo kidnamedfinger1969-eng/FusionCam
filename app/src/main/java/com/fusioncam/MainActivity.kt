@@ -898,7 +898,12 @@ class MainActivity : ComponentActivity() {
                     // CameraX may deliver Finalize after Activity destruction.
                     // Complete recording/file cleanup above, but never touch stale views.
                     if (isFinishing || isDestroyed) {
-                        if (event.hasError()) externalVideoFile?.delete()
+                        if (event.hasError()) {
+                            externalVideoFile?.delete()
+                            event.outputResults.outputUri.takeIf { it != Uri.EMPTY }?.let { failedUri ->
+                                runCatching { contentResolver.delete(failedUri, null, null) }
+                            }
+                        }
                         return@start
                     }
                     videoPauseButton.isEnabled = false
@@ -918,6 +923,9 @@ class MainActivity : ComponentActivity() {
                         } else toast("Video saved to Movies/FusionCam")
                     } else {
                         externalVideoFile?.delete()
+                        event.outputResults.outputUri.takeIf { it != Uri.EMPTY }?.let { failedUri ->
+                            runCatching { contentResolver.delete(failedUri, null, null) }
+                        }
                         toast("Video failed: ${event.error}")
                     }
                     // If the user returned while finalization was pending, resume the preview now.
