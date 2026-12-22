@@ -1584,7 +1584,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 addSection("MANUAL ISO / SHUTTER")
                 content.addView(TextView(this).apply {
-                    text = "Not advertised by this camera. Use the main EV slider for automatic exposure compensation."
+                    text = "Not exposed through Android Camera2 on this firmware. Samsung's built-in Camera app has its own Pro mode, but those controls are not available to FusionCam through the public Camera2 request interface. Use the main EV slider for automatic exposure compensation."
                     textSize = 12f
                     setTextColor(Color.LTGRAY)
                 })

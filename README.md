@@ -38,9 +38,9 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 ## RAW/DNG limitations and validation
 - RAW capture is offered only when Android advertises a rear camera with RAW_SENSOR output sizes.
 - The RAW capture dialog lets the user select from up to five advertised RAW_SENSOR output sizes and choose supported AE exposure compensation. Focus and shutter/ISO remain automatic; full manual RAW exposure is not implemented.
-- Pro Camera manual ISO/shutter controls are a separate processed-camera workflow, not a RAW/DNG control panel. Their compilation, runtime behavior, and Samsung camera-HAL compatibility have not yet been verified by a CI result or physical Galaxy A54 test.
+- Pro Camera manual ISO/shutter controls are a separate processed-camera workflow, not a RAW/DNG control panel. The supplied Galaxy A54 Android API 36 report does not expose the required Camera2 `MANUAL_SENSOR` capability or ISO/shutter request keys. Samsung's built-in Camera app has a separate native Pro mode; its controls are not thereby available to third-party Camera2 apps.
 - A device advertising RAW support does not guarantee that its vendor camera HAL will accept the RAW-only session. The app handles session/capture errors and attempts to restore the normal preview.
-- **The RAW capture path has not yet been verified on a physical Samsung Galaxy A54.** A successful CI build proves compilation only, not that the camera HAL accepts the RAW session, the DNG opens in editing software, or image quality is correct.
+- **Current Galaxy A54 result: RAW/DNG is unavailable through Camera2 on the supplied SM-A546E Android API 36 report.** Both rear logical cameras lack the RAW capability flag and advertise zero RAW_SENSOR output sizes, so FusionCam correctly blocks DNG capture instead of creating a false RAW file. Re-run capability discovery only if a Samsung firmware update changes the reported camera metadata.
 - Pro Camera manual controls and RAW/DNG are separate features. The new metadata join is groundwork only; ProRes/ProRes RAW video is not implemented or claimed.
 
 ## Build

@@ -34,12 +34,10 @@ This checklist separates automated build verification from tests that require th
 
 ## RAW/DNG
 
-- [ ] Open the RAW capture flow and record which rear camera ID and RAW sizes the phone advertises.
-- [ ] Capture a DNG at each offered size, where the phone permits it.
-- [ ] Verify the normal CameraX preview is restored after every successful capture.
-- [ ] Verify preview recovery after cancelling, backgrounding, or a camera-session error.
-- [ ] Open each DNG in a trusted RAW editor and inspect orientation, dimensions, colour, black levels, highlights, and visible corruption.
-- [ ] Repeat captures to check for stale frames, mismatched metadata, or memory growth.
+- [x] Open the RAW capture flow and record the supplied A54 report: neither rear logical camera advertises RAW capability or RAW_SENSOR output sizes; the app reports RAW/DNG unavailable.
+- [ ] Re-run the capability survey after any Samsung firmware update that may change Camera2 metadata.
+- [ ] Only if a rear camera later advertises both RAW capability and output sizes: capture at each offered size and verify CameraX preview recovery after capture, cancellation, backgrounding, and session errors.
+- [ ] Only if genuine DNG capture becomes available: open each DNG in a trusted RAW editor and inspect orientation, dimensions, colour, black levels, highlights, corruption, stale frames, and metadata matching.
 - [ ] Record any Samsung camera-HAL errors. Do not treat a successful DNG file write alone as proof of correct image quality.
 
 ## Storage and recovery
@@ -77,7 +75,8 @@ Regression tests in `GalaxyA54CapabilityProfileTest` lock these advertised-metad
 
 ## Current known limitations
 
-- RAW/DNG and Pro Camera manual ISO/shutter behavior still require physical A54 validation.
+- RAW/DNG is currently NOT AVAILABLE through Camera2 on the supplied physical A54/API 36 report. Manual ISO/shutter and manual focus are also not exposed to FusionCam through the reported Camera2 interface. Re-check after firmware changes; do not synthesize DNG files from JPEGs.
+- White-balance presets are advertised by both reported rear cameras, but they still need visual validation using test photos after applying each preset. A request accepted by CameraX does not prove the saved photo's colour changed as intended.
 - The experimental metadata-aware RAW processing utility is not yet connected to the normal still-photo save workflow.
 - ProRes, ProRes RAW, and uncompressed RAW video are not implemented.
 - CI compilation and unit tests do not establish real-device compatibility, sustained performance, or image quality.
