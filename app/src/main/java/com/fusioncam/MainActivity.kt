@@ -2059,16 +2059,18 @@ class MainActivity : ComponentActivity() {
             // the largest advertised output rather than blindly taking the first.
             val candidates = manager.cameraIdList.mapNotNull { id ->
                 val chars = manager.getCameraCharacteristics(id)
-                val supportsRaw = chars.get(CameraCharacteristics.LENS_FACING) ==
-                    CameraCharacteristics.LENS_FACING_BACK &&
-                    chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
-                        ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
-                if (!supportsRaw) return@mapNotNull null
+                val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
+                    CameraCharacteristics.LENS_FACING_BACK
+                val hasRawCapability = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                    ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
                 val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                     ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
                     ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
                     .orEmpty()
-                if (sizes.isEmpty()) null else id to sizes
+                if (!CameraRawSupport.hasUsableRearRaw(isRear, hasRawCapability, sizes.size)) {
+                    return@mapNotNull null
+                }
+                id to sizes
             }
             val selectedCamera = candidates.maxByOrNull { (_, sizes) ->
                 sizes.first().width.toLong() * sizes.first().height.toLong()
@@ -2294,28 +2296,49 @@ class MainActivity : ComponentActivity() {
      */
     private fun refreshRawCaptureButton() {
         if (!::rawCaptureButton.isInitialized) return
-        val supportsRearRaw = runCatching {
+        val availability = runCatching {
             val manager = getSystemService(CAMERA_SERVICE) as CameraManager
-            manager.cameraIdList.any { id ->
-                runCatching {
+            val probes = manager.cameraIdList.map { id ->
+                try {
                     val chars = manager.getCameraCharacteristics(id)
                     val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
                         CameraCharacteristics.LENS_FACING_BACK
-                    val hasRawCapability = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
-                        ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
-                    val hasRawSizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                        ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
-                        ?.isNotEmpty() == true
-                    isRear && hasRawCapability && hasRawSizes
-                }.getOrDefault(false)
+                    if (!isRear) {
+                        CameraRawProbe(isRearCamera = false, querySucceeded = true)
+                    } else {
+                        val hasRawCapability = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                            ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
+                        val rawSizeCount = if (hasRawCapability) {
+                            chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                                ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)?.size ?: 0
+                        } else 0
+                        CameraRawProbe(
+                            isRearCamera = true,
+                            querySucceeded = true,
+                            rawCapabilityAdvertised = hasRawCapability,
+                            rawOutputSizeCount = rawSizeCount
+                        )
+                    }
+                } catch (_: Exception) {
+                    // A failed camera query is unknown, not proof that RAW is unsupported.
+                    CameraRawProbe(isRearCamera = null, querySucceeded = false)
+                }
             }
-        }.getOrDefault(false)
-        rawCaptureButton.text = if (supportsRearRaw) "RAW + JPEG" else "RAW · UNSUPPORTED"
-        rawCaptureButton.alpha = if (supportsRearRaw) 1f else 0.78f
-        rawCaptureButton.contentDescription = if (supportsRearRaw) {
-            "Capture a RAW DNG and matching JPEG"
-        } else {
-            "RAW DNG is not advertised by this device; tap to view camera diagnostics"
+            CameraRawSupport.availability(probes)
+        }.getOrDefault(RearRawAvailability.UNKNOWN)
+
+        rawCaptureButton.text = when (availability) {
+            RearRawAvailability.AVAILABLE -> "RAW + JPEG"
+            RearRawAvailability.UNSUPPORTED -> "RAW · UNSUPPORTED"
+            RearRawAvailability.UNKNOWN -> "RAW · CHECK"
+        }
+        rawCaptureButton.alpha = if (availability == RearRawAvailability.AVAILABLE) 1f else 0.78f
+        rawCaptureButton.contentDescription = when (availability) {
+            RearRawAvailability.AVAILABLE -> "Capture a RAW DNG and matching JPEG"
+            RearRawAvailability.UNSUPPORTED ->
+                "RAW DNG is not advertised by this device; tap to view camera diagnostics"
+            RearRawAvailability.UNKNOWN ->
+                "RAW sensor availability could not be confirmed; tap to inspect camera diagnostics"
         }
     }
 
