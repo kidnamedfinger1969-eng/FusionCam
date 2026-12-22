@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private var flashOn = false
     private var zoomRatio = 1f
     private var exposureIndex = 0
+    private var exposureRequestId = 0
     private var pendingVideoStart = false
     private lateinit var modeButton: Button
     private lateinit var shutterButton: Button
@@ -667,6 +668,8 @@ class MainActivity : ComponentActivity() {
                     zoomSeekBar.progress = (((zoomRatio - zoomState.minZoomRatio) / (zoomState.maxZoomRatio - zoomState.minZoomRatio).coerceAtLeast(0.001f)) * 1000f).toInt().coerceIn(0, 1000)
                     zoomLabel.text = String.format(Locale.US, "%.1f×", zoomRatio)
                 }
+                // Invalidate callbacks from adjustments made against the previous camera binding.
+                exposureRequestId++
                 val exposureState = camera?.cameraInfo?.exposureState
                 val range = exposureState?.exposureCompensationRange
                 val previousExposureEv = exposureIndex * exposureStepEv
@@ -1181,13 +1184,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setExposure(index: Int) {
-        val state = camera?.cameraInfo?.exposureState ?: return
+        val activeCamera = camera ?: return
+        val state = activeCamera.cameraInfo.exposureState
         val range = state.exposureCompensationRange
         val actual = index.coerceIn(range.lower, range.upper)
-        camera?.cameraControl?.setExposureCompensationIndex(actual)
+        val previousIndex = state.exposureCompensationIndex
+        val requestId = ++exposureRequestId
+
+        // Update the UI immediately while CameraX applies the compensation.
         exposureIndex = actual
         exposureSeekBar.progress = actual - range.lower
         updateExposureLabel()
+
+        val future = activeCamera.cameraControl.setExposureCompensationIndex(actual)
+        future.addListener({
+            val succeeded = runCatching { future.get() }.isSuccess
+            if (!succeeded && requestId == exposureRequestId && camera === activeCamera &&
+                !isFinishing && !isDestroyed
+            ) {
+                // Restore the last camera-confirmed value only for the newest request.
+                exposureIndex = previousIndex.coerceIn(range.lower, range.upper)
+                exposureSeekBar.progress = exposureIndex - range.lower
+                updateExposureLabel()
+                toast("Exposure adjustment could not be applied.")
+            }
+        }, ContextCompat.getMainExecutor(this))
     }
 
     private fun updateExposureLabel() {
