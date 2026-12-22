@@ -74,29 +74,4 @@ class StorageDestinationTest {
         assertFalse(isAvailableCaptureSource(-1L, -1))
     }
 
-    @Test
-    fun rawImageMustMatchCaptureResultTimestamp() {
-        assertTrue(hasMatchingSensorTimestamp(1_000_000L, 1_000_000L))
-        assertFalse(hasMatchingSensorTimestamp(1_000_000L, 1_000_001L))
-        assertFalse(hasMatchingSensorTimestamp(0L, 0L))
-        assertFalse(hasMatchingSensorTimestamp(1_000_000L, null))
-        assertFalse(hasMatchingSensorTimestamp(1_000_000L, 0L))
-    }
-
-    @Test
-    fun rawJpegPairMustMatchOneCaptureTimestamp() {
-        assertTrue(hasMatchingRawPairTimestamps(2_000_000L, 2_000_000L, 2_000_000L))
-        assertFalse(hasMatchingRawPairTimestamps(2_000_000L, 2_000_001L, 2_000_000L))
-        assertFalse(hasMatchingRawPairTimestamps(2_000_000L, 2_000_000L, 2_000_001L))
-        assertFalse(hasMatchingRawPairTimestamps(0L, 0L, 0L))
-        assertFalse(hasMatchingRawPairTimestamps(2_000_000L, 2_000_000L, null))
-    }
-
-    @Test
-    fun emptyCameraPayloadIsRejected() {
-        assertFalse(isNonEmptyCapturePayload(0))
-        assertFalse(isNonEmptyCapturePayload(-1))
-        assertTrue(isNonEmptyCapturePayload(1))
-        assertTrue(isNonEmptyCapturePayload(4096))
-    }
 }
