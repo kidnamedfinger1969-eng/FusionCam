@@ -71,6 +71,8 @@ class MainActivity : ComponentActivity() {
     private var camera: Camera? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var rawCaptureController: RawCamera2CaptureController? = null
+    // CameraX must not rebind until an exclusive Camera2 RAW session has fully closed.
+    private var rawCameraClosing = false
     private var cameraStartRequestId = 0
     private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
@@ -611,7 +613,7 @@ class MainActivity : ComponentActivity() {
     private fun startCamera() {
         // CameraX rebinding must wait for both CameraX still-image writes and
         // the exclusive Camera2 RAW session to release the physical camera.
-        if (photoCaptureInProgress || rawCaptureController != null) return
+        if (photoCaptureInProgress || rawCaptureController != null || rawCameraClosing) return
         if (isFinishing || isDestroyed ||
             !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
             !hasCameraPermission()
@@ -2634,8 +2636,24 @@ class MainActivity : ComponentActivity() {
         // Finish an active recording cleanly when the camera screen leaves foreground.
         recording?.stop()
         // Release an in-flight exclusive Camera2 RAW session when leaving the screen.
-        rawCaptureController?.close()
-        rawCaptureController = null
+        // Defer the next CameraX bind until Camera2 confirms device shutdown; otherwise
+        // a quick app switch/resume can race the old session and leave preview unavailable.
+        rawCaptureController?.let { controller ->
+            rawCaptureController = null
+            rawCameraClosing = true
+            controller.close {
+                runOnUiThread {
+                    rawCameraClosing = false
+                    if (!isFinishing && !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                        ::previewView.isInitialized && previewView.isAttachedToWindow &&
+                        previewView.width > 0 && previewView.height > 0
+                    ) {
+                        startCamera()
+                    }
+                }
+            }
+        }
         // Explicitly release CameraX use cases while the activity is not visible.
         cameraProvider?.unbindAll()
         camera = null
