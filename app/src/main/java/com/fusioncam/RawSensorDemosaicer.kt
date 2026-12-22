@@ -1,9 +1,9 @@
 package com.fusioncam
 
 /**
- * Small, deterministic nearest-sample Bayer demosaicer for a single-channel Bayer
- * RAW mosaic. Input calibration is delegated to RawSensorMosaicReader; this
- * stage only reconstructs missing colour channels.
+ * Deterministic nearest-sample Bayer demosaicer for a single-channel RAW mosaic.
+ * Input calibration is delegated to RawSensorMosaicReader; this stage only
+ * reconstructs missing colour channels.
  *
  * The output is interleaved, linear RGB in the 0..1 range. It is not yet a
  * display-ready image: white balance, camera colour transform, tone mapping,
@@ -33,10 +33,12 @@ internal class RawSensorDemosaicer(
         }
     }
 
+    private data class SampleOffset(val dx: Int, val dy: Int, val distance: Int)
+
     /**
-     * Reconstructs RGB by averaging the nearest available CFA samples for
-     * each missing channel. A 5x5 search handles all four Bayer layouts and
-     * image borders without reading outside the mosaic.
+     * Reconstructs RGB by averaging the nearest available CFA samples.
+     * Candidate offsets are precomputed for the four Bayer pixel parities,
+     * avoiding repeated 5x5 colour searches in the per-pixel hot loop.
      */
     fun demosaic(): RgbImage {
         val width = reader.width
@@ -50,24 +52,21 @@ internal class RawSensorDemosaicer(
             "Demosaiced image is too large for a single JVM array."
         }
 
-        // Keep only the rows needed by the 5x5 neighbourhood. A full-frame
-        // FloatArray + ByteArray cache costs another five bytes per sensor
-        // pixel; on a 12 MP phone image that is roughly 60 MiB of extra peak
-        // memory. A five-row ring preserves the same one-time calibration
-        // while keeping scratch memory proportional to image width.
+        // Build the nearest CFA offsets once per parity/channel. At most a
+        // handful of candidates are visited for ordinary interior pixels.
+        val candidates = buildCandidateOffsets()
+        // A five-row ring keeps scratch memory proportional to image width
+        // rather than retaining a second full-frame mosaic and colour map.
         val ringHeight = minOf(height, SEARCH_RADIUS * 2 + 1)
         val ringSize = width.toLong() * ringHeight.toLong()
         require(ringSize <= Int.MAX_VALUE) { "RAW row cache is too large for a single JVM array." }
         val mosaicRows = FloatArray(ringSize.toInt())
-        val colourRows = ByteArray(ringSize.toInt())
         var nextRowToLoad = 0
 
         fun loadRow(row: Int) {
             val slotOffset = (row % ringHeight) * width
             for (x in 0 until width) {
-                val index = slotOffset + x
-                mosaicRows[index] = reader.normalizedSampleAt(x, row)
-                colourRows[index] = reader.colorAt(x, row).ordinal.toByte()
+                mosaicRows[slotOffset + x] = reader.normalizedSampleAt(x, row)
             }
         }
 
@@ -78,54 +77,58 @@ internal class RawSensorDemosaicer(
                 loadRow(nextRowToLoad)
                 nextRowToLoad++
             }
+            val parityRow = (y and 1) * 2
             for (x in 0 until width) {
                 val offset = (y * width + x) * 3
-                output[offset] = interpolate(x, y, RawSensorMosaicReader.SiteColor.RED, mosaicRows, colourRows, ringHeight)
-                output[offset + 1] = interpolate(x, y, RawSensorMosaicReader.SiteColor.GREEN, mosaicRows, colourRows, ringHeight)
-                output[offset + 2] = interpolate(x, y, RawSensorMosaicReader.SiteColor.BLUE, mosaicRows, colourRows, ringHeight)
+                val siteCandidates = candidates[parityRow + (x and 1)]
+                output[offset] = interpolate(x, y, siteCandidates[RawSensorMosaicReader.SiteColor.RED.ordinal], mosaicRows, ringHeight)
+                output[offset + 1] = interpolate(x, y, siteCandidates[RawSensorMosaicReader.SiteColor.GREEN.ordinal], mosaicRows, ringHeight)
+                output[offset + 2] = interpolate(x, y, siteCandidates[RawSensorMosaicReader.SiteColor.BLUE.ordinal], mosaicRows, ringHeight)
             }
         }
         return RgbImage(width, height, output)
     }
 
+    private fun buildCandidateOffsets(): Array<Array<Array<SampleOffset>>> =
+        Array(4) { parity ->
+            val parityX = parity and 1
+            val parityY = parity shr 1
+            Array(RawSensorMosaicReader.SiteColor.values().size) { targetIndex ->
+                val target = RawSensorMosaicReader.SiteColor.values()[targetIndex]
+                val offsets = ArrayList<SampleOffset>(8)
+                for (dy in -SEARCH_RADIUS..SEARCH_RADIUS) {
+                    for (dx in -SEARCH_RADIUS..SEARCH_RADIUS) {
+                        if (reader.colorAt((parityX + dx) and 1, (parityY + dy) and 1) == target) {
+                            offsets.add(SampleOffset(dx, dy, dx * dx + dy * dy))
+                        }
+                    }
+                }
+                offsets.sortedBy { it.distance }.toTypedArray()
+            }
+        }
+
     private fun interpolate(
         x: Int,
         y: Int,
-        target: RawSensorMosaicReader.SiteColor,
+        candidates: Array<SampleOffset>,
         mosaicRows: FloatArray,
-        colourRows: ByteArray,
         ringHeight: Int
     ): Float {
         var nearestDistance = Int.MAX_VALUE
         var sum = 0f
         var count = 0
-        val left = maxOf(0, x - SEARCH_RADIUS)
-        val right = minOf(reader.width - 1, x + SEARCH_RADIUS)
-        val top = maxOf(0, y - SEARCH_RADIUS)
-        val bottom = minOf(reader.height - 1, y + SEARCH_RADIUS)
+        for (candidate in candidates) {
+            if (candidate.distance > nearestDistance) break
+            val sampleX = x + candidate.dx
+            val sampleY = y + candidate.dy
+            if (sampleX !in 0 until reader.width || sampleY !in 0 until reader.height) continue
 
-        for (sampleY in top..bottom) {
+            if (nearestDistance == Int.MAX_VALUE) nearestDistance = candidate.distance
             val rowOffset = (sampleY % ringHeight) * reader.width
-            var sampleIndex = rowOffset + left
-            for (sampleX in left..right) {
-                if (colourRows[sampleIndex].toInt() == target.ordinal) {
-                    val dx = sampleX - x
-                    val dy = sampleY - y
-                    val distance = dx * dx + dy * dy
-                    if (distance < nearestDistance) {
-                        nearestDistance = distance
-                        sum = mosaicRows[sampleIndex]
-                        count = 1
-                    } else if (distance == nearestDistance) {
-                        sum += mosaicRows[sampleIndex]
-                        count++
-                    }
-                }
-                sampleIndex++
-            }
+            sum += mosaicRows[rowOffset + sampleX]
+            count++
         }
-
-        check(count > 0) { "No $target CFA samples are available near ($x, $y)." }
+        check(count > 0) { "No CFA samples are available near ($x, $y)." }
         return sum / count
     }
 
