@@ -284,12 +284,17 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(10))
         }
-        flashButton = pill("FLASH OFF") { cycleFlash() }
+        flashButton = pill("FLASH OFF") { cycleFlash() }.apply {
+            contentDescription = "Turn flash on"
+        }
         val title = text("FUSIONCAM", 15f, Color.WHITE).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.12f
         }
-        val switch = pill("↺") { switchCamera() }.apply { textSize = 22f }
+        val switch = pill("↺") { switchCamera() }.apply {
+            textSize = 22f
+            contentDescription = "Switch between front and rear cameras"
+        }
         top.addView(flashButton, LinearLayout.LayoutParams(0, dp(44), 1f))
         top.addView(title, LinearLayout.LayoutParams(0, dp(44), 1.4f))
         top.addView(switch, LinearLayout.LayoutParams(0, dp(44), 1f))
@@ -1183,6 +1188,12 @@ class MainActivity : ComponentActivity() {
         }
         flashOn = !flashOn
         flashButton.text = if (videoMode) { if (flashOn) "TORCH ON" else "TORCH OFF" } else { if (flashOn) "FLASH ON" else "FLASH OFF" }
+        flashButton.contentDescription = when {
+            videoMode && flashOn -> "Turn torch off"
+            videoMode -> "Turn torch on"
+            flashOn -> "Turn flash off"
+            else -> "Turn flash on"
+        }
         imageCapture?.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
     }
