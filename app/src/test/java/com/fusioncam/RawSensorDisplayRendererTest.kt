@@ -6,6 +6,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RawSensorDisplayRendererTest {
+    private fun testDemosaicer(width: Int = 4, height: Int = 2): RawSensorDemosaicer {
+        val bytes = ByteArray(width * height * 2)
+        for (index in 0 until width * height) {
+            val sample = 2048
+            bytes[index * 2] = (sample and 0xff).toByte()
+            bytes[index * 2 + 1] = (sample shr 8).toByte()
+        }
+        val format = RawSensorFormat(
+            pixelArrayWidth = width,
+            pixelArrayHeight = height,
+            activeArrayLeft = 0,
+            activeArrayTop = 0,
+            activeArrayRight = width,
+            activeArrayBottom = height,
+            colorFilterArrangement = android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            blackLevelOffsets = listOf(0, 0, 0, 0),
+            whiteLevel = 4095,
+            rawOutputWidth = width,
+            rawOutputHeight = height
+        )
+        val frame = RawVideoFrameBuffer.Frame(
+            timestampNs = 1L,
+            data = bytes,
+            width = width,
+            height = height,
+            rowStride = width * 2,
+            pixelStride = 2,
+            sensorFormat = format
+        )
+        return RawSensorDemosaicer(RawSensorMosaicReader(frame))
+    }
+
     @Test
     fun returnsOpaqueArgbForEveryPixel() {
         val image = RawSensorDemosaicer.RgbImage(2, 1, floatArrayOf(
@@ -199,5 +231,74 @@ class RawSensorDisplayRendererTest {
 
         assertArrayEquals(expected, actual)
     }
+
+
+    @Test
+    fun fullSizeThumbnailMatchesTheExistingFullResolutionRenderer() {
+        val demosaicer = testDemosaicer()
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 1L,
+            exposureTimeNs = null,
+            sensitivityIso = null,
+            frameDurationNs = null,
+            rollingShutterSkewNs = null,
+            aperture = null,
+            focalLengthMm = null,
+            aeState = null,
+            afState = null,
+            awbState = null,
+            colorCorrectionGains = listOf(1.8f, 1f, 1.2f, 1.4f),
+            colorCorrectionTransform = listOf(
+                1.1f, 0.05f, 0f,
+                0f, 0.95f, 0.05f,
+                0.02f, 0f, 1.05f
+            )
+        )
+        val expected = RawSensorDisplayRenderer.renderArgb(
+            demosaicer.demosaic(), 0.5f, metadata
+        )
+        val actual = RawSensorDisplayRenderer.renderThumbnail(
+            demosaicer, maxDimension = 4, exposureCompensationEv = 0.5f,
+            metadata = metadata
+        )
+
+        assertEquals(4, actual.width)
+        assertEquals(2, actual.height)
+        assertArrayEquals(expected, actual.pixels)
+    }
+
+    @Test
+    fun thumbnailCapsLongestEdgeWithoutUpscalingOrLargeIntermediateImage() {
+        val demosaicer = testDemosaicer()
+        val thumbnail = RawSensorDisplayRenderer.renderThumbnail(
+            demosaicer, maxDimension = 2
+        )
+
+        assertEquals(2, thumbnail.width)
+        assertEquals(1, thumbnail.height)
+        assertEquals(2, thumbnail.pixels.size)
+        assertTrue(thumbnail.pixels.all { it ushr 24 == 0xFF })
+
+        val largerLimit = RawSensorDisplayRenderer.renderThumbnail(
+            demosaicer, maxDimension = 100
+        )
+        assertEquals(4, largerLimit.width)
+        assertEquals(2, largerLimit.height)
+    }
+
+    @Test
+    fun rejectsNonPositiveThumbnailDimensionsAndInvalidExposure() {
+        val demosaicer = testDemosaicer()
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorDisplayRenderer.renderThumbnail(demosaicer, maxDimension = 0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorDisplayRenderer.renderThumbnail(
+                demosaicer, maxDimension = 2,
+                exposureCompensationEv = Float.NaN
+            )
+        }
+    }
+
 
 }
