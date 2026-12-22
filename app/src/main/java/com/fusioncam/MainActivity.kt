@@ -1563,7 +1563,10 @@ class MainActivity : ComponentActivity() {
                     "WHITE BALANCE MODE · VERIFY WITH TEST PHOTO",
                     0,
                     whiteBalanceOptions.lastIndex,
-                    0
+                    CameraManualControlSupport.defaultWhiteBalanceIndex(
+                        whiteBalanceOptions,
+                        CaptureRequest.CONTROL_AWB_MODE_AUTO
+                    )
                 ) { value -> whiteBalanceOptions[value].first }
             }
 
