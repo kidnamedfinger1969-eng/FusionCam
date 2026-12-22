@@ -55,6 +55,66 @@ internal object RawSensorDisplayRenderer {
         return output
     }
 
+    /**
+     * Renders directly from the demosaicer's reusable RGB row buffer. Peak
+     * processing memory is reduced by avoiding a full-frame 12-byte/pixel
+     * FloatArray; only the final ARGB image and small row caches remain.
+     */
+    fun renderArgb(
+        demosaicer: RawSensorDemosaicer,
+        exposureCompensationEv: Float = 0f,
+        metadata: RawCaptureMetadata? = null
+    ): IntArray {
+        require(exposureCompensationEv.isFinite()) {
+            "Exposure compensation must be finite."
+        }
+        val exposureScale = Math.pow(2.0, exposureCompensationEv.toDouble()).toFloat()
+        require(exposureScale.isFinite() && exposureScale > 0f) {
+            "Exposure compensation is outside the supported numeric range."
+        }
+        val width = demosaicerWidth(demosaicer)
+        val height = demosaicerHeight(demosaicer)
+        val output = IntArray(width * height)
+        val transform = RawSensorLinearColorPipeline.transformFor(metadata)
+        val matrix = transform?.matrix
+        val redScale = transform?.redScale ?: 1f
+        val blueScale = transform?.blueScale ?: 1f
+
+        demosaicer.forEachRgbRow { y, row ->
+            var source = 0
+            val outputOffset = y * width
+            for (x in 0 until width) {
+                val sourceRed = row[source] * redScale
+                val sourceGreen = row[source + 1]
+                val sourceBlue = row[source + 2] * blueScale
+                val red: Float
+                val green: Float
+                val blue: Float
+                if (matrix == null) {
+                    red = sourceRed
+                    green = sourceGreen
+                    blue = sourceBlue
+                } else {
+                    red = matrix[0] * sourceRed + matrix[1] * sourceGreen + matrix[2] * sourceBlue
+                    green = matrix[3] * sourceRed + matrix[4] * sourceGreen + matrix[5] * sourceBlue
+                    blue = matrix[6] * sourceRed + matrix[7] * sourceGreen + matrix[8] * sourceBlue
+                }
+                output[outputOffset + x] = (0xFF shl 24) or
+                    (encode(red * exposureScale) shl 16) or
+                    (encode(green * exposureScale) shl 8) or
+                    encode(blue * exposureScale)
+                source += 3
+            }
+        }
+        return output
+    }
+
+    private fun demosaicerWidth(demosaicer: RawSensorDemosaicer): Int =
+        demosaicer.imageWidth
+
+    private fun demosaicerHeight(demosaicer: RawSensorDemosaicer): Int =
+        demosaicer.imageHeight
+
     private fun encode(linear: Float): Int {
         // Sensor data can contain invalid samples after a damaged or unusual
         // RAW buffer. Keep them deterministic: NaN/negative values become
