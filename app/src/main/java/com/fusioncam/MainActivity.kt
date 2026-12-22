@@ -922,7 +922,6 @@ class MainActivity : ComponentActivity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     shutterButton.isEnabled = true
                     shutterButton.text = ""
-                    externalPhotoFile?.delete()
                     toast("Photo failed: ${exception.message}")
                     if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
                 }
