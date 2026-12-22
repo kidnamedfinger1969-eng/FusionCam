@@ -1111,14 +1111,21 @@ class MainActivity : ComponentActivity() {
                         val savedUri = result.savedUri
                         val resolver = contentResolver
                         val processingCache = cacheDir
+                        // Snapshot the user's setting for this exposure; a later UI change
+                        // must not alter the quality of a photo already being processed.
+                        val jpegOutputQuality = selectedJpegQuality
                         try {
                             storageExecutor.execute {
                                 val enhanced = try {
                                     when {
                                         externalPhotoFile != null ->
-                                            GeneralPhotoProcessor.processFileInPlace(externalPhotoFile, processingCache)
+                                            GeneralPhotoProcessor.processFileInPlace(
+                                                externalPhotoFile, processingCache, jpegOutputQuality
+                                            )
                                         savedUri != null ->
-                                            GeneralPhotoProcessor.processUriInPlace(resolver, savedUri, processingCache)
+                                            GeneralPhotoProcessor.processUriInPlace(
+                                                resolver, savedUri, processingCache, jpegOutputQuality
+                                            )
                                         else -> false
                                     }
                                 } catch (_: Exception) {
