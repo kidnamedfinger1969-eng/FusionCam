@@ -1222,6 +1222,7 @@ class MainActivity : ComponentActivity() {
         modeButton.contentDescription = if (videoMode) "Video mode. Double tap to switch to photo mode." else "Photo mode. Double tap to switch to video mode."
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
+        videoToolsRow.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoFpsButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoPauseButton.visibility = if (videoMode) View.VISIBLE else View.GONE
