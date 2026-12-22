@@ -36,6 +36,19 @@ internal object RawSensorProcessingPipeline {
         return rgbRowBytes + argbBytes + rowCacheBytes + fixedAndInputBytes
     }
 
+    /** Rejects an input before a full-size RAW copy or output allocation. */
+    internal fun requireFrameWithinProcessingBudget(
+        width: Int,
+        height: Int,
+        inputBytes: Int
+    ) {
+        val estimatedBytes = estimatePeakWorkingSetBytes(width, height, inputBytes)
+        require(estimatedBytes <= MAX_ESTIMATED_WORKING_SET_BYTES) {
+            "RAW frame exceeds the safe still-processing memory budget of " +
+                "$MAX_ESTIMATED_WORKING_SET_BYTES bytes."
+        }
+    }
+
     fun renderDisplayArgb(
         frame: RawVideoFrameBuffer.Frame,
         exposureCompensationEv: Float = 0f
@@ -47,15 +60,7 @@ internal object RawSensorProcessingPipeline {
         require(pixelCount <= MAX_PROCESSING_PIXELS) {
             "RAW frame exceeds the safe still-processing limit of $MAX_PROCESSING_PIXELS pixels."
         }
-        val estimatedBytes = estimatePeakWorkingSetBytes(
-            frame.width,
-            frame.height,
-            frame.data.size
-        )
-        require(estimatedBytes <= MAX_ESTIMATED_WORKING_SET_BYTES) {
-            "RAW frame exceeds the safe still-processing memory budget of " +
-                "$MAX_ESTIMATED_WORKING_SET_BYTES bytes."
-        }
+        requireFrameWithinProcessingBudget(frame.width, frame.height, frame.data.size)
         val mosaic = RawSensorMosaicReader(frame)
         val demosaicer = RawSensorDemosaicer(mosaic)
         // Demosaic and colour-correct one row at a time. This removes the
