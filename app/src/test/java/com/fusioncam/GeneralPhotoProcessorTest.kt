@@ -6,6 +6,15 @@ import org.junit.Test
 
 class GeneralPhotoProcessorTest {
     @Test
+    fun preservesSelectedJpegQualityAndClampsInvalidValues() {
+        assertEquals(100, GeneralPhotoProcessor.normalizeJpegQuality(100))
+        assertEquals(95, GeneralPhotoProcessor.normalizeJpegQuality(95))
+        assertEquals(85, GeneralPhotoProcessor.normalizeJpegQuality(85))
+        assertEquals(1, GeneralPhotoProcessor.normalizeJpegQuality(0))
+        assertEquals(100, GeneralPhotoProcessor.normalizeJpegQuality(101))
+    }
+
+    @Test
     fun keepsAlphaAndProducesValidChannelValues() {
         val result = GeneralPhotoProcessor.enhancePixelForTest(
             center = 0x7f7890a8,
