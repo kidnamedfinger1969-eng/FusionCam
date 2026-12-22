@@ -67,4 +67,17 @@ internal object CameraManualControlSupport {
     ): Int = options.indexOfFirst { it.second == autoMode }.let { index ->
         if (index >= 0) index else 0
     }
+
+    /**
+     * Restores a saved preset only when the active camera still advertises it.
+     * If a lens does not support the saved mode, fall back to AUTO (or the
+     * first advertised option) rather than selecting an invalid picker index.
+     */
+    fun whiteBalanceIndex(
+        options: List<Pair<String, Int>>,
+        preferredMode: Int,
+        autoMode: Int
+    ): Int = options.indexOfFirst { it.second == preferredMode }.let { index ->
+        if (index >= 0) index else defaultWhiteBalanceIndex(options, autoMode)
+    }
 }
