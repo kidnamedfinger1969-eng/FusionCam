@@ -210,6 +210,43 @@ class RawVideoFrameBufferTest {
     }
 
     @Test
+    fun acceptsPlaneWithoutTrailingPixelPaddingOnFinalRow() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 32)
+        // Two 16-bit samples four bytes apart. Each row needs six bytes,
+        // not eight: no padding is required after the final sample.
+        val bytes = ByteArray(12)
+        assertTrue(buffer.offerOwned(
+            timestampNs = 9L,
+            ownedBytes = bytes,
+            width = 2,
+            height = 2,
+            rowStride = 6,
+            pixelStride = 4
+        ))
+        assertEquals(1, buffer.stats().queuedFrames)
+        assertEquals(12L, buffer.stats().queuedBytes)
+        buffer.close()
+    }
+
+    @Test
+    fun rejectsPlaneMissingFinalSampleBytesEvenWithoutTrailingPadding() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 32)
+        // The second row starts at byte 6, but its final 16-bit sample
+        // would end at byte 12; byte 11 is the last available byte.
+        assertFalse(buffer.offerOwned(
+            timestampNs = 10L,
+            ownedBytes = ByteArray(11),
+            width = 2,
+            height = 2,
+            rowStride = 6,
+            pixelStride = 4
+        ))
+        assertEquals(1L, buffer.stats().rejectedFrames)
+        assertEquals(0, buffer.stats().queuedFrames)
+        buffer.close()
+    }
+
+    @Test
     fun acceptsMetadataFreeFramesForGenericBufferUsers() {
         val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 8)
         assertTrue(buffer.offer(1L, byteArrayOf(1, 2, 3)))
