@@ -1394,7 +1394,7 @@ class MainActivity : ComponentActivity() {
             if (!manualExposureSupported && !manualFocusSupported && !whiteBalanceSupported) {
                 val report = buildRearCameraCapabilityReport(manager, cameraId)
                 val reportView = TextView(this).apply {
-                    text = "This camera does not advertise manual ISO/shutter, manual focus, or selectable white balance through Camera2. The sensor ranges below do not prove that these controls can be changed.\\n\\nThe main exposure slider remains available for automatic exposure compensation. Detailed request-key information follows.\\n\\n$report"
+                    text = "This camera does not advertise manual ISO/shutter, manual focus, or selectable white balance through Camera2. The sensor ranges below do not prove that these controls can be changed.\n\nThe main exposure slider remains available for automatic exposure compensation. Detailed request-key information follows.\n\n$report"
                     textSize = 12f
                     setTextColor(Color.WHITE)
                     setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
