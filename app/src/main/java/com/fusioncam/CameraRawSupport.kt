@@ -33,7 +33,7 @@ internal object CameraRawSupport {
         if (probes.isEmpty()) return RearRawAvailability.UNKNOWN
         if (probes.any {
                 it.querySucceeded && it.isRearCamera == true &&
-                    hasUsableRearRaw(it.isRearCamera, it.rawCapabilityAdvertised, it.rawOutputSizeCount)
+                    hasUsableRearRaw(true, it.rawCapabilityAdvertised, it.rawOutputSizeCount)
             }
         ) return RearRawAvailability.AVAILABLE
         if (probes.any { !it.querySucceeded || it.isRearCamera == null }) {
