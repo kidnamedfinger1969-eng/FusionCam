@@ -1719,7 +1719,7 @@ class MainActivity : ComponentActivity() {
                 addStatusCard(
                     "MANUAL ISO + SHUTTER",
                     "NOT AVAILABLE",
-                    "This Galaxy A54 firmware does not expose the Camera2 manual-sensor request controls to FusionCam. Automatic exposure remains active; use exposure compensation instead.",
+                    "This camera firmware does not expose the Camera2 manual-sensor request controls to FusionCam. Automatic exposure remains active; use exposure compensation instead.",
                     false
                 )
             }
@@ -1744,6 +1744,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            var whiteBalancePicker: NumberPicker? = null
             if (whiteBalanceSupported) {
                 addSection("WHITE BALANCE")
                 addStatusCard(
@@ -1761,7 +1762,7 @@ class MainActivity : ComponentActivity() {
                     topMargin = dpForPro(5)
                     bottomMargin = dpForPro(5)
                 })
-                val whiteBalancePicker = addPicker(
+                whiteBalancePicker = addPicker(
                     "SELECT WHITE BALANCE",
                     0,
                     whiteBalanceOptions.lastIndex,
@@ -1887,7 +1888,7 @@ class MainActivity : ComponentActivity() {
                                     appliedSettings.add("shutter ${shutter / 1_000_000} ms")
                                 }
                                 if (whiteBalanceSupported && whiteBalancePicker != null) {
-                                    val selected = whiteBalanceOptions[whiteBalancePicker.value]
+                                    val selected = whiteBalanceOptions[whiteBalancePicker!!.value]
                                     optionsBuilder.setCaptureRequestOption(
                                         CaptureRequest.CONTROL_AWB_MODE,
                                         selected.second
