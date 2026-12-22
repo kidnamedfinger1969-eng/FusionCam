@@ -680,6 +680,7 @@ class MainActivity : ComponentActivity() {
                 if (zoomState != null) {
                     val zoomRange = CameraZoomRange.create(zoomState.minZoomRatio, zoomState.maxZoomRatio)
                     if (zoomRange != null) {
+                        zoomSeekBar.isEnabled = true
                         zoomRatio = zoomRange.clamp(zoomRatio) ?: zoomRange.minimum
                         camera?.cameraControl?.setZoomRatio(zoomRatio)
                         zoomSeekBar.progress = zoomRange.progressFor(zoomRatio)
