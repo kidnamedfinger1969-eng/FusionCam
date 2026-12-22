@@ -140,7 +140,11 @@ internal class RawSensorMosaicReader(
                     (calibration.whiteByPosition[position] - calibration.blackByPosition[position]))
                     .coerceIn(0f, 1f)
             } else {
-                val channel = dynamicBlackLevelChannelAt(x, y)
+                val channel = when (siteColorAtParity(x, y)) {
+                    SiteColor.RED -> 0
+                    SiteColor.GREEN -> if (y % 2 == 0) 1 else 2
+                    SiteColor.BLUE -> 3
+                }
                 val dynamicBlack = dynamicBlackLevels?.get(channel)
                     ?.takeIf { it.isFinite() && it >= 0f }
                 val staticBlack = frame.sensorFormat?.blackLevelOffsets
