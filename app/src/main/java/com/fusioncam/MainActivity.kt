@@ -558,9 +558,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startCamera() {
-        // Central guard: every camera rebind unbinds the active use cases.
-        // Keep the current ImageCapture alive until its save/error callback.
-        if (photoCaptureInProgress) return
+        // CameraX rebinding must wait for both CameraX still-image writes and
+        // the exclusive Camera2 RAW session to release the physical camera.
+        if (photoCaptureInProgress || rawCaptureController != null) return
         if (isFinishing || isDestroyed ||
             !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
             !hasCameraPermission()
@@ -886,8 +886,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleMode() {
-        if (photoCaptureInProgress) {
-            toast("Wait for the current photo to finish before changing modes.")
+        if (photoCaptureInProgress || rawCaptureController != null) {
+            toast("Wait for the current camera capture to finish before changing modes.")
             return
         }
         cancelPendingTimer()
@@ -949,8 +949,8 @@ class MainActivity : ComponentActivity() {
         if (videoMode) return
         // ImageCapture is rebound to apply a new JPEG quality. Never unbind
         // the active use cases while a still image is being written.
-        if (photoCaptureInProgress) {
-            toast("Wait for the current photo to finish before changing quality.")
+        if (photoCaptureInProgress || rawCaptureController != null) {
+            toast("Wait for the current camera capture to finish before changing quality.")
             return
         }
         selectedJpegQuality = when (selectedJpegQuality) {
@@ -1000,6 +1000,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cycleVideoBitrate() {
+        if (photoCaptureInProgress || rawCaptureController != null) {
+            toast("Wait for the current camera capture to finish before changing bitrate.")
+            return
+        }
         if (recording != null) {
             toast("Stop recording before changing bitrate.")
             return
@@ -1020,6 +1024,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cycleVideoQuality() {
+        if (photoCaptureInProgress || rawCaptureController != null) {
+            toast("Wait for the current camera capture to finish before changing video quality.")
+            return
+        }
         if (recording != null) {
             toast("Stop recording before changing video quality.")
             return
@@ -1049,8 +1057,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun switchCamera() {
-        if (photoCaptureInProgress) {
-            toast("Wait for the current photo to finish before switching cameras.")
+        if (photoCaptureInProgress || rawCaptureController != null) {
+            toast("Wait for the current camera capture to finish before switching cameras.")
             return
         }
         cancelPendingTimer()
