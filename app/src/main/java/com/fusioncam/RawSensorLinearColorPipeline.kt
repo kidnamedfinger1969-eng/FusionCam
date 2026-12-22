@@ -18,7 +18,7 @@ internal object RawSensorLinearColorPipeline {
     fun transformFor(metadata: RawCaptureMetadata?): Transform? {
         val gains = metadata?.colorCorrectionGains?.takeIf(::hasUsableGains)
         val matrixValues = metadata?.colorCorrectionTransform
-            ?.takeIf { it.size == 9 && it.all(Float::isFinite) }
+            ?.takeIf(::hasUsableColorMatrix)
         val greenGain = gains?.let { it[1] * 0.5f + it[2] * 0.5f } ?: 1f
         val redScale = gains?.let { it[0] / greenGain } ?: 1f
         val blueScale = gains?.let { it[3] / greenGain } ?: 1f
@@ -58,6 +58,31 @@ internal object RawSensorLinearColorPipeline {
             }
         }
         return RawSensorDemosaicer.RgbImage(image.width, image.height, output)
+    }
+
+    /**
+     * A finite but singular HAL matrix collapses one or more colour dimensions
+     * and can turn an otherwise valid RAW image black or monochrome. Normalize
+     * before taking the determinant so large finite coefficients cannot
+     * overflow the validation math.
+     */
+    private fun hasUsableColorMatrix(values: List<Float>): Boolean {
+        if (values.size != 9 || values.any { !it.isFinite() }) return false
+        val scale = values.maxOf { kotlin.math.abs(it) }
+        if (scale == 0f || !scale.isFinite()) return false
+        val a = values[0] / scale
+        val b = values[1] / scale
+        val c = values[2] / scale
+        val d = values[3] / scale
+        val e = values[4] / scale
+        val f = values[5] / scale
+        val g = values[6] / scale
+        val h = values[7] / scale
+        val i = values[8] / scale
+        val determinant = a * (e * i - f * h) -
+            b * (d * i - f * g) +
+            c * (d * h - e * g)
+        return determinant.isFinite() && kotlin.math.abs(determinant) > 1e-8f
     }
 
     private fun hasUsableGains(gains: List<Float>): Boolean {
