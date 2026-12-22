@@ -166,3 +166,19 @@ internal fun isNonEmptyCapturePayload(byteCount: Int): Boolean = byteCount > 0
 internal fun hasMatchingSensorTimestamp(imageTimestampNs: Long, resultTimestampNs: Long?): Boolean =
     imageTimestampNs > 0L && resultTimestampNs != null &&
         resultTimestampNs > 0L && imageTimestampNs == resultTimestampNs
+
+/**
+ * A matched RAW/JPEG pair is valid only when both delivered images and the
+ * completed capture result carry the same positive sensor timestamp.
+ */
+internal fun hasMatchingRawPairTimestamps(
+    rawTimestampNs: Long,
+    jpegTimestampNs: Long,
+    resultTimestampNs: Long?
+): Boolean =
+    rawTimestampNs > 0L &&
+        jpegTimestampNs > 0L &&
+        resultTimestampNs != null &&
+        resultTimestampNs > 0L &&
+        rawTimestampNs == jpegTimestampNs &&
+        rawTimestampNs == resultTimestampNs
