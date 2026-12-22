@@ -1599,12 +1599,10 @@ class MainActivity : ComponentActivity() {
             // devices whose camera HAL exposes many output sizes.
             val sizeChoices = rawSizes.distinctBy { it.width to it.height }
             val sizeLabels = sizeChoices.map { size ->
-                val pixelCount = size.width.toLong() * size.height.toLong()
-                val megapixels = pixelCount / 1_000_000.0
-                // RAW_SENSOR samples are represented as 16-bit values. This is
-                // only the sample payload estimate; row padding and JPEG buffers
-                // make actual peak memory use higher.
-                val sampleMegabytes = pixelCount * 2L / (1024L * 1024L)
+                val megapixels = size.width.toLong() * size.height.toLong() / 1_000_000.0
+                // Conservative 16-bit sample payload estimate; row padding,
+                // JPEG and camera buffers make actual peak memory use higher.
+                val sampleMegabytes = estimateRawSampleMemoryMiB(size.width, size.height) ?: 0L
                 "${size.width} × ${size.height} · ${String.format(Locale.US, "%.1f MP", megapixels)} · ~${sampleMegabytes} MB"
             }
             val chars = manager.getCameraCharacteristics(rawCameraId)
