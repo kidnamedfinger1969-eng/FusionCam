@@ -284,8 +284,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Keep zoom presets inside the control panel so they never overlap its bottom controls.
-        panel.addView(zoomChoices, LinearLayout.LayoutParams(-2, dp(38)))
+        // Keep the presets on one horizontally scrollable row on narrow screens.
+        val zoomScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(zoomChoices, android.widget.HorizontalScrollView.LayoutParams(-2, dp(38)))
+        }
+        panel.addView(zoomScroll, LinearLayout.LayoutParams(-1, dp(38)))
         zoomLabel = text("1.0×", 12f, Color.WHITE)
         zoomLabel.alpha = 0.9f
         panel.addView(zoomLabel)
