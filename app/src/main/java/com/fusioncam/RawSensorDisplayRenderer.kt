@@ -3,15 +3,16 @@ package com.fusioncam
 /**
  * Converts linear camera RGB into display-referred 8-bit sRGB pixels.
  *
- * This is a deliberately small final-stage renderer: exposure is applied in
- * linear light, an ACES-style fitted curve rolls highlights off, and the
- * sRGB transfer function encodes the result. It does not claim to reproduce
- * Samsung's proprietary image pipeline or replace sensor-specific tuning.
+ * Exposure and optional per-frame white-balance/colour correction are applied
+ * in linear light, an ACES-style fitted curve rolls highlights off, and the
+ * sRGB transfer function encodes the result. The optional colour transform is
+ * fused into this output pass to avoid a second full-frame FloatArray.
  */
 internal object RawSensorDisplayRenderer {
     fun renderArgb(
         image: RawSensorDemosaicer.RgbImage,
-        exposureCompensationEv: Float = 0f
+        exposureCompensationEv: Float = 0f,
+        metadata: RawCaptureMetadata? = null
     ): IntArray {
         require(exposureCompensationEv.isFinite()) {
             "Exposure compensation must be finite."
@@ -21,15 +22,34 @@ internal object RawSensorDisplayRenderer {
             "Exposure compensation is outside the supported numeric range."
         }
 
+        val transform = RawSensorLinearColorPipeline.transformFor(metadata)
+        val matrix = transform?.matrix
+        val redScale = transform?.redScale ?: 1f
+        val blueScale = transform?.blueScale ?: 1f
         val output = IntArray(image.width * image.height)
         var source = 0
         for (pixel in output.indices) {
-            val red = encode(image.pixels[source] * exposureScale)
-            val green = encode(image.pixels[source + 1] * exposureScale)
-            val blue = encode(image.pixels[source + 2] * exposureScale)
+            val sourceRed = image.pixels[source] * redScale
+            val sourceGreen = image.pixels[source + 1]
+            val sourceBlue = image.pixels[source + 2] * blueScale
+            val red: Float
+            val green: Float
+            val blue: Float
+            if (matrix == null) {
+                red = sourceRed
+                green = sourceGreen
+                blue = sourceBlue
+            } else {
+                red = matrix[0] * sourceRed + matrix[1] * sourceGreen + matrix[2] * sourceBlue
+                green = matrix[3] * sourceRed + matrix[4] * sourceGreen + matrix[5] * sourceBlue
+                blue = matrix[6] * sourceRed + matrix[7] * sourceGreen + matrix[8] * sourceBlue
+            }
+            val encodedRed = encode(red * exposureScale)
+            val encodedGreen = encode(green * exposureScale)
+            val encodedBlue = encode(blue * exposureScale)
             output[pixel] = (0xFF shl 24) or
-                (red shl 16) or
-                (green shl 8) or blue
+                (encodedRed shl 16) or
+                (encodedGreen shl 8) or encodedBlue
             source += 3
         }
         return output
