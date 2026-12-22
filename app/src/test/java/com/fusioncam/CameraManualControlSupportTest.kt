@@ -1,5 +1,7 @@
 package com.fusioncam
 
+import android.hardware.camera2.CaptureRequest
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,4 +77,28 @@ class CameraManualControlSupportTest {
     fun emptyWhiteBalanceOptionsUseSafeZeroIndex() {
         assertEquals(0, CameraManualControlSupport.defaultWhiteBalanceIndex(emptyList(), 1))
     }
+    @Test
+    fun whiteBalanceOptionsExposeOnlyAdvertisedStandardModesInStableOrder() {
+        val available = setOf(
+            CaptureRequest.CONTROL_AWB_MODE_SHADE,
+            CaptureRequest.CONTROL_AWB_MODE_AUTO,
+            CaptureRequest.CONTROL_AWB_MODE_WARM_FLUORESCENT,
+            CaptureRequest.CONTROL_AWB_MODE_TWILIGHT
+        )
+        assertEquals(
+            listOf(
+                "Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO,
+                "Warm fluorescent" to CaptureRequest.CONTROL_AWB_MODE_WARM_FLUORESCENT,
+                "Twilight" to CaptureRequest.CONTROL_AWB_MODE_TWILIGHT,
+                "Shade" to CaptureRequest.CONTROL_AWB_MODE_SHADE
+            ),
+            CameraManualControlSupport.whiteBalanceOptions(available)
+        )
+    }
+
+    @Test
+    fun whiteBalanceOptionsCanBeEmptyWhenNoStandardModeIsAdvertised() {
+        assertTrue(CameraManualControlSupport.whiteBalanceOptions(emptySet()).isEmpty())
+    }
+
 }
