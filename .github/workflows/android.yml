@@ -5,11 +5,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-# Keep only the newest push build active. Rapid development commits should
-# not leave several identical Android test jobs competing for GitHub runners.
+# Newer commits supersede older builds on the same branch. This avoids
+# spending runner time building stale APKs during rapid development.
 concurrency:
   group: fusioncam-android-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
