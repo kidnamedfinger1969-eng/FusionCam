@@ -1,0 +1,60 @@
+package com.fusioncam
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CameraManualControlSupportTest {
+    @Test
+    fun manualExposureRequiresCapabilityRangesAndAllRequestKeys() {
+        assertTrue(
+            CameraManualControlSupport.supportsManualExposure(
+                manualSensorCapability = true,
+                hasIsoRange = true,
+                hasExposureTimeRange = true,
+                hasAeModeKey = true,
+                hasIsoRequestKey = true,
+                hasExposureTimeRequestKey = true
+            )
+        )
+        assertFalse(
+            CameraManualControlSupport.supportsManualExposure(
+                manualSensorCapability = false,
+                hasIsoRange = true,
+                hasExposureTimeRange = true,
+                hasAeModeKey = true,
+                hasIsoRequestKey = true,
+                hasExposureTimeRequestKey = true
+            )
+        )
+        assertFalse(
+            CameraManualControlSupport.supportsManualExposure(
+                manualSensorCapability = true,
+                hasIsoRange = true,
+                hasExposureTimeRange = true,
+                hasAeModeKey = true,
+                hasIsoRequestKey = true,
+                hasExposureTimeRequestKey = false
+            )
+        )
+    }
+
+    @Test
+    fun manualFocusRequiresAUsableLensAndBothFocusRequestKeys() {
+        assertTrue(CameraManualControlSupport.supportsManualFocus(4.5f, true, true, true))
+        assertFalse(CameraManualControlSupport.supportsManualFocus(0f, true, true, true))
+        assertFalse(CameraManualControlSupport.supportsManualFocus(Float.NaN, true, true, true))
+        assertFalse(CameraManualControlSupport.supportsManualFocus(4.5f, false, true, true))
+        assertFalse(CameraManualControlSupport.supportsManualFocus(4.5f, true, false, true))
+        assertFalse(CameraManualControlSupport.supportsManualFocus(4.5f, true, true, false))
+        assertFalse(CameraManualControlSupport.supportsManualFocus(null, true, true, true))
+    }
+
+    @Test
+    fun whiteBalanceRequiresARequestKeyAndAtLeastOneNonAutoMode() {
+        assertTrue(CameraManualControlSupport.supportsSelectableWhiteBalance(true, 1))
+        assertFalse(CameraManualControlSupport.supportsSelectableWhiteBalance(false, 3))
+        assertFalse(CameraManualControlSupport.supportsSelectableWhiteBalance(true, 0))
+        assertFalse(CameraManualControlSupport.supportsSelectableWhiteBalance(true, -1))
+    }
+}
