@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var recordingStatsLabel: TextView
     private lateinit var videoToolsRow: LinearLayout
     private lateinit var photoQualityButton: Button
+    private lateinit var rawCaptureButton: Button
     private lateinit var timerButton: Button
     private var selectedJpegQuality = 100
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -366,12 +367,12 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
         }
         val proCameraButton = pill("PRO CAMERA") { showProCameraCapabilities() }
-        val rawButton = pill("RAW + JPEG") { captureRawDng() }
+        rawCaptureButton = pill("RAW · CHECK DEVICE") { captureRawDng() }
         val storageButton = pill("STORAGE") { showStorageReport() }
         proActions.addView(proCameraButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             marginEnd = dp(3)
         })
-        proActions.addView(rawButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+        proActions.addView(rawCaptureButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             marginStart = dp(3)
             marginEnd = dp(3)
         })
@@ -668,6 +669,7 @@ class MainActivity : ComponentActivity() {
                 videoCapture = VideoCapture.withOutput(recorder)
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
+                refreshRawCaptureButton()
                 val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
                 flashButton.isEnabled = hasFlash
                 if (!hasFlash) {
@@ -1800,6 +1802,37 @@ class MainActivity : ComponentActivity() {
      * represents the whole device. This is a diagnostic foundation only:
      * it does not open a camera or interrupt the active CameraX preview.
      */
+    /**
+     * Labels the RAW control from the capabilities Android actually advertises.
+     * Keep it tappable when unsupported so users can still open the diagnostic report.
+     */
+    private fun refreshRawCaptureButton() {
+        if (!::rawCaptureButton.isInitialized) return
+        val supportsRearRaw = runCatching {
+            val manager = getSystemService(CAMERA_SERVICE) as CameraManager
+            manager.cameraIdList.any { id ->
+                runCatching {
+                    val chars = manager.getCameraCharacteristics(id)
+                    val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
+                        CameraCharacteristics.LENS_FACING_BACK
+                    val hasRawCapability = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                        ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
+                    val hasRawSizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                        ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                        ?.isNotEmpty() == true
+                    isRear && hasRawCapability && hasRawSizes
+                }.getOrDefault(false)
+            }
+        }.getOrDefault(false)
+        rawCaptureButton.text = if (supportsRearRaw) "RAW + JPEG" else "RAW · UNSUPPORTED"
+        rawCaptureButton.alpha = if (supportsRearRaw) 1f else 0.78f
+        rawCaptureButton.contentDescription = if (supportsRearRaw) {
+            "Capture a RAW DNG and matching JPEG"
+        } else {
+            "RAW DNG is not advertised by this device; tap to view camera diagnostics"
+        }
+    }
+
     private fun showRawCapabilities() {
         if (!hasCameraPermission()) {
             toast("Camera permission is required to inspect RAW capabilities.")
