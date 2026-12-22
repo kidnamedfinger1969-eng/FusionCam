@@ -162,13 +162,18 @@ internal class RawVideoFrameBuffer(
         // Validate the final addressed sample, not just the metadata tuple.
         // Camera RAW planes can include row padding, but the stride must still
         // cover every pixel and the byte array must contain the final row.
-        val minimumRowBytes = width.toLong() * pixelStride.toLong()
-        if (rowStride.toLong() < minimumRowBytes) return false
+        // The final pixel does not need trailing pixel-stride padding:
+        // only its sample bytes must be present. For 16-bit RAW samples this
+        // is two bytes; smaller strides remain supported for generic callers.
+        val finalSampleBytes = minOf(pixelStride.toLong(), 2L)
+        val requiredRowBytes = (width.toLong() - 1L) * pixelStride.toLong() +
+            finalSampleBytes
+        if (rowStride.toLong() < requiredRowBytes) return false
         val finalRowOffset = (height.toLong() - 1L) * rowStride.toLong()
         // Compare against the remaining byte count instead of adding the
         // final row width, keeping the bounds check safe from integer overflow.
         if (finalRowOffset > dataSize.toLong()) return false
-        return minimumRowBytes <= dataSize.toLong() - finalRowOffset
+        return requiredRowBytes <= dataSize.toLong() - finalRowOffset
     }
 
     /**
