@@ -367,6 +367,13 @@ internal class RawCamera2CaptureController(
         var dngUri: android.net.Uri? = null
         var jpegUri: android.net.Uri? = null
         try {
+            // Run the same RAW buffer/descriptor checks used by the frame adapter
+            // before DngCreator consumes the original camera-owned Image. This
+            // validates row layout and sensor calibration without duplicating
+            // the full-resolution RAW payload in memory.
+            val sensorFormat = RawSensorFormat.from(chars, Size(image.width, image.height))
+            RawSensorImageAdapter.validateImage(image, sensorFormat)
+
             val savedDngUri = RawDngWriter.save(appContext, chars, result, image)
             dngUri = savedDngUri
             val savedJpegUri = RawDngWriter.saveJpeg(appContext, jpeg)
