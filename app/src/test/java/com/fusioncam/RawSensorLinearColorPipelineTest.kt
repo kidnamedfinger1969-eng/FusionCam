@@ -75,4 +75,31 @@ class RawSensorLinearColorPipelineTest {
             0.000001f
         )
     }
+
+    @Test
+    fun returnsOriginalImageWhenHalColourMetadataIsAnIdentityTransform() {
+        val source = image()
+        val result = RawSensorLinearColorPipeline.applyIfAvailable(
+            source,
+            metadata(
+                gains = listOf(1f, 1f, 1f, 1f),
+                transform = listOf(
+                    1f, 0f, 0f,
+                    0f, 1f, 0f,
+                    0f, 0f, 1f
+                )
+            )
+        )
+        assertSame(source, result)
+    }
+
+    @Test
+    fun equalWhiteBalanceGainsWithoutMatrixDoNotAllocateACorrectedFrame() {
+        val source = image()
+        val result = RawSensorLinearColorPipeline.applyIfAvailable(
+            source,
+            metadata(gains = listOf(2f, 2f, 2f, 2f), transform = null)
+        )
+        assertSame(source, result)
+    }
 }
