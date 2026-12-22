@@ -940,6 +940,12 @@ class MainActivity : ComponentActivity() {
 
     private fun cyclePhotoQuality() {
         if (videoMode) return
+        // ImageCapture is rebound to apply a new JPEG quality. Never unbind
+        // the active use cases while a still image is being written.
+        if (photoCaptureInProgress) {
+            toast("Wait for the current photo to finish before changing quality.")
+            return
+        }
         selectedJpegQuality = when (selectedJpegQuality) {
             100 -> 95
             95 -> 85
