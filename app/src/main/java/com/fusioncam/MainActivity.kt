@@ -1096,10 +1096,24 @@ class MainActivity : ComponentActivity() {
     private fun updateZoomPresetSelection() {
         if (!::zoomChoices.isInitialized) return
         val density = resources.displayMetrics.density
+        // Always show one active preset, even while the user is between
+        // preset stops on the pinch gesture or fine-control slider.
+        var closestIndex = -1
+        var closestDistance = Float.MAX_VALUE
         for (index in 0 until zoomChoices.childCount) {
             val choice = zoomChoices.getChildAt(index) as? TextView ?: continue
             val preset = choice.tag as? Float ?: continue
-            val selected = kotlin.math.abs(preset - zoomRatio) <= maxOf(0.04f, preset * 0.025f)
+            val distance = kotlin.math.abs(preset - zoomRatio)
+            if (distance < closestDistance) {
+                closestDistance = distance
+                closestIndex = index
+            }
+        }
+        for (index in 0 until zoomChoices.childCount) {
+            val choice = zoomChoices.getChildAt(index) as? TextView ?: continue
+            val selected = index == closestIndex
+            choice.isSelected = selected
+            choice.contentDescription = "${choice.text}, ${if (selected) "selected" else "zoom preset"}"
             choice.setTextColor(if (selected) Color.BLACK else Color.WHITE)
             choice.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 18f * density
