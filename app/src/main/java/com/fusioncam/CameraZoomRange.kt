@@ -14,13 +14,26 @@ internal data class CameraZoomRange private constructor(
     fun clamp(value: Float): Float? =
         if (value.isFinite()) value.coerceIn(minimum, maximum) else null
 
+    /**
+     * Maps zoom multiplicatively so equal slider distances represent equal
+     * zoom factors. This gives finer control near 1x on wide-range cameras.
+     */
     fun progressFor(value: Float, steps: Int = DEFAULT_STEPS): Int {
         require(steps > 0)
         val safeValue = clamp(value) ?: minimum
         if (maximum == minimum) return 0
-        return (((safeValue - minimum) / (maximum - minimum)) * steps)
-            .toInt()
-            .coerceIn(0, steps)
+        val fraction = kotlin.math.ln(safeValue / minimum) /
+            kotlin.math.ln(maximum / minimum)
+        return (fraction * steps).toInt().coerceIn(0, steps)
+    }
+
+    fun valueFor(progress: Int, steps: Int = DEFAULT_STEPS): Float {
+        require(steps > 0)
+        if (maximum == minimum) return minimum
+        val fraction = progress.coerceIn(0, steps).toFloat() / steps
+        return (minimum * kotlin.math.exp(
+            kotlin.math.ln(maximum / minimum) * fraction
+        )).coerceIn(minimum, maximum)
     }
 
     companion object {
