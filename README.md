@@ -36,7 +36,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - Actual supported resolution, frame rate, bitrate, audio behavior, thermal stability, and output quality still require physical Samsung Galaxy A54 testing.
 
 ## RAW/DNG limitations and validation
-- RAW capture is offered only when Android advertises a rear camera with RAW_SENSOR output sizes.
+- RAW capture is strictly rear-camera-only. FusionCam selects the highest-resolution rear Camera2 camera that explicitly advertises both the RAW capability flag and at least one valid RAW_SENSOR output size; front-camera RAW is never selected. If no rear camera qualifies, DNG capture remains unavailable.
 - The RAW capture dialog lets the user select from up to five advertised RAW_SENSOR output sizes and choose supported AE exposure compensation. Focus and shutter/ISO remain automatic; full manual RAW exposure is not implemented.
 - Pro Camera manual ISO/shutter controls are a separate processed-camera workflow, not a RAW/DNG control panel. The supplied Galaxy A54 Android API 36 report does not expose the required Camera2 `MANUAL_SENSOR` capability or ISO/shutter request keys. Samsung's built-in Camera app has a separate native Pro mode; its controls are not thereby available to third-party Camera2 apps.
 - A device advertising RAW support does not guarantee that its vendor camera HAL will accept the RAW-only session. The app handles session/capture errors and attempts to restore the normal preview.
