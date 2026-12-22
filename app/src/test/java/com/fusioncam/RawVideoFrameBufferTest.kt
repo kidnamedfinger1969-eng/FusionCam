@@ -338,9 +338,9 @@ class RawVideoFrameBufferTest {
             afState = null,
             awbState = null
         )
-        assertTrue(buffer.offerOwned(100L, byteArrayOf(1), 1, 1, 1, 1))
-        assertTrue(buffer.offerOwned(200L, byteArrayOf(2), 1, 1, 1, 1))
-        assertTrue(buffer.offerOwned(300L, byteArrayOf(3), 1, 1, 1, 1))
+        assertTrue(buffer.offerOwned(100L, byteArrayOf(1, 0), 1, 1, 2, 2))
+        assertTrue(buffer.offerOwned(200L, byteArrayOf(2, 0), 1, 1, 2, 2))
+        assertTrue(buffer.offerOwned(300L, byteArrayOf(3, 0), 1, 1, 2, 2))
 
         assertTrue(buffer.attachCaptureMetadata(metadata))
         assertEquals(null, buffer.poll()?.captureMetadata)
@@ -353,7 +353,7 @@ class RawVideoFrameBufferTest {
     @Test
     fun lateMetadataCannotAttachAfterFrameHasBeenPolledOrEvicted() {
         val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 8)
-        assertTrue(buffer.offerOwned(10L, byteArrayOf(1), 1, 1, 1, 1))
+        assertTrue(buffer.offerOwned(10L, byteArrayOf(1, 0), 1, 1, 2, 2))
         assertEquals(10L, buffer.poll()?.timestampNs)
         val metadata = RawCaptureMetadata(
             sensorTimestampNs = 10L,
