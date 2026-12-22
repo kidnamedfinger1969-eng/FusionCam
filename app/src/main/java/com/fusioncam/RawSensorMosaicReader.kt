@@ -74,15 +74,22 @@ internal class RawSensorMosaicReader(
                 ?.get(position)
                 ?.toFloat()
                 ?.takeIf { it.isFinite() && it >= 0f }
-            val black = dynamicBlack ?: staticBlack ?: return null
+            val black = dynamicBlack ?: staticBlack
+            if (black == null) {
+                // Keep calibration for the other CFA sites. A missing level
+                // should fail only when a pixel using this site is processed.
+                blackLevels[position] = Float.NaN
+                whiteLevels[position] = Float.NaN
+                continue
+            }
 
             val dynamicWhite = metadata?.dynamicWhiteLevel?.toFloat()
                 ?.takeIf { it.isFinite() && it > 0f && it > black }
             val staticWhite = format.whiteLevel?.toFloat()
                 ?.takeIf { it.isFinite() && it > 0f && it > black }
-            val white = dynamicWhite ?: staticWhite ?: return null
+            val white = dynamicWhite ?: staticWhite
             blackLevels[position] = black
-            whiteLevels[position] = white
+            whiteLevels[position] = white ?: Float.NaN
         }
         return Calibration(blackLevels, whiteLevels)
     }
@@ -135,10 +142,12 @@ internal class RawSensorMosaicReader(
             val sample = (frame.data[index].toInt() and 0xff) or
                 ((frame.data[index + 1].toInt() and 0xff) shl 8)
             val position = rowPosition + (x and 1)
-            val normalized = if (calibration != null) {
-                ((sample.toFloat() - calibration.blackByPosition[position]) /
-                    (calibration.whiteByPosition[position] - calibration.blackByPosition[position]))
-                    .coerceIn(0f, 1f)
+            val black = calibration?.blackByPosition?.get(position)
+                ?.takeIf { it.isFinite() }
+            val white = calibration?.whiteByPosition?.get(position)
+                ?.takeIf { it.isFinite() }
+            val normalized = if (black != null && white != null && white > black) {
+                ((sample.toFloat() - black) / (white - black)).coerceIn(0f, 1f)
             } else {
                 val channel = when (siteColorAtParity(x, y)) {
                     SiteColor.RED -> 0
@@ -152,14 +161,14 @@ internal class RawSensorMosaicReader(
                     ?.get(position)
                     ?.toFloat()
                     ?.takeIf { it.isFinite() && it >= 0f }
-                val black = dynamicBlack ?: staticBlack
+                val fallbackBlack = dynamicBlack ?: staticBlack
                     ?: throw IllegalStateException("RAW black-level calibration is unavailable.")
-                val validDynamicWhite = dynamicWhite?.takeIf { it > black }
+                val validDynamicWhite = dynamicWhite?.takeIf { it > fallbackBlack }
                 val staticWhite = frame.sensorFormat?.whiteLevel?.toFloat()
-                    ?.takeIf { it.isFinite() && it > 0f && it > black }
-                val white = validDynamicWhite ?: staticWhite
+                    ?.takeIf { it.isFinite() && it > 0f && it > fallbackBlack }
+                val fallbackWhite = validDynamicWhite ?: staticWhite
                     ?: throw IllegalStateException("RAW white-level calibration is unavailable or invalid.")
-                ((sample.toFloat() - black) / (white - black)).coerceIn(0f, 1f)
+                ((sample.toFloat() - fallbackBlack) / (fallbackWhite - fallbackBlack)).coerceIn(0f, 1f)
             }
             destination[destinationOffset + x] = normalized
         }
@@ -173,9 +182,11 @@ internal class RawSensorMosaicReader(
         val sample = sampleAtUnchecked(x, y).toFloat()
         val position = (y and 1) * 2 + (x and 1)
         cachedCalibration?.let { calibration ->
-            return ((sample - calibration.blackByPosition[position]) /
-                (calibration.whiteByPosition[position] - calibration.blackByPosition[position]))
-                .coerceIn(0f, 1f)
+            val black = calibration.blackByPosition[position]
+            val white = calibration.whiteByPosition[position]
+            if (black.isFinite() && white.isFinite() && white > black) {
+                return ((sample - black) / (white - black)).coerceIn(0f, 1f)
+            }
         }
         val channel = dynamicBlackLevelChannelAt(x, y)
         val metadata = frame.captureMetadata
