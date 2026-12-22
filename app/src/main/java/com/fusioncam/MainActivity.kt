@@ -1727,12 +1727,32 @@ class MainActivity : ComponentActivity() {
             val minFocusDistance = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
             val compensationRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
             val compensationStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
-            val rawSizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
-                ?.joinToString { "${it.width}x${it.height}" }.orEmpty().ifEmpty { "none" }
+            val rawSizeList = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR).orEmpty()
+            val rawSizes = rawSizeList.joinToString { "${it.width}x${it.height}" }.ifEmpty { "none" }
+            val rawCapability = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW in caps
+            val pixelArray = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+            val activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            val focalLengths = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                ?.joinToString { String.format(Locale.US, "%.2fmm", it) }.orEmpty().ifEmpty { "not advertised" }
+            val sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION)
+            val capabilityLabels = listOf(
+                "BACKWARD_COMPATIBLE" to CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE,
+                "MANUAL_SENSOR" to CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR,
+                "RAW" to CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW,
+                "LOGICAL_MULTI_CAMERA" to CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA,
+                "BURST_CAPTURE" to CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BURST_CAPTURE,
+                "YUV_REPROCESSING" to CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_YUV_REPROCESSING
+            ).filter { (_, value) -> value in caps }.map { it.first }
             output.append(label).append(": ").append(id)
                 .append(if (id == activeCameraId) " [ACTIVE PREVIEW]" else "").append("\n")
             output.append("Hardware level: ").append(level).append("\n")
+            output.append("Advertised capability flags: ")
+                .append(capabilityLabels.ifEmpty { listOf("none reported") }.joinToString()).append("\n")
+            output.append("Sensor orientation: ").append(sensorOrientation?.toString() ?: "not advertised").append(" degrees\n")
+            output.append("Pixel array: ").append(pixelArray?.let { "${it.width}x${it.height}" } ?: "not advertised").append("\n")
+            output.append("Active array: ").append(activeArray?.let { "${it.width()}x${it.height()}" } ?: "not advertised").append("\n")
+            output.append("Lens focal lengths: ").append(focalLengths).append("\n")
             output.append("MANUAL_SENSOR: ").append(caps.contains(
                 CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)).append("\n")
             output.append("READ_SENSOR_SETTINGS: ").append(caps.contains(
@@ -1770,8 +1790,10 @@ class MainActivity : ComponentActivity() {
             output.append("Exposure compensation range: ")
                 .append(compensationRange?.let { "${it.lower}..${it.upper}" } ?: "not advertised")
                 .append(" · step ").append(compensationStep?.toString() ?: "not advertised").append("\n")
-            output.append("RAW capability: ").append(caps.contains(
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)).append("\n")
+            output.append("RAW capability: ").append(rawCapability).append("\n")
+            output.append("RAW_SENSOR output count: ").append(rawSizeList.size).append("\n")
+            output.append("Usable RAW_SENSOR path (capability + sizes): ")
+                .append(rawCapability && rawSizeList.isNotEmpty()).append("\n")
             output.append("ISO range: ").append(iso?.let { "${it.lower}–${it.upper}" } ?: "not advertised").append("\n")
             output.append("Exposure range (ns): ").append(
                 exposure?.let { "${it.lower}–${it.upper}" } ?: "not advertised").append("\n")
