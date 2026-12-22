@@ -610,6 +610,12 @@ class MainActivity : ComponentActivity() {
         ) return
 
         val requestId = ++cameraStartRequestId
+        // A focus callback from the previous camera binding must not repaint
+        // the reticle after a lens switch or camera restart.
+        focusRequestId++
+        focusIndicatorHideRunnable?.let(focusIndicator::removeCallbacks)
+        focusIndicatorHideRunnable = null
+        focusIndicator.visibility = View.GONE
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             // Ignore stale async results after a newer request or foreground transition.
@@ -1224,6 +1230,11 @@ class MainActivity : ComponentActivity() {
      * so double-tap zoom never triggers an unwanted focus operation.
      */
     private fun focusAt(x: Float, y: Float) {
+        // Ignore taps while the preview is not bound or has no laid-out
+        // surface. This avoids showing a misleading focus reticle during
+        // camera startup, teardown, or a rapid lens switch.
+        val activeCamera = camera ?: return
+        if (previewView.width <= 0 || previewView.height <= 0) return
         val point = previewView.meteringPointFactory.createPoint(x, y)
         val indicatorSize = focusIndicator.layoutParams.width
         focusIndicator.x = (x - indicatorSize / 2f).coerceIn(
@@ -1247,7 +1258,7 @@ class MainActivity : ComponentActivity() {
         val action = FocusMeteringAction.Builder(
             point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
         ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-        val focusFuture = camera?.cameraControl?.startFocusAndMetering(action)
+        val focusFuture = activeCamera.cameraControl.startFocusAndMetering(action)
         focusFuture?.let { future ->
             future.addListener({
                 if (requestId == focusRequestId && focusIndicator.visibility == View.VISIBLE) {
