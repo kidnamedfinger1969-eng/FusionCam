@@ -420,11 +420,25 @@ internal class RawCamera2CaptureController(
      * otherwise the new preview can race the old camera device's shutdown.
      */
     fun close(afterClose: (() -> Unit)?) {
-        if (!closed.compareAndSet(false, true)) {
-            if (afterClose != null) handler.post { afterClose() }
-            return
+        var shouldStartCleanup = false
+        var invokeCallbackNow = false
+        synchronized(closeLock) {
+            if (afterClose != null) {
+                if (closeFinished) {
+                    invokeCallbackNow = true
+                } else {
+                    closeCallbacks += afterClose
+                }
+            }
+            shouldStartCleanup = closed.compareAndSet(false, true)
         }
-        handler.post {
+
+        // A second close can arrive after the RAW handler has already quit.
+        // Do not post to a dead Handler and silently lose a lifecycle callback.
+        if (invokeCallbackNow) afterClose?.invoke()
+        if (!shouldStartCleanup) return
+
+        val cleanup = Runnable {
             try { session?.stopRepeating() } catch (_: Exception) { }
             try { session?.abortCaptures() } catch (_: Exception) { }
             session?.close()
@@ -444,7 +458,20 @@ internal class RawCamera2CaptureController(
             jpegReader?.setOnImageAvailableListener(null, null)
             jpegReader?.close()
             jpegReader = null
-            afterClose?.invoke()
+
+            val callbacks = synchronized(closeLock) {
+                closeFinished = true
+                closeCallbacks.toList().also { closeCallbacks.clear() }
+            }
+            callbacks.forEach { callback -> runCatching { callback() } }
+            thread.quitSafely()
+        }
+        if (!handler.post(cleanup)) {
+            val callbacks = synchronized(closeLock) {
+                closeFinished = true
+                closeCallbacks.toList().also { closeCallbacks.clear() }
+            }
+            callbacks.forEach { callback -> runCatching { callback() } }
             thread.quitSafely()
         }
     }
