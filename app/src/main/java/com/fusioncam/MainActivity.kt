@@ -883,6 +883,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleMode() {
+        if (photoCaptureInProgress) {
+            toast("Wait for the current photo to finish before changing modes.")
+            return
+        }
         cancelPendingTimer()
         if (recording != null) {
             toast("Stop recording before changing camera mode.")
@@ -1042,6 +1046,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun switchCamera() {
+        if (photoCaptureInProgress) {
+            toast("Wait for the current photo to finish before switching cameras.")
+            return
+        }
         cancelPendingTimer()
         if (recording != null) { toast("Stop recording before switching cameras"); return }
         frontCamera = !frontCamera
