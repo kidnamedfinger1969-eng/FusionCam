@@ -42,6 +42,24 @@ class RawSensorProcessingPipelineTest {
     }
 
     @Test
+    fun rejectsFramesAboveSafeProcessingPixelBudgetBeforeAllocatingOutput() {
+        val frame = RawVideoFrameBuffer.Frame(
+            timestampNs = 1L,
+            data = byteArrayOf(0, 0),
+            width = 4_001,
+            height = 1_000,
+            rowStride = 8_002,
+            pixelStride = 2
+        )
+        try {
+            RawSensorProcessingPipeline.renderDisplayArgb(frame)
+            throw AssertionError("Expected oversized RAW frame to be rejected.")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("safe still-processing limit"))
+        }
+    }
+
+    @Test
     fun exposureCompensationChangesRenderedBrightness() {
         val frame = RawVideoFrameBuffer.Frame(
             timestampNs = 1L,
