@@ -2137,7 +2137,19 @@ class MainActivity : ComponentActivity() {
                         } else {
                             toast("Matched DNG + JPEG saved to ${StorageDestination.displayName(this@MainActivity)}")
                         }
-                        controller.close { runOnUiThread { startCamera() } }
+                        rawCameraClosing = true
+                        controller.close {
+                            runOnUiThread {
+                                rawCameraClosing = false
+                                if (!isFinishing && !isDestroyed &&
+                                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                                    ::previewView.isInitialized && previewView.isAttachedToWindow &&
+                                    previewView.width > 0 && previewView.height > 0
+                                ) {
+                                    startCamera()
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -2146,7 +2158,19 @@ class MainActivity : ComponentActivity() {
                         if (rawCaptureController !== controller) return@runOnUiThread
                         rawCaptureController = null
                         toast(message)
-                        controller.close { runOnUiThread { startCamera() } }
+                        rawCameraClosing = true
+                        controller.close {
+                            runOnUiThread {
+                                rawCameraClosing = false
+                                if (!isFinishing && !isDestroyed &&
+                                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                                    ::previewView.isInitialized && previewView.isAttachedToWindow &&
+                                    previewView.width > 0 && previewView.height > 0
+                                ) {
+                                    startCamera()
+                                }
+                            }
+                        }
                     }
                 }
             },
