@@ -1524,7 +1524,7 @@ class MainActivity : ComponentActivity() {
             if (whiteBalanceSupported) {
                 addSection("WHITE BALANCE")
                 whiteBalancePicker = addPicker(
-                    "WHITE BALANCE MODE",
+                    "WHITE BALANCE MODE · PHOTO VALIDATION PENDING",
                     0,
                     whiteBalanceOptions.lastIndex,
                     0
@@ -1601,7 +1601,7 @@ class MainActivity : ComponentActivity() {
                                         CaptureRequest.CONTROL_AWB_MODE,
                                         selected.second
                                     )
-                                    appliedSettings.add("WB ${selected.first}")
+                                    appliedSettings.add("WB ${selected.first} (capture output not yet verified)")
                                 }
                                 if (manualFocusSupported && focusPicker != null && minimumFocusDistance != null) {
                                     optionsBuilder
@@ -1622,7 +1622,7 @@ class MainActivity : ComponentActivity() {
                                     try {
                                         applyFuture.get()
                                         runOnUiThread {
-                                            toast("Pro controls applied · ${appliedSettings.joinToString(" · ")}")
+                                            toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}")
                                         }
                                     } catch (error: Exception) {
                                         runOnUiThread {
