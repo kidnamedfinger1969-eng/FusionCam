@@ -696,7 +696,18 @@ class MainActivity : ComponentActivity() {
                     exposureLabel.text = "EXPOSURE  N/A"
                     exposureSeekBar.isEnabled = false
                 }
-            } catch (e: Exception) { toast("Camera unavailable: ${e.message}") }
+            } catch (e: Exception) {
+                // A failed bind may leave some use cases attached. Release the
+                // partial configuration and discard references before a retry.
+                runCatching { provider.unbindAll() }
+                camera = null
+                imageCapture = null
+                videoCapture = null
+                supportedVideoQualities = emptyList()
+                flashButton.isEnabled = false
+                videoPauseButton.isEnabled = false
+                toast("Camera unavailable: ${e.message ?: "could not configure camera"}")
+            }
         }, ContextCompat.getMainExecutor(this))
     }
 
