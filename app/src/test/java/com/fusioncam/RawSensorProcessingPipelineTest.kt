@@ -61,6 +61,41 @@ class RawSensorProcessingPipelineTest {
     }
 
     @Test
+    fun estimatesPeakMemoryForRgbArgbInputAndRowCache() {
+        val estimated = RawSensorProcessingPipeline.estimatePeakWorkingSetBytes(
+            width = 100,
+            height = 50,
+            inputBytes = 10_000
+        )
+        // 100*50*12 RGB + 100*50*4 ARGB + 100*5*4 row cache + input.
+        assertEquals(90_000L, estimated)
+    }
+
+    @Test
+    fun rejectsWorkingSetEstimateAboveMemoryBudget() {
+        val estimated = RawSensorProcessingPipeline.estimatePeakWorkingSetBytes(
+            width = 2,
+            height = 2,
+            inputBytes = (RawSensorProcessingPipeline.MAX_ESTIMATED_WORKING_SET_BYTES + 1L).toInt()
+        )
+        assertTrue(estimated > RawSensorProcessingPipeline.MAX_ESTIMATED_WORKING_SET_BYTES)
+    }
+
+    @Test
+    fun returnsUnboundedEstimateForInvalidDimensionsOrOversizedFrames() {
+        assertEquals(
+            Long.MAX_VALUE,
+            RawSensorProcessingPipeline.estimatePeakWorkingSetBytes(0, 2, 8)
+        )
+        assertEquals(
+            Long.MAX_VALUE,
+            RawSensorProcessingPipeline.estimatePeakWorkingSetBytes(
+                4_001, 1_000, 8
+            )
+        )
+    }
+
+    @Test
     fun rejectsMissingOrInvalidFrameDimensionsBeforeProcessing() {
         val missingWidth = RawVideoFrameBuffer.Frame(
             timestampNs = 1L,
