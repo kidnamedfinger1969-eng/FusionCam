@@ -1272,8 +1272,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setZoom(value: Float) {
+        // Gesture and slider input must never send NaN/Infinity into CameraX.
+        // Also ignore a transient invalid zoom range while the camera is rebinding.
+        if (!value.isFinite()) return
         val state = camera?.cameraInfo?.zoomState?.value ?: return
-        zoomRatio = value.coerceIn(state.minZoomRatio, state.maxZoomRatio)
+        val minimum = state.minZoomRatio
+        val maximum = state.maxZoomRatio
+        if (!minimum.isFinite() || !maximum.isFinite() || minimum <= 0f || maximum < minimum) return
+        zoomRatio = value.coerceIn(minimum, maximum)
         camera?.cameraControl?.setZoomRatio(zoomRatio)
         val span = (state.maxZoomRatio - state.minZoomRatio).coerceAtLeast(0.001f)
         zoomSeekBar.progress = (((zoomRatio - state.minZoomRatio) / span) * 1000f).toInt().coerceIn(0, 1000)
