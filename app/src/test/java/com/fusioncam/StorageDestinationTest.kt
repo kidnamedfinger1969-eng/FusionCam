@@ -4,8 +4,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.TimeZone
 
 class StorageDestinationTest {
+
+
+    @Test
+    fun captureTimestampUsesMillisecondsToSeparateRapidCaptures() {
+        val utc = TimeZone.getTimeZone("UTC")
+        assertEquals("19700101_000000_000", formatCaptureTimestamp(0L, utc))
+        assertEquals("19700101_000000_001", formatCaptureTimestamp(1L, utc))
+    }
 
     @Test
     fun firstAvailableNameKeepsOriginalNameWhenNoCollision() {
