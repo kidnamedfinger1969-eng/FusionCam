@@ -74,7 +74,11 @@ internal object RawSensorDisplayRenderer {
         }
         val width = demosaicerWidth(demosaicer)
         val height = demosaicerHeight(demosaicer)
-        val output = IntArray(width * height)
+        val pixelCount = width.toLong() * height.toLong()
+        require(width > 0 && height > 0 && pixelCount <= Int.MAX_VALUE) {
+            "Rendered image is too large for a single JVM pixel array."
+        }
+        val output = IntArray(pixelCount.toInt())
         val transform = RawSensorLinearColorPipeline.transformFor(metadata)
         val matrix = transform?.matrix
         val redScale = transform?.redScale ?: 1f
