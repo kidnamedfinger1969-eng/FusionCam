@@ -1359,13 +1359,13 @@ class MainActivity : ComponentActivity() {
             if (!manual || iso == null || exposure == null) {
                 val report = buildRearCameraCapabilityReport(manager, cameraId)
                 val reportView = TextView(this).apply {
-                    text = report
+                    text = "This camera does not advertise the complete Camera2 controls required for manual ISO and shutter speed. The ISO range shown below is a sensor range, not proof that an app can change ISO.\\n\\nUse the main exposure slider for supported automatic exposure compensation. The detailed report below separates controls from sensor readback.\\n\\n$report"
                     textSize = 12f
                     setTextColor(Color.WHITE)
                     setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
                 }
                 AlertDialog.Builder(this)
-                    .setTitle("Pro Camera · Capability report")
+                    .setTitle("Pro Camera · supported capabilities")
                     .setView(ScrollView(this).apply { addView(reportView) })
                     .setNeutralButton("COPY REPORT", null)
                     .setPositiveButton("CLOSE", null)
