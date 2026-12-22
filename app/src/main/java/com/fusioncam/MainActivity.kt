@@ -428,7 +428,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         shutterButton = Button(this).apply {
-            text = "●"
+            text = ""
             textSize = 32f
             setTextColor(Color.WHITE)
             minWidth = dp(76)
@@ -660,7 +660,7 @@ class MainActivity : ComponentActivity() {
             timerRunnable?.let { mainHandler.removeCallbacks(it) }
             timerRunnable = null
             shutterButton.isEnabled = true
-            shutterButton.text = "●"
+            shutterButton.text = ""
             toast(if (videoMode) "Video countdown cancelled" else "Photo timer cancelled")
             return
         }
@@ -1964,19 +1964,32 @@ class MainActivity : ComponentActivity() {
         setOnClickListener { action() }
     }
     private fun circleBackground(recordingNow: Boolean = false): android.graphics.drawable.Drawable {
-        return android.graphics.drawable.GradientDrawable().apply {
+        val outer = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
-            setColor(if (recordingNow) 0xFFE53935.toInt() else 0xFFE8E8E8.toInt())
-            setStroke(5, Color.WHITE)
+            setColor(if (recordingNow) 0xFFE53935.toInt() else 0x66000000)
+            setStroke(dp(4), Color.WHITE)
+        }
+        val inner = android.graphics.drawable.GradientDrawable().apply {
+            shape = if (recordingNow) android.graphics.drawable.GradientDrawable.RECTANGLE
+                else android.graphics.drawable.GradientDrawable.OVAL
+            cornerRadius = if (recordingNow) dp(5).toFloat() else 0f
+            setColor(if (recordingNow) Color.WHITE else if (videoMode) 0xFFE53935.toInt() else Color.WHITE)
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(outer, inner)).apply {
+            val inset = if (recordingNow) dp(25) else dp(11)
+            setLayerInset(1, inset, inset, inset, inset)
         }
     }
 
     private fun setRecordingVisual(recordingNow: Boolean) {
         if (!::shutterButton.isInitialized) return
         shutterButton.background = circleBackground(recordingNow)
-        shutterButton.setTextColor(
-            if (recordingNow) Color.WHITE else if (videoMode) 0xFFE53935.toInt() else Color.DKGRAY
-        )
+        shutterButton.text = ""
+        shutterButton.contentDescription = when {
+            recordingNow -> "Stop video recording"
+            videoMode -> "Start video recording"
+            else -> "Take photo"
+        }
     }
     override fun onStop() {
         // Invalidate any asynchronous camera bind still waiting for CameraX.
