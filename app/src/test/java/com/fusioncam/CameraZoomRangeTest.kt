@@ -50,4 +50,12 @@ class CameraZoomRangeTest {
         assertEquals(0, range.progressFor(1f))
         assertEquals(1f, range.valueFor(500))
     }
+    @Test fun logarithmicMappingRemainsStableAcrossExtremeFiniteBounds() {
+        val range = CameraZoomRange.create(1e-30f, 1e30f)!!
+        assertEquals(500, range.progressFor(1f))
+        assertEquals(1f, range.valueFor(500), 0.0001f)
+        assertEquals(1e-30f, range.valueFor(0), 1e-35f)
+        assertEquals(1e30f, range.valueFor(1000), 1e25f)
+    }
+
 }
