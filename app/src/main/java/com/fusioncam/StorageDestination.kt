@@ -6,6 +6,10 @@ import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Persists the user's storage destination choice.
@@ -255,3 +259,12 @@ internal fun isVerifiedCaptureCopy(
 /** A negative provider length means unknown; zero means definitely empty. */
 internal fun isAvailableCaptureSource(reportedBytes: Long, firstByte: Int): Boolean =
     reportedBytes != 0L && firstByte >= 0
+
+
+/** Millisecond precision prevents rapid captures from reusing the same display name. */
+internal fun formatCaptureTimestamp(
+    timestampMillis: Long,
+    timeZone: TimeZone = TimeZone.getDefault()
+): String = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).apply {
+    this.timeZone = timeZone
+}.format(Date(timestampMillis))
