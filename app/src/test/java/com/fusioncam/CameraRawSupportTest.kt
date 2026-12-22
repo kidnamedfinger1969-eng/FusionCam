@@ -69,4 +69,87 @@ class CameraRawSupportTest {
             )
         )
     }
+
+    @Test
+    fun selectsLargestUsableRawOutputFromRearCamerasOnly() {
+        val selected = CameraRawSupport.selectBestRearRawCamera(
+            listOf(
+                RearRawCameraCandidate(
+                    cameraId = "front",
+                    isRearCamera = false,
+                    rawCapabilityAdvertised = true,
+                    rawSizes = listOf(android.util.Size(8_000, 6_000))
+                ),
+                RearRawCameraCandidate(
+                    cameraId = "rear-without-raw-flag",
+                    isRearCamera = true,
+                    rawCapabilityAdvertised = false,
+                    rawSizes = listOf(android.util.Size(8_000, 6_000))
+                ),
+                RearRawCameraCandidate(
+                    cameraId = "rear-small",
+                    isRearCamera = true,
+                    rawCapabilityAdvertised = true,
+                    rawSizes = listOf(
+                        android.util.Size(2_000, 1_500),
+                        android.util.Size(1_000, 750)
+                    )
+                ),
+                RearRawCameraCandidate(
+                    cameraId = "rear-large",
+                    isRearCamera = true,
+                    rawCapabilityAdvertised = true,
+                    rawSizes = listOf(
+                        android.util.Size(4_000, 3_000),
+                        android.util.Size(2_000, 1_500)
+                    )
+                )
+            )
+        )
+
+        assertEquals("rear-large", selected?.cameraId)
+        assertEquals(
+            listOf(android.util.Size(4_000, 3_000), android.util.Size(2_000, 1_500)),
+            selected?.rawSizes
+        )
+    }
+
+    @Test
+    fun returnsNoRawSelectionWhenOnlyFrontCameraAdvertisesRaw() {
+        val selected = CameraRawSupport.selectBestRearRawCamera(
+            listOf(
+                RearRawCameraCandidate(
+                    cameraId = "front",
+                    isRearCamera = false,
+                    rawCapabilityAdvertised = true,
+                    rawSizes = listOf(android.util.Size(4_000, 3_000))
+                )
+            )
+        )
+
+        assertEquals(null, selected)
+    }
+
+    @Test
+    fun ignoresInvalidAndDuplicateRawOutputSizes() {
+        val selected = CameraRawSupport.selectBestRearRawCamera(
+            listOf(
+                RearRawCameraCandidate(
+                    cameraId = "rear",
+                    isRearCamera = true,
+                    rawCapabilityAdvertised = true,
+                    rawSizes = listOf(
+                        android.util.Size(0, 3_000),
+                        android.util.Size(4_000, -1),
+                        android.util.Size(2_000, 1_500),
+                        android.util.Size(2_000, 1_500)
+                    )
+                )
+            )
+        )
+
+        assertEquals("rear", selected?.cameraId)
+        assertEquals(listOf(android.util.Size(2_000, 1_500)), selected?.rawSizes)
+    }
+
 }
