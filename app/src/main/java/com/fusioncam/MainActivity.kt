@@ -1528,6 +1528,31 @@ class MainActivity : ComponentActivity() {
                 setPadding(0, dpForPro(12), 0, 0)
             })
 
+            // Keep diagnostics available even when one optional feature (such as
+            // white balance) is supported. This lets us compare the active
+            // CameraX lens with every rear logical/physical sensor on the phone.
+            content.addView(Button(this).apply {
+                text = "VIEW CAMERA DIAGNOSTICS"
+                textSize = 11f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    val report = buildRearCameraCapabilityReport(manager, cameraId)
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("REAR CAMERA · DIAGNOSTICS")
+                        .setMessage(report)
+                        .setNeutralButton("COPY REPORT") { _, _ ->
+                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FusionCam camera capabilities", report))
+                            toast("Camera capability report copied")
+                        }
+                        .setPositiveButton("CLOSE", null)
+                        .show()
+                }
+            }, LinearLayout.LayoutParams(-1, dpForPro(42)).apply {
+                topMargin = dpForPro(10)
+            })
+
             AlertDialog.Builder(this)
                 .setTitle("PRO CAMERA · SUPPORTED CONTROLS")
                 .setView(ScrollView(this).apply { addView(content) })
