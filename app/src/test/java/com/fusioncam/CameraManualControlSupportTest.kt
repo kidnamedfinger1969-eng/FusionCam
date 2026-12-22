@@ -62,6 +62,34 @@ class CameraManualControlSupportTest {
     }
 
     @Test
+    fun savedWhiteBalanceIsRestoredOnlyWhenModeAndRequestKeyAreAdvertised() {
+        assertEquals(
+            CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+            CameraManualControlSupport.supportedWhiteBalanceMode(
+                CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+                setOf(CaptureRequest.CONTROL_AWB_MODE_AUTO, CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT),
+                true
+            )
+        )
+        assertEquals(
+            null,
+            CameraManualControlSupport.supportedWhiteBalanceMode(
+                CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+                setOf(CaptureRequest.CONTROL_AWB_MODE_AUTO),
+                true
+            )
+        )
+        assertEquals(
+            null,
+            CameraManualControlSupport.supportedWhiteBalanceMode(
+                CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+                setOf(CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT),
+                false
+            )
+        )
+    }
+
+    @Test
     fun whiteBalancePickerDefaultsToAutoWhenAutoIsNotFirst() {
         val options = listOf("Daylight" to 5, "Auto" to 1, "Cloudy" to 6)
         assertEquals(1, CameraManualControlSupport.defaultWhiteBalanceIndex(options, 1))

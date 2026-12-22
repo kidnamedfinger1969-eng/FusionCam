@@ -703,6 +703,7 @@ class MainActivity : ComponentActivity() {
                 videoCapture = VideoCapture.withOutput(recorder)
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
+                restoreSavedWhiteBalance(camera)
                 refreshRawCaptureButton()
                 val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
                 updateFlashButtonState(hasFlash)
@@ -777,6 +778,53 @@ class MainActivity : ComponentActivity() {
                 toast("Camera unavailable: ${e.message ?: "could not configure camera"}")
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+
+    /**
+     * CameraX rebinds clear interop request options. Reapply a saved Pro
+     * white-balance preset only when the newly bound rear sensor still
+     * advertises both that mode and the AWB request key.
+     */
+    private fun restoreSavedWhiteBalance(activeCamera: Camera?) {
+        val preferredMode = selectedWhiteBalanceMode
+        if (frontCamera || preferredMode == CaptureRequest.CONTROL_AWB_MODE_AUTO || activeCamera == null) return
+        val requestId = cameraStartRequestId
+        try {
+            val cameraId = androidx.camera.camera2.interop.Camera2CameraInfo
+                .from(activeCamera.cameraInfo).cameraId
+            val manager = getSystemService(CAMERA_SERVICE) as CameraManager
+            val characteristics = manager.getCameraCharacteristics(cameraId)
+            val requestKeys = characteristics.availableCaptureRequestKeys.toSet()
+            val availableModes = characteristics.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+                ?.toSet().orEmpty()
+            val supportedMode = CameraManualControlSupport.supportedWhiteBalanceMode(
+                preferredMode, availableModes,
+                CaptureRequest.CONTROL_AWB_MODE in requestKeys
+            ) ?: return
+
+            val future = Camera2CameraControl.from(activeCamera.cameraControl)
+                .setCaptureRequestOptions(
+                    CaptureRequestOptions.Builder()
+                        .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, supportedMode)
+                        .build()
+                )
+            future.addListener({
+                try {
+                    future.get()
+                } catch (_: Exception) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && requestId == cameraStartRequestId &&
+                            camera === activeCamera && selectedWhiteBalanceMode == preferredMode
+                        ) {
+                            toast("Saved white-balance preset could not be restored on this camera.")
+                        }
+                    }
+                }
+            }, ContextCompat.getMainExecutor(this))
+        } catch (_: Exception) {
+            // A capability read failure must never prevent normal preview startup.
+        }
     }
 
     private fun captureOrRecord() {

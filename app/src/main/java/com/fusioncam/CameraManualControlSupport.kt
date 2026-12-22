@@ -80,4 +80,15 @@ internal object CameraManualControlSupport {
     ): Int = options.indexOfFirst { it.second == preferredMode }.let { index ->
         if (index >= 0) index else defaultWhiteBalanceIndex(options, autoMode)
     }
+
+    /**
+     * A saved mode is reusable only when the current sensor still advertises
+     * the exact mode and exposes the Camera2 AWB request key.
+     */
+    fun supportedWhiteBalanceMode(
+        preferredMode: Int,
+        availableModes: Set<Int>,
+        hasAwbModeRequestKey: Boolean
+    ): Int? = if (hasAwbModeRequestKey && preferredMode in availableModes) preferredMode else null
+
 }
