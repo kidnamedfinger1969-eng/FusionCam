@@ -1,5 +1,19 @@
 package com.fusioncam
 
+import android.util.Size
+
+internal data class RearRawCameraCandidate(
+    val cameraId: String,
+    val isRearCamera: Boolean,
+    val rawCapabilityAdvertised: Boolean,
+    val rawSizes: List<Size>
+)
+
+internal data class RearRawCameraSelection(
+    val cameraId: String,
+    val rawSizes: List<Size>
+)
+
 internal enum class RearRawAvailability {
     AVAILABLE,
     UNSUPPORTED,
@@ -23,6 +37,35 @@ internal object CameraRawSupport {
         rawCapabilityAdvertised: Boolean,
         rawOutputSizeCount: Int
     ): Boolean = isRearCamera && rawCapabilityAdvertised && rawOutputSizeCount > 0
+
+    /**
+     * Selects the highest-resolution genuine RAW path from rear cameras only.
+     * Invalid dimensions, front cameras, and cameras without the RAW capability
+     * flag are excluded even when they advertise a RAW_SENSOR size by itself.
+     */
+    fun selectBestRearRawCamera(
+        candidates: List<RearRawCameraCandidate>
+    ): RearRawCameraSelection? {
+        return candidates.mapNotNull { candidate ->
+            val validSizes = candidate.rawSizes
+                .filter { it.width > 0 && it.height > 0 }
+                .distinctBy { it.width to it.height }
+                .sortedByDescending { it.width.toLong() * it.height.toLong() }
+            if (!hasUsableRearRaw(
+                    candidate.isRearCamera,
+                    candidate.rawCapabilityAdvertised,
+                    validSizes.size
+                )
+            ) {
+                null
+            } else {
+                RearRawCameraSelection(candidate.cameraId, validSizes)
+            }
+        }.maxByOrNull { selection ->
+            val largest = selection.rawSizes.first()
+            largest.width.toLong() * largest.height.toLong()
+        }
+    }
 
     /**
      * Never turn an inspection error into a definitive unsupported result.
