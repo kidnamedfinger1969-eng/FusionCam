@@ -13,7 +13,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - Pinch-to-zoom and zoom presets
 - Tap-to-focus and exposure compensation
 - Runtime capability-aware controls
-- **Pro Camera manual exposure controls (new, unverified on device):** rear-camera ISO and shutter-time pickers driven by advertised Camera2 manual-sensor ranges, applied through CameraX Camera2 interop; an AUTO action clears the manual request options. The UI is withheld when the selected rear camera does not advertise manual-sensor support.
+- **Capability-aware Pro Camera controls (not yet verified on a physical device):** manual ISO/shutter pickers require Camera2 manual-sensor capability, valid sensor ranges, and all required request keys; manual focus and selectable white balance are checked independently against the active lens' focus characteristics, available modes, and request keys. The main EV slider remains automatic exposure compensation. Selected settings are applied through CameraX Camera2 interop, and the camera HAL may still reject unsupported combinations. The Galaxy A54 reports shared during development advertise selectable white balance but do not advertise manual ISO/shutter or manual focus on the reported logical rear cameras.
 - **Genuine RAW/DNG still-capture implementation:** the app selects the rear Camera2 sensor with the largest advertised RAW output, offers up to five advertised DNG sizes, supports the sensor's advertised automatic-exposure compensation range, temporarily releases CameraX, opens a dedicated RAW_SENSOR session, matches the received RAW image to its CaptureResult timestamp, writes a DNG with Android's DngCreator, then restores the normal CameraX preview.
 
 ## Video recording
