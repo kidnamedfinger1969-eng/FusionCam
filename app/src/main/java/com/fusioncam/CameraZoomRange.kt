@@ -22,18 +22,22 @@ internal data class CameraZoomRange private constructor(
         require(steps > 0)
         val safeValue = clamp(value) ?: minimum
         if (maximum == minimum) return 0
-        val fraction = kotlin.math.ln(safeValue / minimum) /
-            kotlin.math.ln(maximum / minimum)
+        val logMinimum = kotlin.math.ln(minimum.toDouble())
+        val logMaximum = kotlin.math.ln(maximum.toDouble())
+        val fraction = (kotlin.math.ln(safeValue.toDouble()) - logMinimum) /
+            (logMaximum - logMinimum)
         return kotlin.math.round(fraction * steps).toInt().coerceIn(0, steps)
     }
 
     fun valueFor(progress: Int, steps: Int = DEFAULT_STEPS): Float {
         require(steps > 0)
         if (maximum == minimum) return minimum
-        val fraction = progress.coerceIn(0, steps).toFloat() / steps
-        return (minimum * kotlin.math.exp(
-            kotlin.math.ln(maximum / minimum) * fraction
-        )).coerceIn(minimum, maximum)
+        val fraction = progress.coerceIn(0, steps).toDouble() / steps.toDouble()
+        val logMinimum = kotlin.math.ln(minimum.toDouble())
+        val logMaximum = kotlin.math.ln(maximum.toDouble())
+        return kotlin.math.exp(
+            logMinimum + (logMaximum - logMinimum) * fraction
+        ).toFloat().coerceIn(minimum, maximum)
     }
 
     companion object {
