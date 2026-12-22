@@ -1524,7 +1524,7 @@ class MainActivity : ComponentActivity() {
             if (whiteBalanceSupported) {
                 addSection("WHITE BALANCE")
                 whiteBalancePicker = addPicker(
-                    "WHITE BALANCE MODE · PHOTO VALIDATION PENDING",
+                    "WHITE BALANCE MODE · VERIFY WITH TEST PHOTO",
                     0,
                     whiteBalanceOptions.lastIndex,
                     0
@@ -1601,7 +1601,7 @@ class MainActivity : ComponentActivity() {
                                         CaptureRequest.CONTROL_AWB_MODE,
                                         selected.second
                                     )
-                                    appliedSettings.add("WB ${selected.first} (capture output not yet verified)")
+                                    appliedSettings.add("WB ${selected.first} (request accepted; photo output needs visual confirmation)")
                                 }
                                 if (manualFocusSupported && focusPicker != null && minimumFocusDistance != null) {
                                     optionsBuilder
@@ -1625,7 +1625,7 @@ class MainActivity : ComponentActivity() {
                                         applyFuture.get()
                                         runOnUiThread {
                                             if (!isFinishing && !isDestroyed) {
-                                                toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}")
+                                                toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}. Take a test photo to confirm the visible result.")
                                                 if (dialog.isShowing) dialog.dismiss()
                                             }
                                         }
