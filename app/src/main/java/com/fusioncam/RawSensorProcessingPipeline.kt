@@ -14,6 +14,30 @@ internal object RawSensorProcessingPipeline {
     // cache. Bound this experimental CPU path so a large sensor mode cannot
     // unexpectedly allocate hundreds of megabytes on the target phone.
     internal const val MAX_PROCESSING_PIXELS = 4_000_000L
+    // Includes the already-staged RAW bytes, interleaved float RGB output,
+    // final ARGB output, and the demosaicer's five-row float cache.
+    internal const val MAX_ESTIMATED_WORKING_SET_BYTES = 96L * 1024L * 1024L
+
+    /**
+     * Conservative peak-memory estimate for the CPU still-processing path.
+     * Returns Long.MAX_VALUE for invalid dimensions or arithmetic overflow.
+     */
+    internal fun estimatePeakWorkingSetBytes(
+        width: Int,
+        height: Int,
+        inputBytes: Int
+    ): Long {
+        if (width <= 0 || height <= 0 || inputBytes < 0) return Long.MAX_VALUE
+        val pixels = width.toLong() * height.toLong()
+        if (pixels > MAX_PROCESSING_PIXELS) return Long.MAX_VALUE
+        val rowCacheHeight = minOf(height, 5).toLong()
+        val rgbBytes = pixels * 3L * Float.SIZE_BYTES
+        val argbBytes = pixels * Int.SIZE_BYTES
+        val rowCacheBytes = width.toLong() * rowCacheHeight * Float.SIZE_BYTES
+        val fixedAndInputBytes = inputBytes.toLong()
+        // The pixel budget above makes the following products safely fit Long.
+        return rgbBytes + argbBytes + rowCacheBytes + fixedAndInputBytes
+    }
 
     fun renderDisplayArgb(
         frame: RawVideoFrameBuffer.Frame,
@@ -25,6 +49,15 @@ internal object RawSensorProcessingPipeline {
         val pixelCount = frame.width.toLong() * frame.height.toLong()
         require(pixelCount <= MAX_PROCESSING_PIXELS) {
             "RAW frame exceeds the safe still-processing limit of $MAX_PROCESSING_PIXELS pixels."
+        }
+        val estimatedBytes = estimatePeakWorkingSetBytes(
+            frame.width,
+            frame.height,
+            frame.data.size
+        )
+        require(estimatedBytes <= MAX_ESTIMATED_WORKING_SET_BYTES) {
+            "RAW frame exceeds the safe still-processing memory budget of " +
+                "$MAX_ESTIMATED_WORKING_SET_BYTES bytes."
         }
         val mosaic = RawSensorMosaicReader(frame)
         val linearRgb = RawSensorDemosaicer(mosaic).demosaic()
