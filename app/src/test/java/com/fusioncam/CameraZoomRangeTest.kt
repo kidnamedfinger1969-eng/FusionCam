@@ -28,9 +28,18 @@ class CameraZoomRangeTest {
         assertEquals(0, range.progressFor(Float.NaN))
     }
 
+    @Test fun mapsZoomMultiplicativelyForFineLowZoomControl() {
+        val range = CameraZoomRange.create(0.5f, 8f)!!
+        assertEquals(500, range.progressFor(2f))
+        assertEquals(2f, range.valueFor(500), 0.001f)
+        assertEquals(0.5f, range.valueFor(-50), 0.001f)
+        assertEquals(8f, range.valueFor(1500), 0.001f)
+    }
+
     @Test fun handlesFixedZoomCamera() {
         val range = CameraZoomRange.create(1f, 1f)!!
         assertEquals(1f, range.clamp(9f)!!)
         assertEquals(0, range.progressFor(1f))
+        assertEquals(1f, range.valueFor(500))
     }
 }
