@@ -24,7 +24,7 @@ internal data class CameraZoomRange private constructor(
         if (maximum == minimum) return 0
         val fraction = kotlin.math.ln(safeValue / minimum) /
             kotlin.math.ln(maximum / minimum)
-        return (fraction * steps).toInt().coerceIn(0, steps)
+        return (fraction * steps).roundToInt().coerceIn(0, steps)
     }
 
     fun valueFor(progress: Int, steps: Int = DEFAULT_STEPS): Float {
