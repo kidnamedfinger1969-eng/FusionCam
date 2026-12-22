@@ -1,6 +1,7 @@
 package com.fusioncam
 
 import android.hardware.camera2.CameraCharacteristics
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
@@ -40,6 +41,13 @@ class RawSensorProcessingPipelineTest {
 
         assertEquals(4, pixels.size)
         assertTrue(pixels.all { it ushr 24 == 0xFF })
+
+        // The row-streamed renderer must produce exactly the same pixels as
+        // the retained full-frame reference path.
+        val demosaicer = RawSensorDemosaicer(RawSensorMosaicReader(frame))
+        val reference = RawSensorDisplayRenderer.renderArgb(demosaicer.demosaic())
+        val streamed = RawSensorDisplayRenderer.renderArgb(demosaicer)
+        assertArrayEquals(reference, streamed)
     }
 
     @Test
