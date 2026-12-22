@@ -1541,8 +1541,8 @@ class MainActivity : ComponentActivity() {
 
         fun appendCameraDetails(id: String, label: String, chars: CameraCharacteristics) {
             val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
-            val requestKeys = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_REQUEST_KEYS)?.toSet()
-            val resultKeys = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_RESULT_KEYS)?.toSet()
+            val requestKeys = chars.availableCaptureRequestKeys.toSet()
+            val resultKeys = chars.availableCaptureResultKeys.toSet()
             val level = when (chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
                 CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
                 CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "LIMITED"
@@ -1559,7 +1559,7 @@ class MainActivity : ComponentActivity() {
                 "SENSOR_EXPOSURE_TIME" to CaptureRequest.SENSOR_EXPOSURE_TIME
             )
             val availableManualExposureRequests = manualExposureRequestKeys
-                .filter { (_, key) -> requestKeys?.contains(key) == true }
+                .filter { (_, key) -> requestKeys.contains(key) }
                 .map { it.first }
             val sensorResultKeys = listOf(
                 "SENSOR_SENSITIVITY" to CaptureResult.SENSOR_SENSITIVITY,
@@ -1567,7 +1567,7 @@ class MainActivity : ComponentActivity() {
                 "SENSOR_FRAME_DURATION" to CaptureResult.SENSOR_FRAME_DURATION
             )
             val availableSensorResults = sensorResultKeys
-                .filter { (_, key) -> resultKeys?.contains(key) == true }
+                .filter { (_, key) -> resultKeys.contains(key) }
                 .map { it.first }
             val rawSizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
@@ -1580,14 +1580,13 @@ class MainActivity : ComponentActivity() {
             output.append("READ_SENSOR_SETTINGS: ").append(caps.contains(
                 CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_READ_SENSOR_SETTINGS)).append("\n")
             output.append("Manual exposure request keys: ").append(
-                if (requestKeys == null) "not reported" else availableManualExposureRequests.ifEmpty { listOf("none") }.joinToString()
+                availableManualExposureRequests.ifEmpty { listOf("none") }.joinToString()
             ).append("\n")
             output.append("Manual exposure request key set complete: ").append(
-                if (requestKeys == null) "not reported"
-                else (availableManualExposureRequests.size == manualExposureRequestKeys.size).toString()
+                (availableManualExposureRequests.size == manualExposureRequestKeys.size).toString()
             ).append("\n")
             output.append("Sensor result readback keys: ").append(
-                if (resultKeys == null) "not reported" else availableSensorResults.ifEmpty { listOf("none") }.joinToString()
+                availableSensorResults.ifEmpty { listOf("none") }.joinToString()
             ).append("\n")
             output.append("RAW capability: ").append(caps.contains(
                 CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)).append("\n")
