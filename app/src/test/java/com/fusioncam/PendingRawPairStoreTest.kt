@@ -37,8 +37,8 @@ class PendingRawPairStoreTest {
 
     @Test
     fun rejectsMissingSecondUriAndTrailingDelimiter() {
-        assertNull(PendingRawPairStore.decode("content://media/1\\n"))
-        assertNull(PendingRawPairStore.decode("\\ncontent://media/2"))
-        assertNull(PendingRawPairStore.decode("content://media/1\\nnot-a-uri"))
+        assertNull(PendingRawPairStore.decode("content://media/1\n"))
+        assertNull(PendingRawPairStore.decode("\ncontent://media/2"))
+        assertNull(PendingRawPairStore.decode("content://media/1\nnot-a-uri"))
     }
 }
