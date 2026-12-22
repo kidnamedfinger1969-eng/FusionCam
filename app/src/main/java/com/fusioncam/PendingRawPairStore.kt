@@ -16,24 +16,29 @@ internal object PendingRawPairStore {
     private const val KEY_PAIRS = "pairs"
     private const val SEPARATOR = "\n"
 
-    fun all(context: Context): List<PendingRawPair> {
+    // SharedPreferences string-set updates are read/modify/write operations.
+    // Capture callbacks and recovery UI can run on different threads, so keep
+    // each operation atomic within this process to avoid losing another pair.
+    private val lock = Any()
+
+    fun all(context: Context): List<PendingRawPair> = synchronized(lock) {
         val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getStringSet(KEY_PAIRS, emptySet())?.toSet().orEmpty()
-        return encoded.mapNotNull(::decode).map {
+        encoded.mapNotNull(::decode).map {
             PendingRawPair(Uri.parse(it.dngUri), Uri.parse(it.jpegUri))
         }.sortedBy { it.dngUri.toString() }
     }
 
-    fun add(context: Context, dngUri: Uri, jpegUri: Uri) {
+    fun add(context: Context, dngUri: Uri, jpegUri: Uri) = synchronized(lock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val entries = prefs.getStringSet(KEY_PAIRS, emptySet())?.toMutableSet() ?: mutableSetOf()
         encode(dngUri.toString(), jpegUri.toString())?.let { entries.add(it) }
         prefs.edit().putStringSet(KEY_PAIRS, entries).apply()
     }
 
-    fun remove(context: Context, pair: PendingRawPair) {
+    fun remove(context: Context, pair: PendingRawPair) = synchronized(lock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val entries = prefs.getStringSet(KEY_PAIRS, emptySet())?.toMutableSet() ?: return
+        val entries = prefs.getStringSet(KEY_PAIRS, emptySet())?.toMutableSet() ?: return@synchronized
         encode(pair.dngUri.toString(), pair.jpegUri.toString())?.let { entries.remove(it) }
         prefs.edit().putStringSet(KEY_PAIRS, entries).apply()
     }
