@@ -1256,19 +1256,29 @@ class MainActivity : ComponentActivity() {
                         }
                         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                             try {
-                                val resetFuture = Camera2CameraControl.from(camera!!.cameraControl).clearCaptureRequestOptions()
+                                // Use the camera instance this dialog was opened for.
+                                // A camera switch or lifecycle stop can clear the
+                                // Activity field while this dialog is still visible.
+                                if (camera !== activeCamera || isFinishing || isDestroyed) {
+                                    toast("Camera changed before AUTO could be restored. Reopen Pro Camera and try again.")
+                                    return@setOnClickListener
+                                }
+                                val resetFuture = Camera2CameraControl.from(activeCamera.cameraControl)
+                                    .clearCaptureRequestOptions()
                                 resetFuture.addListener({
                                     try {
                                         resetFuture.get()
-                                        runOnUiThread { toast("Automatic exposure restored") }
+                                        runOnUiThread { toast("Automatic camera controls restored") }
                                     } catch (error: Exception) {
                                         runOnUiThread {
-                                            toast("Could not restore automatic exposure: ${error.cause?.message ?: error.message ?: "camera error"}")
+                                            toast("Could not restore automatic controls: ${error.cause?.message ?: error.message ?: "camera error"}")
                                         }
                                     }
                                 }, ContextCompat.getMainExecutor(this))
                                 dialog.dismiss()
-                            } catch (error: Exception) { toast("Could not restore automatic exposure.") }
+                            } catch (error: Exception) {
+                                toast("Could not restore automatic camera controls: ${error.message ?: "camera error"}")
+                            }
                         }
                     }
                 }.show()
