@@ -36,7 +36,11 @@ internal object RawSensorDisplayRenderer {
     }
 
     private fun encode(linear: Float): Int {
-        if (!linear.isFinite() || linear <= 0f) return 0
+        if (linear.isNaN() || linear <= 0f) return 0
+        // Large positive values are already far beyond the tone curve's
+        // shoulder. Saturate before the ACES polynomial can overflow to
+        // Infinity/Infinity (NaN), which would incorrectly render as black.
+        if (linear == Float.POSITIVE_INFINITY || linear >= 1_000_000f) return 255
         val mapped = acesFitted(linear)
         val srgb = if (mapped <= 0.0031308f) {
             12.92f * mapped
