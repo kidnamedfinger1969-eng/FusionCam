@@ -38,7 +38,7 @@ internal class RawSensorMosaicReader(
         ) {
             "RAW frame dimensions do not match the sensor format."
         }
-        require(format.colorFilterArrangement in SUPPORTED_BAYER_ARRANGEMENTS) {
+        require(format.colorFilterArrangement?.let { it in SUPPORTED_BAYER_ARRANGEMENTS } == true) {
             "RAW frame has no supported Bayer CFA arrangement."
         }
     }
