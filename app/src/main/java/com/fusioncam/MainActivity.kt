@@ -3,6 +3,8 @@ package com.fusioncam
 import android.Manifest
 import android.app.AlertDialog
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureResult
 import android.content.ContentValues
@@ -31,6 +33,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import android.hardware.camera2.CaptureRequest
 import android.widget.NumberPicker
@@ -97,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var zoomLabel: TextView
     private lateinit var zoomChoices: LinearLayout
     private lateinit var exposureLabel: TextView
+    private lateinit var sensorReadoutLabel: TextView
     private lateinit var zoomSeekBar: SeekBar
     private lateinit var exposureSeekBar: SeekBar
     private var exposureStepEv = 0f
@@ -391,6 +396,12 @@ class MainActivity : ComponentActivity() {
             })
         }
         panel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, dp(25)))
+        sensorReadoutLabel = text("SENSOR READOUT · WAITING", 9f, 0xFFB7C0C7.toInt()).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.04f
+            contentDescription = "Read-only camera sensor exposure information is waiting for the first preview frame."
+        }
+        panel.addView(sensorReadoutLabel, LinearLayout.LayoutParams(-1, dp(18)))
 
         // Keep Pro Camera controls and RAW capture as two distinct features.
         val proActions = LinearLayout(this).apply {
@@ -633,6 +644,7 @@ class MainActivity : ComponentActivity() {
         }, 350L)
     }
 
+    @OptIn(ExperimentalCamera2Interop::class)
     private fun startCamera() {
         // CameraX rebinding must wait for both CameraX still-image writes and
         // the exclusive Camera2 RAW session to release the physical camera.
@@ -670,7 +682,39 @@ class MainActivity : ComponentActivity() {
                 // Keep every use-case construction step inside the same recovery
                 // boundary as binding. A vendor-specific builder failure must not
                 // escape the provider callback and crash the camera screen.
-                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                sensorReadoutLabel.text = "SENSOR READOUT · WAITING"
+                val previewBuilder = Preview.Builder()
+                Camera2Interop.Extender(previewBuilder).setSessionCaptureCallback(
+                    object : CameraCaptureSession.CaptureCallback() {
+                        private var lastReadout = ""
+
+                        override fun onCaptureCompleted(
+                            session: CameraCaptureSession,
+                            request: CaptureRequest,
+                            result: TotalCaptureResult
+                        ) {
+                            val readout = CameraSensorReadout.format(
+                                iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
+                                exposureTimeNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                            )
+                            if (readout == lastReadout) return
+                            lastReadout = readout
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed &&
+                                    requestId == cameraStartRequestId &&
+                                    ::sensorReadoutLabel.isInitialized
+                                ) {
+                                    sensorReadoutLabel.text = readout
+                                    sensorReadoutLabel.contentDescription =
+                                        "Read-only sensor exposure information. $readout"
+                                }
+                            }
+                        }
+                    }
+                )
+                val preview = previewBuilder.build().also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
                 imageCapture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .setJpegQuality(selectedJpegQuality)
