@@ -1963,6 +1963,8 @@ class MainActivity : ComponentActivity() {
         setTextColor(Color.WHITE); setBackgroundColor(0x55333333)
         setOnClickListener { action() }
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun circleBackground(recordingNow: Boolean = false): android.graphics.drawable.Drawable {
         val outer = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
