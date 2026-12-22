@@ -640,14 +640,17 @@ class MainActivity : ComponentActivity() {
                 toast("Camera initialization failed: ${e.message ?: "provider unavailable"}")
                 return@addListener
             }
-            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-            imageCapture = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                .setJpegQuality(selectedJpegQuality)
-                .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
-                .build()
-            val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
             try {
+                // Keep every use-case construction step inside the same recovery
+                // boundary as binding. A vendor-specific builder failure must not
+                // escape the provider callback and crash the camera screen.
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                imageCapture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .setJpegQuality(selectedJpegQuality)
+                    .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
+                    .build()
+                val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 supportedVideoQualities = QualitySelector.getSupportedQualities(provider.getCameraInfo(selector))
                 if (supportedVideoQualities.isEmpty()) {
                     selectedVideoQuality = Quality.FHD
