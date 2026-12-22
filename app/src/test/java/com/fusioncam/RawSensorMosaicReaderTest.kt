@@ -406,4 +406,46 @@ class RawSensorMosaicReaderTest {
         }
     }
 
+
+    @Test
+    fun normalizedRowSupportsAvailableChannelsWhenAnotherCfaChannelIsUncalibrated() {
+        val bytes = byteArrayOf(
+            0x58, 0x02, 0x8a.toByte(), 0x02,
+            0xbc.toByte(), 0x02, 0xee.toByte(), 0x02
+        )
+        val base = frame(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            bytes
+        )
+        val format = base.sensorFormat!!.copy(
+            blackLevelOffsets = null,
+            whiteLevel = null
+        )
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 1L,
+            exposureTimeNs = null,
+            sensitivityIso = null,
+            frameDurationNs = null,
+            rollingShutterSkewNs = null,
+            aperture = null,
+            focalLengthMm = null,
+            aeState = null,
+            afState = null,
+            awbState = null,
+            dynamicBlackLevel = listOf(100f, 200f, Float.NaN, 400f),
+            dynamicWhiteLevel = 1100
+        )
+        val reader = RawSensorMosaicReader(
+            base.copy(sensorFormat = format, captureMetadata = metadata)
+        )
+        val row = FloatArray(2)
+
+        reader.normalizedRowInto(0, row)
+        assertEquals(0.5f, row[0], 0.0001f)
+        assertEquals(0.5f, row[1], 0.0001f)
+        assertThrows(IllegalStateException::class.java) {
+            reader.normalizedRowInto(1, row)
+        }
+    }
+
 }
