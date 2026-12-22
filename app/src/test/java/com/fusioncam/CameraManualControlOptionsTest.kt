@@ -1,6 +1,8 @@
 package com.fusioncam
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -64,4 +66,26 @@ class CameraManualControlOptionsTest {
             CameraManualControlOptions.exposureTimesNs(1_000_000L, 500_000L)
         }
     }
+    @Test
+    fun galaxyA54ReportedIsoRangeKeepsBothEndpointsAndValidPresets() {
+        val values = CameraManualControlOptions.isoValues(25, 3200)
+
+        assertEquals(25, values.first())
+        assertEquals(3200, values.last())
+        assertTrue(values.all { it in 25..3200 })
+        assertTrue(100 in values)
+        assertTrue(1600 in values)
+    }
+
+    @Test
+    fun galaxyA54ReportedExposureRangeKeepsBothEndpointsAndValidPresets() {
+        val values = CameraManualControlOptions.exposureTimesNs(20_419L, 142_857_142L)
+
+        assertEquals(20_419L, values.first())
+        assertEquals(142_857_142L, values.last())
+        assertTrue(values.all { it in 20_419L..142_857_142L })
+        assertTrue(33_333_333L in values)
+        assertTrue(125_000_000L in values)
+    }
+
 }
