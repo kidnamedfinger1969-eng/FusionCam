@@ -52,6 +52,15 @@ class RawSensorDisplayRendererTest {
     }
 
     @Test
+    fun extremePositiveLinearValuesSaturateToWhiteInsteadOfWrappingToBlack() {
+        val image = RawSensorDemosaicer.RgbImage(
+            1, 1, floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+        )
+        val pixel = RawSensorDisplayRenderer.renderArgb(image)[0]
+        assertEquals(0xFFFFFFFF.toInt(), pixel)
+    }
+
+    @Test
     fun rejectsNonFiniteExposure() {
         val image = RawSensorDemosaicer.RgbImage(1, 1, floatArrayOf(0.2f, 0.2f, 0.2f))
         try {
