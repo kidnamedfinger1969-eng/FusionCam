@@ -1625,8 +1625,15 @@ class MainActivity : ComponentActivity() {
                                         applyFuture.get()
                                         runOnUiThread {
                                             if (!isFinishing && !isDestroyed) {
-                                                toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}. Take a test photo to confirm the visible result.")
-                                                if (dialog.isShowing) dialog.dismiss()
+                                                if (camera !== activeCamera) {
+                                                    // The request may have completed just as the user switched lenses.
+                                                    // Do not report settings as active on the newly bound camera.
+                                                    if (dialog.isShowing) dialog.dismiss()
+                                                    toast("Camera changed while Pro settings were applying. Reopen Pro Camera for the active lens.")
+                                                } else {
+                                                    toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}. Take a test photo to confirm the visible result.")
+                                                    if (dialog.isShowing) dialog.dismiss()
+                                                }
                                             }
                                         }
                                     } catch (error: Exception) {
