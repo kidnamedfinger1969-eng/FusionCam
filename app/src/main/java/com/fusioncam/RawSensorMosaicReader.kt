@@ -87,27 +87,86 @@ internal class RawSensorMosaicReader(
         return Calibration(blackLevels, whiteLevels)
     }
 
-    /** Returns the unsigned 16-bit sensor code at the requested pixel. */
-    fun sampleAt(x: Int, y: Int): Int {
-        require(x in 0 until frame.width && y in 0 until frame.height) {
-            "RAW pixel coordinate is outside the frame."
-        }
+    /** Reads one unsigned 16-bit sample without repeating coordinate validation. */
+    private fun sampleAtUnchecked(x: Int, y: Int): Int {
         val offset = y.toLong() * frame.rowStride + x.toLong() * frame.pixelStride
-        require(offset >= 0L && offset + 1L < frame.data.size.toLong()) {
-            "RAW pixel address is outside the staged buffer."
-        }
         val index = offset.toInt()
         return (frame.data[index].toInt() and 0xff) or
             ((frame.data[index + 1].toInt() and 0xff) shl 8)
     }
 
+    /** Returns the unsigned 16-bit sensor code at the requested pixel. */
+    fun sampleAt(x: Int, y: Int): Int {
+        require(x in 0 until frame.width && y in 0 until frame.height) {
+            "RAW pixel coordinate is outside the frame."
+        }
+        return sampleAtUnchecked(x, y)
+    }
+
     /**
-     * Normalizes a sample to 0..1. Camera2 dynamic black levels are ordered
-     * R, G_even, G_odd, B; this is a colour-channel order, not a fixed Bayer
-     * pixel-position order, so the CFA arrangement must be considered.
+     * Normalizes a complete sensor row into caller-owned storage.
+     *
+     * This is intended for multi-megapixel processing loops: row bounds and
+     * destination capacity are checked once, and no temporary row array is
+     * allocated. The destination may be reused for every row.
      */
+    fun normalizedRowInto(
+        y: Int,
+        destination: FloatArray,
+        destinationOffset: Int = 0
+    ) {
+        require(y in 0 until frame.height) { "RAW row is outside the frame." }
+        require(destinationOffset >= 0 &&
+            destinationOffset.toLong() + frame.width.toLong() <= destination.size.toLong()
+        ) { "Destination does not have room for the normalized RAW row." }
+
+        val rowPosition = (y and 1) * 2
+        val rowOffset = y.toLong() * frame.rowStride
+        val calibration = cachedCalibration
+        val metadata = frame.captureMetadata
+        val dynamicBlackLevels = metadata?.dynamicBlackLevel
+            ?.takeIf { it.size == 4 }
+        val dynamicWhite = metadata?.dynamicWhiteLevel?.toFloat()
+            ?.takeIf { it.isFinite() && it > 0f }
+
+        for (x in 0 until frame.width) {
+            val pixelOffset = rowOffset + x.toLong() * frame.pixelStride
+            val index = pixelOffset.toInt()
+            val sample = (frame.data[index].toInt() and 0xff) or
+                ((frame.data[index + 1].toInt() and 0xff) shl 8)
+            val position = rowPosition + (x and 1)
+            val normalized = if (calibration != null) {
+                ((sample.toFloat() - calibration.blackByPosition[position]) /
+                    (calibration.whiteByPosition[position] - calibration.blackByPosition[position]))
+                    .coerceIn(0f, 1f)
+            } else {
+                val channel = dynamicBlackLevelChannelAt(x, y)
+                val dynamicBlack = dynamicBlackLevels?.get(channel)
+                    ?.takeIf { it.isFinite() && it >= 0f }
+                val staticBlack = frame.sensorFormat?.blackLevelOffsets
+                    ?.takeIf { it.size == 4 }
+                    ?.get(position)
+                    ?.toFloat()
+                    ?.takeIf { it.isFinite() && it >= 0f }
+                val black = dynamicBlack ?: staticBlack
+                    ?: throw IllegalStateException("RAW black-level calibration is unavailable.")
+                val validDynamicWhite = dynamicWhite?.takeIf { it > black }
+                val staticWhite = frame.sensorFormat?.whiteLevel?.toFloat()
+                    ?.takeIf { it.isFinite() && it > 0f && it > black }
+                val white = validDynamicWhite ?: staticWhite
+                    ?: throw IllegalStateException("RAW white-level calibration is unavailable or invalid.")
+                ((sample.toFloat() - black) / (white - black)).coerceIn(0f, 1f)
+            }
+            destination[destinationOffset + x] = normalized
+        }
+    }
+
+    /** Normalizes a sample to 0..1 using per-frame calibration when available. */
     fun normalizedSampleAt(x: Int, y: Int): Float {
-        val sample = sampleAt(x, y).toFloat()
+        require(x in 0 until frame.width && y in 0 until frame.height) {
+            "RAW pixel coordinate is outside the frame."
+        }
+        val sample = sampleAtUnchecked(x, y).toFloat()
         val position = (y and 1) * 2 + (x and 1)
         cachedCalibration?.let { calibration ->
             return ((sample - calibration.blackByPosition[position]) /
@@ -116,20 +175,15 @@ internal class RawSensorMosaicReader(
         }
         val channel = dynamicBlackLevelChannelAt(x, y)
         val metadata = frame.captureMetadata
-        // SENSOR_BLACK_LEVEL_PATTERN is a 2x2 positional pattern, not the
-        // R/G_even/G_odd/B channel order used by dynamic black-level metadata.
-        // Keep these two calibration layouts distinct or GRBG/GBRG/BGGR frames
-        // will subtract the wrong static offset from several CFA sites.
-        val staticPatternIndex = (y and 1) * 2 + (x and 1)
-        // Prefer valid per-frame calibration, but fall back independently
-        // to camera-static values when an optional HAL value is malformed.
+        // Static SENSOR_BLACK_LEVEL_PATTERN values are positional, while
+        // dynamic black levels use R, G_even, G_odd, B channel order.
         val dynamicBlack = metadata?.dynamicBlackLevel
             ?.takeIf { it.size == 4 }
             ?.get(channel)
             ?.takeIf { it.isFinite() && it >= 0f }
         val staticBlack = frame.sensorFormat?.blackLevelOffsets
             ?.takeIf { it.size == 4 }
-            ?.get(staticPatternIndex)
+            ?.get(position)
             ?.toFloat()
             ?.takeIf { it.isFinite() && it >= 0f }
         val black = dynamicBlack ?: staticBlack
