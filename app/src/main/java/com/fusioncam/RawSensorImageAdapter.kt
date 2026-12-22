@@ -46,17 +46,11 @@ internal object RawSensorImageAdapter {
             "RAW_SENSOR must contain exactly one mosaic plane."
         }
         val plane = image.planes.single()
-        require(plane.pixelStride >= 2) {
-            "RAW_SENSOR pixel stride must contain a 16-bit sample."
-        }
-        require(plane.rowStride >= image.width.toLong() * plane.pixelStride) {
-            "RAW_SENSOR row stride is smaller than its pixel data."
-        }
-        val minimumBufferBytes =
-            plane.rowStride.toLong() * (image.height - 1L) +
-                (image.width - 1L) * plane.pixelStride + 2L
-        require(plane.buffer.remaining().toLong() >= minimumBufferBytes) {
-            "RAW_SENSOR plane buffer is shorter than its final pixel."
+        require(isValidRawPlaneLayout(
+            image.width, image.height, plane.rowStride, plane.pixelStride,
+            plane.buffer.remaining()
+        )) {
+            "RAW_SENSOR plane layout or buffer length is invalid."
         }
     }
 
@@ -84,4 +78,26 @@ internal object RawSensorImageAdapter {
             sensorFormat = sensorFormat
         )
     }
+}
+
+
+/**
+ * Validates the last addressed 16-bit RAW sample using wide arithmetic.
+ * The final row need not contain trailing padding, but every pixel must fit.
+ */
+internal fun isValidRawPlaneLayout(
+    width: Int,
+    height: Int,
+    rowStride: Int,
+    pixelStride: Int,
+    bufferBytes: Int
+): Boolean {
+    if (width <= 0 || height <= 0 || rowStride <= 0 ||
+        pixelStride < 2 || bufferBytes < 0
+    ) return false
+    val minimumRowBytes = width.toLong() * pixelStride.toLong()
+    if (rowStride.toLong() < minimumRowBytes) return false
+    val finalPixelEnd = (height.toLong() - 1L) * rowStride.toLong() +
+        (width.toLong() - 1L) * pixelStride.toLong() + 2L
+    return finalPixelEnd <= bufferBytes.toLong()
 }
