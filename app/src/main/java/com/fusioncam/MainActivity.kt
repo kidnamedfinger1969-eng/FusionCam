@@ -1616,21 +1616,28 @@ class MainActivity : ComponentActivity() {
                                     appliedSettings.add("manual focus")
                                 }
 
+                                val applyButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                                applyButton.isEnabled = false
                                 val applyFuture = Camera2CameraControl.from(activeCamera.cameraControl)
                                     .setCaptureRequestOptions(optionsBuilder.build())
                                 applyFuture.addListener({
                                     try {
                                         applyFuture.get()
                                         runOnUiThread {
-                                            toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}")
+                                            if (!isFinishing && !isDestroyed) {
+                                                toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}")
+                                                if (dialog.isShowing) dialog.dismiss()
+                                            }
                                         }
                                     } catch (error: Exception) {
                                         runOnUiThread {
-                                            toast("Camera rejected the Pro settings: ${error.cause?.message ?: error.message ?: "unsupported combination"}")
+                                            if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                                                applyButton.isEnabled = true
+                                                toast("Camera rejected the Pro settings: ${error.cause?.message ?: error.message ?: "unsupported combination"}")
+                                            }
                                         }
                                     }
                                 }, ContextCompat.getMainExecutor(this))
-                                dialog.dismiss()
                             } catch (error: Exception) {
                                 toast("Pro controls could not be applied: ${error.message ?: "camera error"}")
                             }
