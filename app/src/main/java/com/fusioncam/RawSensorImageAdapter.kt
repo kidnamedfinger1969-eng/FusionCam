@@ -22,11 +22,12 @@ internal object RawSensorImageAdapter {
         imageTimestampNs > 0L && it.sensorTimestampNs == imageTimestampNs
     }
 
-    fun copyToFrame(
-        image: Image,
-        sensorFormat: RawSensorFormat,
-        captureMetadata: RawCaptureMetadata? = null
-    ): RawVideoFrameBuffer.Frame {
+    /**
+     * Validates the camera buffer and its static sensor descriptor without
+     * allocating a second full-resolution RAW payload. Useful before passing
+     * the original Image to DngCreator, which must retain ownership of it.
+     */
+    fun validateImage(image: Image, sensorFormat: RawSensorFormat) {
         require(image.format == ImageFormat.RAW_SENSOR) {
             "Only Camera2 RAW_SENSOR images can be adapted."
         }
@@ -44,7 +45,6 @@ internal object RawSensorImageAdapter {
         require(image.planes.size == 1) {
             "RAW_SENSOR must contain exactly one mosaic plane."
         }
-
         val plane = image.planes.single()
         require(plane.pixelStride >= 2) {
             "RAW_SENSOR pixel stride must contain a 16-bit sample."
@@ -52,7 +52,18 @@ internal object RawSensorImageAdapter {
         require(plane.rowStride >= image.width.toLong() * plane.pixelStride) {
             "RAW_SENSOR row stride is smaller than its pixel data."
         }
+        require(plane.buffer.remaining() >= plane.rowStride.toLong() * image.height) {
+            "RAW_SENSOR plane buffer is shorter than its declared row layout."
+        }
+    }
 
+    fun copyToFrame(
+        image: Image,
+        sensorFormat: RawSensorFormat,
+        captureMetadata: RawCaptureMetadata? = null
+    ): RawVideoFrameBuffer.Frame {
+        validateImage(image, sensorFormat)
+        val plane = image.planes.single()
         val source = plane.buffer.duplicate()
         val bytes = ByteArray(source.remaining())
         source.get(bytes)
