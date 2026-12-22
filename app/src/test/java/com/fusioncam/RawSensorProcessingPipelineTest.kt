@@ -68,7 +68,7 @@ class RawSensorProcessingPipelineTest {
             inputBytes = 10_000
         )
         // 100*3*4 RGB row + 100*50*4 ARGB + 100*5*4 row cache + input.
-        assertEquals(32_000L, estimated)
+        assertEquals(33_200L, estimated)
     }
 
     @Test
