@@ -14,6 +14,14 @@ import android.media.Image
  */
 internal object RawSensorImageAdapter {
 
+    /** Metadata is accepted only for the exact positive sensor timestamp. */
+    internal fun matchMetadata(
+        imageTimestampNs: Long,
+        metadata: RawCaptureMetadata?
+    ): RawCaptureMetadata? = metadata?.takeIf {
+        imageTimestampNs > 0L && it.sensorTimestampNs == imageTimestampNs
+    }
+
     fun copyToFrame(
         image: Image,
         sensorFormat: RawSensorFormat,
@@ -49,9 +57,7 @@ internal object RawSensorImageAdapter {
         val bytes = ByteArray(source.remaining())
         source.get(bytes)
 
-        val matchedMetadata = captureMetadata?.takeIf {
-            it.sensorTimestampNs > 0L && it.sensorTimestampNs == image.timestamp
-        }
+        val matchedMetadata = matchMetadata(image.timestamp, captureMetadata)
 
         return RawVideoFrameBuffer.Frame(
             timestampNs = image.timestamp,
