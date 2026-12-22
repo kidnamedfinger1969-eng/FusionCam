@@ -676,7 +676,6 @@ class MainActivity : ComponentActivity() {
                 }
                 camera?.cameraControl?.enableTorch(videoMode && flashOn && hasFlash)
                 val zoomState = camera?.cameraInfo?.zoomState?.value
-                updateZoomPresets()
                 if (zoomState != null) {
                     val zoomRange = CameraZoomRange.create(zoomState.minZoomRatio, zoomState.maxZoomRatio)
                     if (zoomRange != null) {
@@ -691,6 +690,9 @@ class MainActivity : ComponentActivity() {
                         zoomSeekBar.isEnabled = false
                     }
                 }
+                // Build presets only after restoring/clamping the zoom for this lens,
+                // so the selected stop reflects the camera's actual starting ratio.
+                updateZoomPresets()
                 // Invalidate callbacks from adjustments made against the previous camera binding.
                 exposureRequestId++
                 val exposureState = camera?.cameraInfo?.exposureState
