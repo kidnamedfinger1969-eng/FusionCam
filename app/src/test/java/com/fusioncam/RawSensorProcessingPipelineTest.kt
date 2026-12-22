@@ -335,4 +335,57 @@ class RawSensorProcessingPipelineTest {
             }
         }
     }
+
+    @Test
+    fun rendersBoundedThumbnailThroughProductionRawPipeline() {
+        val frame = RawVideoFrameBuffer.Frame(
+            timestampNs = 1L,
+            data = byteArrayOf(
+                0x00, 0x03, 0x00, 0x02,
+                0x00, 0x02, 0x00, 0x01
+            ),
+            width = 2,
+            height = 2,
+            rowStride = 4,
+            pixelStride = 2,
+            sensorFormat = RawSensorFormat(
+                pixelArrayWidth = 2,
+                pixelArrayHeight = 2,
+                activeArrayLeft = 0,
+                activeArrayTop = 0,
+                activeArrayRight = 2,
+                activeArrayBottom = 2,
+                colorFilterArrangement = CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+                blackLevelOffsets = listOf(0, 0, 0, 0),
+                whiteLevel = 1023,
+                rawOutputWidth = 2,
+                rawOutputHeight = 2
+            )
+        )
+
+        val thumbnail = RawSensorProcessingPipeline.renderThumbnailArgb(
+            frame, maxDimension = 1, exposureCompensationEv = 0.5f
+        )
+
+        assertEquals(1, thumbnail.width)
+        assertEquals(1, thumbnail.height)
+        assertEquals(1, thumbnail.pixels.size)
+        assertEquals(0xFF, thumbnail.pixels.single() ushr 24)
+    }
+
+    @Test
+    fun rejectsInvalidThumbnailLimitBeforeRawProcessing() {
+        val frame = RawVideoFrameBuffer.Frame(
+            timestampNs = 1L,
+            data = byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0),
+            width = 2,
+            height = 2,
+            rowStride = 4,
+            pixelStride = 2
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorProcessingPipeline.renderThumbnailArgb(frame, maxDimension = 0)
+        }
+    }
+
 }
