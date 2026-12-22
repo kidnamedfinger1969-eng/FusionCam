@@ -107,4 +107,28 @@ class RawSensorDisplayRendererTest {
             throw AssertionError("Expected invalid exposure to be rejected.")
         } catch (_: IllegalArgumentException) { }
     }
+
+    @Test
+    fun clampsNegativeAndInfiniteLinearChannelsWithoutCorruptingOtherChannels() {
+        val image = RawSensorDemosaicer.RgbImage(
+            1, 1, floatArrayOf(-0.5f, Float.POSITIVE_INFINITY, 0.25f)
+        )
+        val pixel = RawSensorDisplayRenderer.renderArgb(image)[0]
+        assertEquals(0, (pixel ushr 16) and 0xFF)
+        assertEquals(255, (pixel ushr 8) and 0xFF)
+        assertTrue((pixel and 0xFF) in 1..254)
+        assertEquals(0xFF, pixel ushr 24)
+    }
+
+    @Test
+    fun rejectsExposureValuesWhoseScaleOverflowsOrUnderflows() {
+        val image = RawSensorDemosaicer.RgbImage(1, 1, floatArrayOf(0.2f, 0.2f, 0.2f))
+        listOf(Float.MAX_VALUE, -Float.MAX_VALUE, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY).forEach { exposure ->
+            try {
+                RawSensorDisplayRenderer.renderArgb(image, exposure)
+                throw AssertionError("Expected exposure $exposure to be rejected.")
+            } catch (_: IllegalArgumentException) { }
+        }
+    }
+
 }
