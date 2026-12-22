@@ -1,5 +1,18 @@
 package com.fusioncam
 
+/**
+ * Conservative estimate of the RAW_SENSOR 16-bit sample payload in MiB.
+ * This excludes row padding, JPEG buffers, camera buffers and processing memory.
+ * Returns null for invalid dimensions.
+ */
+internal fun estimateRawSampleMemoryMiB(width: Int, height: Int): Long? {
+    if (width <= 0 || height <= 0) return null
+    val pixels = width.toLong() * height.toLong()
+    // One MiB holds 524,288 16-bit samples. Round up so the UI never
+    // understates the payload due to integer truncation.
+    return (pixels + 524_287L) / 524_288L
+}
+
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.params.BlackLevelPattern
 import android.util.Size
