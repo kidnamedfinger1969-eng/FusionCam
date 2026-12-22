@@ -50,6 +50,29 @@ class RawSensorMosaicReaderTest {
     }
 
     @Test
+    fun readsSamplesWhenPixelStrideContainsInterleavedPadding() {
+        // Two-byte samples are four bytes apart, with row padding as well.
+        // This guards against assuming that RAW samples are tightly packed.
+        val bytes = byteArrayOf(
+            0x34, 0x12, 0x55, 0x55, 0x78, 0x56, 0x55, 0x55, 0x00, 0x00,
+            0xbc.toByte(), 0x9a.toByte(), 0x55, 0x55, 0xf0.toByte(), 0xde.toByte(),
+            0x55, 0x55
+        )
+        val reader = RawSensorMosaicReader(
+            frame(
+                CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+                bytes,
+                rowStride = 10,
+                pixelStride = 4
+            )
+        )
+        assertEquals(0x1234, reader.sampleAt(0, 0))
+        assertEquals(0x5678, reader.sampleAt(1, 0))
+        assertEquals(0x9abc, reader.sampleAt(0, 1))
+        assertEquals(0xdef0, reader.sampleAt(1, 1))
+    }
+
+    @Test
     fun identifiesRggbMosaicSites() {
         val reader = RawSensorMosaicReader(
             frame(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
