@@ -95,9 +95,11 @@ internal fun isValidRawPlaneLayout(
     if (width <= 0 || height <= 0 || rowStride <= 0 ||
         pixelStride < 2 || bufferBytes < 0
     ) return false
-    val minimumRowBytes = width.toLong() * pixelStride.toLong()
+    // The last pixel in a row needs only its two sample bytes; requiring a
+    // full pixelStride of trailing padding rejects valid Camera2 plane layouts.
+    val minimumRowBytes = (width.toLong() - 1L) * pixelStride.toLong() + 2L
     if (rowStride.toLong() < minimumRowBytes) return false
     val finalPixelEnd = (height.toLong() - 1L) * rowStride.toLong() +
-        (width.toLong() - 1L) * pixelStride.toLong() + 2L
+        minimumRowBytes
     return finalPixelEnd <= bufferBytes.toLong()
 }
