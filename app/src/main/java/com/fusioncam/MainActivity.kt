@@ -1529,7 +1529,6 @@ class MainActivity : ComponentActivity() {
             output.append("RAW_SENSOR sizes: ").append(rawSizes).append("\\n")
         }
 
-        val reportedPhysicalIds = mutableSetOf<String>()
         for (id in manager.cameraIdList) {
             try {
                 val chars = manager.getCameraCharacteristics(id)
@@ -1537,11 +1536,10 @@ class MainActivity : ComponentActivity() {
                 appendCameraDetails(id, "Logical/back camera", chars)
                 val isLogicalMultiCamera = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
                     ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA) == true
-                val physicalIds = if (isLogicalMultiCamera) chars.physicalCameraIds else emptySet()
+                val physicalIds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isLogicalMultiCamera) chars.physicalCameraIds else emptySet()
                 if (physicalIds.isNotEmpty()) {
                     output.append("Physical sensors exposed by this logical camera:\\n")
                     for (physicalId in physicalIds.sorted()) {
-                        reportedPhysicalIds.add(physicalId)
                         try {
                             val physical = manager.getCameraCharacteristics(physicalId)
                             appendCameraDetails(physicalId, "  Physical sensor", physical)
