@@ -175,4 +175,37 @@ class RawSensorDemosaicerTest {
         ) { _, _, _ -> 500 }
         assertEquals(2, RawSensorDemosaicer(minimum).demosaic().width)
     }
+    @Test
+    fun streamedRowsAreDeliveredInOrderUsingOneReusableBuffer() {
+        val source = reader(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            width = 7,
+            height = 13
+        ) { color, x, y ->
+            val base = when (color) {
+                RawSensorMosaicReader.SiteColor.RED -> 700
+                RawSensorMosaicReader.SiteColor.GREEN -> 400
+                RawSensorMosaicReader.SiteColor.BLUE -> 150
+            }
+            base + x * 3 + y * 5
+        }
+        val demosaicer = RawSensorDemosaicer(source)
+        val rowIndices = mutableListOf<Int>()
+        var firstRowBuffer: FloatArray? = null
+        var allRowsShareBuffer = true
+
+        demosaicer.forEachRgbRow { rowIndex, row ->
+            rowIndices += rowIndex
+            if (firstRowBuffer == null) {
+                firstRowBuffer = row
+            } else if (firstRowBuffer !== row) {
+                allRowsShareBuffer = false
+            }
+        }
+
+        assertEquals((0 until source.height).toList(), rowIndices)
+        assertTrue("Streaming must reuse one RGB row buffer.", allRowsShareBuffer)
+        assertEquals(source.width * 3, requireNotNull(firstRowBuffer).size)
+    }
+
 }
