@@ -183,6 +183,7 @@ class MainActivity : ComponentActivity() {
         zoomRatio = prefs.getFloat("zoom_ratio", 1f).coerceIn(0.5f, 20f)
 
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
+        setRecordingVisual(false)
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
         videoToolsRow.visibility = if (videoMode) View.VISIBLE else View.GONE
@@ -680,7 +681,7 @@ class MainActivity : ComponentActivity() {
                         shutterButton.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                         timerTriggered = true
                         shutterButton.isEnabled = true
-                        shutterButton.text = "●"
+                        shutterButton.text = ""
                         captureOrRecord()
                     }
                 }
@@ -735,7 +736,7 @@ class MainActivity : ComponentActivity() {
                 // empty, unrecoverable item in the pending-captures directory.
                 externalVideoFile?.delete()
                 shutterButton.isEnabled = true
-                shutterButton.text = "●"
+                shutterButton.text = ""
                 toast("Could not prepare video: ${e.message ?: "camera unavailable"}")
                 return
             }
@@ -789,7 +790,7 @@ class MainActivity : ComponentActivity() {
                     videoPauseButton.text = "Ⅱ  PAUSE"
                     recordingStatsLabel.text = if (!event.hasError()) "SAVED · MP4" else "RECORDING ERROR"
                     shutterButton.isEnabled = true
-                    shutterButton.text = "●"
+                    shutterButton.text = ""
                     setRecordingVisual(false)
                     if (!event.hasError()) {
                         if (externalVideoFile != null) {
@@ -816,7 +817,7 @@ class MainActivity : ComponentActivity() {
                 // partial staging output is not a recoverable capture.
                 externalVideoFile?.delete()
                 shutterButton.isEnabled = true
-                shutterButton.text = "●"
+                shutterButton.text = ""
                 setRecordingVisual(false)
                 camera?.cameraControl?.enableTorch(videoMode && flashOn)
                 toast("Could not start video: ${e.message ?: "recording unavailable"}")
@@ -844,7 +845,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 photoCaptureInProgress = false
                 shutterButton.isEnabled = true
-                shutterButton.text = "●"
+                shutterButton.text = ""
                 toast("Could not prepare external-storage recovery file: ${e.message ?: "storage unavailable"}")
                 return
             }
@@ -855,7 +856,7 @@ class MainActivity : ComponentActivity() {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) = runOnUiThread {
                     photoCaptureInProgress = false
                     shutterButton.isEnabled = true
-                    shutterButton.text = "●"
+                    shutterButton.text = ""
                     if (externalPhotoFile != null) {
                         copyExternalCaptureAsync(
                             externalPhotoFile, "Pictures/FusionCam", values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME), "image/jpeg",
@@ -868,7 +869,7 @@ class MainActivity : ComponentActivity() {
                 override fun onError(exception: ImageCaptureException) = runOnUiThread {
                     photoCaptureInProgress = false
                     shutterButton.isEnabled = true
-                    shutterButton.text = "●"
+                    shutterButton.text = ""
                     externalPhotoFile?.delete()
                     toast("Photo failed: ${exception.message}")
                     if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
@@ -898,7 +899,7 @@ class MainActivity : ComponentActivity() {
         recordingStatsLabel.visibility = if (videoMode) View.VISIBLE else View.GONE
         timerButton.visibility = View.VISIBLE
         updateTimerButtonLabel()
-        shutterButton.text = "●"
+        shutterButton.text = ""
         setRecordingVisual(false)
     }
 
@@ -909,7 +910,7 @@ class MainActivity : ComponentActivity() {
             timerRemaining = 0
             timerTriggered = false
             shutterButton.isEnabled = true
-            shutterButton.text = "●"
+            shutterButton.text = ""
             setRecordingVisual(false)
             toast("Countdown cancelled")
         }
