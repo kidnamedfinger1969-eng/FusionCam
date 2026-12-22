@@ -34,6 +34,11 @@ class StorageDestinationCopyTest {
     fun acceptsMatchingCopyWhenProviderOmitsDestinationLength() {
         assertTrue(isVerifiedCaptureCopy(128L, 128L, 0L))
     }
+
+    @Test
+    fun acceptsMatchingCopyWhenProviderReportsNegativeUnknownLength() {
+        assertTrue(isVerifiedCaptureCopy(128L, 128L, -1L))
+    }
 }
 
 
