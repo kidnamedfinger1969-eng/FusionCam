@@ -215,11 +215,7 @@ class MainActivity : ComponentActivity() {
             95 -> "HIGH (95%)"
             else -> "STANDARD (85%)"
         }
-        flashButton.text = if (videoMode) {
-            if (flashOn) "TORCH ON" else "TORCH OFF"
-        } else {
-            if (flashOn) "FLASH ON" else "FLASH OFF"
-        }
+        updateFlashButtonState()
         updateTimerButtonLabel()
         updateVideoBitrateLabel()
         updateVideoQualityLabel()
@@ -683,12 +679,7 @@ class MainActivity : ComponentActivity() {
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
                 refreshRawCaptureButton()
-                val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
-                flashButton.isEnabled = hasFlash
-                if (!hasFlash) {
-                    flashOn = false
-                    flashButton.text = if (videoMode) "TORCH OFF" else "FLASH OFF"
-                }
+                updateFlashButtonState(hasFlash)
                 camera?.cameraControl?.enableTorch(videoMode && flashOn && hasFlash)
                 val zoomState = camera?.cameraInfo?.zoomState?.value
                 if (zoomState != null) {
@@ -1033,13 +1024,7 @@ class MainActivity : ComponentActivity() {
         }
         videoMode = !videoMode
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
-        flashButton.text = if (videoMode) { if (flashOn) "TORCH ON" else "TORCH OFF" } else { if (flashOn) "FLASH ON" else "FLASH OFF" }
-        flashButton.contentDescription = when {
-            videoMode && flashOn -> "Turn torch off"
-            videoMode -> "Turn torch on"
-            flashOn -> "Turn flash off"
-            else -> "Turn flash on"
-        }
+        updateFlashButtonState()
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         modeButton.contentDescription = if (videoMode) "Video mode. Double tap to switch to photo mode." else "Photo mode. Double tap to switch to video mode."
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
@@ -1185,6 +1170,25 @@ class MainActivity : ComponentActivity() {
         selectedVideoQuality = ordered[(current + 1) % ordered.size]
         updateVideoQualityLabel()
         startCamera()
+    }
+
+    private fun updateFlashButtonState(hasFlashOverride: Boolean? = null) {
+        val hasFlash = hasFlashOverride ?: camera?.cameraInfo?.hasFlashUnit()
+        if (hasFlash == false) flashOn = false
+        flashButton.isEnabled = hasFlash != false
+        flashButton.text = when {
+            videoMode && flashOn -> "TORCH ON"
+            videoMode -> "TORCH OFF"
+            flashOn -> "FLASH ON"
+            else -> "FLASH OFF"
+        }
+        flashButton.contentDescription = when {
+            hasFlash == false -> "Flash and torch are unavailable on this camera"
+            videoMode && flashOn -> "Turn torch off"
+            videoMode -> "Turn torch on"
+            flashOn -> "Turn flash off"
+            else -> "Turn flash on"
+        }
     }
 
     private fun cycleFlash() {
