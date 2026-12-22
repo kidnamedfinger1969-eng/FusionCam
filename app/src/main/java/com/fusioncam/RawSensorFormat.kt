@@ -1,5 +1,10 @@
 package com.fusioncam
 
+
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.params.BlackLevelPattern
+import android.util.Size
+
 /**
  * Conservative estimate of the RAW_SENSOR 16-bit sample payload in MiB.
  * This excludes row padding, JPEG buffers, camera buffers and processing memory.
@@ -12,10 +17,6 @@ internal fun estimateRawSampleMemoryMiB(width: Int, height: Int): Long? {
     // understates the payload due to integer truncation.
     return (pixels + 524_287L) / 524_288L
 }
-
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.params.BlackLevelPattern
-import android.util.Size
 
 /**
  * Camera-static RAW_SENSOR interpretation data. This is required alongside
