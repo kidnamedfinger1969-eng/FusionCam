@@ -1,5 +1,7 @@
 package com.fusioncam
 
+import android.hardware.camera2.CaptureRequest
+
 /**
  * Capability gates for optional Camera2 Pro controls.
  *
