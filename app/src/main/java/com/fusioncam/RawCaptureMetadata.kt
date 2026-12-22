@@ -53,9 +53,33 @@ internal data class RawCaptureMetadata(
                 colorCorrectionTransform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM)?.let { transform ->
                     List(9) { index -> transform.getElement(index / 3, index % 3).toFloat() }
                 }
-            )
+            ).sanitizedForStorage()
         }
     }
+
+    /**
+     * HAL metadata is treated as untrusted input. Preserve valid optional
+     * values, but drop impossible/non-finite values before a future RAW writer
+     * serializes them into sidecar metadata or uses them for image processing.
+     */
+    fun sanitizedForStorage(): RawCaptureMetadata = copy(
+        exposureTimeNs = exposureTimeNs?.takeIf { it > 0L },
+        sensitivityIso = sensitivityIso?.takeIf { it > 0 },
+        frameDurationNs = frameDurationNs?.takeIf { it > 0L },
+        rollingShutterSkewNs = rollingShutterSkewNs?.takeIf { it >= 0L },
+        aperture = aperture?.takeIf { it.isFinite() && it > 0f },
+        focalLengthMm = focalLengthMm?.takeIf { it.isFinite() && it > 0f },
+        dynamicBlackLevel = dynamicBlackLevel?.takeIf { values ->
+            values.isNotEmpty() && values.all { it.isFinite() && it >= 0f }
+        },
+        dynamicWhiteLevel = dynamicWhiteLevel?.takeIf { it > 0 },
+        colorCorrectionGains = colorCorrectionGains?.takeIf { values ->
+            values.size == 4 && values.all { it.isFinite() && it > 0f }
+        },
+        colorCorrectionTransform = colorCorrectionTransform?.takeIf { values ->
+            values.size == 9 && values.all { it.isFinite() }
+        }
+    )
 }
 
 /**
