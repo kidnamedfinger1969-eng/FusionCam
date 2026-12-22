@@ -3,70 +3,60 @@ package com.fusioncam
 /**
  * Fuses per-frame white balance and colour correction into one linear-RGB pass.
  *
- * Applying the two stages separately creates two additional full-frame FloatArrays.
- * This fused stage preserves their order and validation/fallback behaviour while
- * allocating at most one corrected image.
+ * [transformFor] also exposes the compact coefficients to the display renderer,
+ * allowing the normal RAW preview path to apply colour correction directly
+ * while writing ARGB pixels instead of allocating another full-frame FloatArray.
  */
 internal object RawSensorLinearColorPipeline {
-    private val IDENTITY_MATRIX = listOf(
-        1f, 0f, 0f,
-        0f, 1f, 0f,
-        0f, 0f, 1f
+    internal data class Transform(
+        val redScale: Float,
+        val blueScale: Float,
+        /** Row-major 3x3 matrix, or null when no usable matrix was supplied. */
+        val matrix: FloatArray?
     )
+
+    fun transformFor(metadata: RawCaptureMetadata?): Transform? {
+        val gains = metadata?.colorCorrectionGains?.takeIf(::hasUsableGains)
+        val matrixValues = metadata?.colorCorrectionTransform
+            ?.takeIf { it.size == 9 && it.all(Float::isFinite) }
+        val greenGain = gains?.let { it[1] * 0.5f + it[2] * 0.5f } ?: 1f
+        val redScale = gains?.let { it[0] / greenGain } ?: 1f
+        val blueScale = gains?.let { it[3] / greenGain } ?: 1f
+        val matrix = matrixValues?.toFloatArray()
+        val identity = matrix == null || matrix.contentEquals(IDENTITY_MATRIX)
+        if (redScale == 1f && blueScale == 1f && identity) return null
+        return Transform(redScale, blueScale, matrix)
+    }
+
     fun applyIfAvailable(
         image: RawSensorDemosaicer.RgbImage,
         metadata: RawCaptureMetadata?
     ): RawSensorDemosaicer.RgbImage {
-        val gains = metadata?.colorCorrectionGains?.takeIf(::hasUsableGains)
-        val transform = metadata?.colorCorrectionTransform
-            ?.takeIf { it.size == 9 && it.all(Float::isFinite) }
-        if (gains == null && transform == null) return image
-
-        val greenGain = gains?.let { it[1] * 0.5f + it[2] * 0.5f } ?: 1f
-        val redScale = gains?.let { it[0] / greenGain } ?: 1f
-        val blueScale = gains?.let { it[3] / greenGain } ?: 1f
-
-        // Camera HALs commonly report neutral gains and an identity colour
-        // transform. Avoid allocating another full-frame RGB array when the
-        // effective transform is a no-op; this matters for multi-megapixel
-        // RAW frames on memory-constrained phones.
-        val identityMatrix = transform == null || transform == IDENTITY_MATRIX
-        if (redScale == 1f && blueScale == 1f && identityMatrix) return image
-
+        val transform = transformFor(metadata) ?: return image
         val output = FloatArray(image.pixels.size)
-
-        if (transform == null) {
-            // Keep the no-matrix path branch-free inside the pixel loop.
-            var index = 0
+        val matrix = transform.matrix
+        var index = 0
+        if (matrix == null) {
             while (index < image.pixels.size) {
-                output[index] = image.pixels[index] * redScale
+                output[index] = image.pixels[index] * transform.redScale
                 output[index + 1] = image.pixels[index + 1]
-                output[index + 2] = image.pixels[index + 2] * blueScale
+                output[index + 2] = image.pixels[index + 2] * transform.blueScale
                 index += 3
             }
         } else {
-            // Hoist the matrix coefficients and WB scales out of the hot loop.
-            val m0 = transform[0]
-            val m1 = transform[1]
-            val m2 = transform[2]
-            val m3 = transform[3]
-            val m4 = transform[4]
-            val m5 = transform[5]
-            val m6 = transform[6]
-            val m7 = transform[7]
-            val m8 = transform[8]
-            var index = 0
+            val m0 = matrix[0]; val m1 = matrix[1]; val m2 = matrix[2]
+            val m3 = matrix[3]; val m4 = matrix[4]; val m5 = matrix[5]
+            val m6 = matrix[6]; val m7 = matrix[7]; val m8 = matrix[8]
             while (index < image.pixels.size) {
-                val red = image.pixels[index] * redScale
+                val red = image.pixels[index] * transform.redScale
                 val green = image.pixels[index + 1]
-                val blue = image.pixels[index + 2] * blueScale
+                val blue = image.pixels[index + 2] * transform.blueScale
                 output[index] = m0 * red + m1 * green + m2 * blue
                 output[index + 1] = m3 * red + m4 * green + m5 * blue
                 output[index + 2] = m6 * red + m7 * green + m8 * blue
                 index += 3
             }
         }
-
         return RawSensorDemosaicer.RgbImage(image.width, image.height, output)
     }
 
@@ -79,4 +69,10 @@ internal object RawSensorLinearColorPipeline {
         return redScale.isFinite() && redScale >= java.lang.Float.MIN_NORMAL &&
             blueScale.isFinite() && blueScale >= java.lang.Float.MIN_NORMAL
     }
+
+    private val IDENTITY_MATRIX = floatArrayOf(
+        1f, 0f, 0f,
+        0f, 1f, 0f,
+        0f, 0f, 1f
+    )
 }
