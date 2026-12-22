@@ -388,4 +388,49 @@ class RawSensorProcessingPipelineTest {
         }
     }
 
+    @Test
+    fun thumbnailBudgetCountsBoundedOutputInsteadOfFullResolutionArgb() {
+        // A padded 12 MP RAW input can exceed the full-frame render budget
+        // even though its 2048px thumbnail remains within the same limit.
+        val inputBytes = 50_000_000
+        val fullResolutionEstimate =
+            RawSensorProcessingPipeline.estimatePeakWorkingSetBytes(
+                width = 4_000,
+                height = 3_000,
+                inputBytes = inputBytes
+            )
+        val thumbnailEstimate =
+            RawSensorProcessingPipeline.estimateThumbnailWorkingSetBytes(
+                width = 4_000,
+                height = 3_000,
+                inputBytes = inputBytes,
+                maxDimension = 2_048
+            )
+
+        assertTrue(fullResolutionEstimate > RawSensorProcessingPipeline.MAX_ESTIMATED_WORKING_SET_BYTES)
+        assertTrue(thumbnailEstimate < RawSensorProcessingPipeline.MAX_ESTIMATED_WORKING_SET_BYTES)
+        assertTrue(thumbnailEstimate < fullResolutionEstimate)
+    }
+
+    @Test
+    fun thumbnailBudgetRejectsInvalidDimensionsAndMaximumSize() {
+        assertEquals(
+            Long.MAX_VALUE,
+            RawSensorProcessingPipeline.estimateThumbnailWorkingSetBytes(0, 2, 8, 100)
+        )
+        assertEquals(
+            Long.MAX_VALUE,
+            RawSensorProcessingPipeline.estimateThumbnailWorkingSetBytes(2, 2, 8, 0)
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorProcessingPipeline.requireThumbnailWithinProcessingBudget(
+                width = 2,
+                height = 2,
+                inputBytes = 8,
+                maxDimension = -1
+            )
+        }
+    }
+
+
 }
