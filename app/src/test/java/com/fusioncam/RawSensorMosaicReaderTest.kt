@@ -73,6 +73,28 @@ class RawSensorMosaicReaderTest {
     }
 
     @Test
+    fun acceptsRowsWithoutTrailingPaddingAfterFinalPixel() {
+        // Pixel stride is four bytes, but each row needs only the final
+        // sample's two bytes after the preceding pixel offset.
+        val bytes = byteArrayOf(
+            0x34, 0x12, 0x55, 0x55, 0x78, 0x56,
+            0xbc.toByte(), 0x9a.toByte(), 0x55, 0x55, 0xf0.toByte(), 0xde.toByte()
+        )
+        val reader = RawSensorMosaicReader(
+            frame(
+                CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+                bytes,
+                rowStride = 6,
+                pixelStride = 4
+            )
+        )
+        assertEquals(0x1234, reader.sampleAt(0, 0))
+        assertEquals(0x5678, reader.sampleAt(1, 0))
+        assertEquals(0x9abc, reader.sampleAt(0, 1))
+        assertEquals(0xdef0, reader.sampleAt(1, 1))
+    }
+
+    @Test
     fun identifiesRggbMosaicSites() {
         val reader = RawSensorMosaicReader(
             frame(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
