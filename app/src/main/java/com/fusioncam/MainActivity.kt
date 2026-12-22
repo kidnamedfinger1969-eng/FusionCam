@@ -633,7 +633,7 @@ class MainActivity : ComponentActivity() {
                     exposureSeekBar.max = (range.upper - range.lower).coerceAtLeast(0)
                     // Keep the user's exposure adjustment when rebinding or switching lenses.
                     exposureIndex = if (exposureStepEv > 0f) {
-                        (previousExposureEv / exposureStepEv).toInt().coerceIn(range.lower, range.upper)
+                        (previousExposureEv / exposureStepEv).let { kotlin.math.round(it).toInt() }.coerceIn(range.lower, range.upper)
                     } else {
                         0.coerceIn(range.lower, range.upper)
                     }
