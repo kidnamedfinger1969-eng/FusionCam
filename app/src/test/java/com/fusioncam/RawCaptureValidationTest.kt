@@ -22,4 +22,15 @@ class RawCaptureValidationTest {
         assertFalse(hasMatchingSensorTimestamp(-1L, -1L))
         assertFalse(hasMatchingSensorTimestamp(42L, 0L))
     }
+
+    @Test
+    fun requiresRawJpegAndMetadataToShareOnePositiveTimestamp() {
+        assertTrue(hasMatchingRawPairTimestamps(42L, 42L, 42L))
+        assertFalse(hasMatchingRawPairTimestamps(42L, 43L, 42L))
+        assertFalse(hasMatchingRawPairTimestamps(42L, 42L, 43L))
+        assertFalse(hasMatchingRawPairTimestamps(0L, 0L, 0L))
+        assertFalse(hasMatchingRawPairTimestamps(-1L, -1L, -1L))
+        assertFalse(hasMatchingRawPairTimestamps(42L, 42L, null))
+        assertFalse(hasMatchingRawPairTimestamps(42L, 42L, 0L))
+    }
 }
