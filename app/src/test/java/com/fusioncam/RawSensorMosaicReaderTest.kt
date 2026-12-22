@@ -350,4 +350,60 @@ class RawSensorMosaicReaderTest {
         }
     }
 
+
+    @Test
+    fun normalizedRowMatchesPerPixelResultsAndSupportsReusedDestination() {
+        val bytes = byteArrayOf(
+            0x58, 0x02, 0x8a.toByte(), 0x02, 0x00, 0x00,
+            0xbc.toByte(), 0x02, 0xee.toByte(), 0x02, 0x00, 0x00
+        )
+        val base = frame(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            bytes,
+            rowStride = 6
+        )
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 1L,
+            exposureTimeNs = null,
+            sensitivityIso = null,
+            frameDurationNs = null,
+            rollingShutterSkewNs = null,
+            aperture = null,
+            focalLengthMm = null,
+            aeState = null,
+            afState = null,
+            awbState = null,
+            dynamicBlackLevel = listOf(100f, 200f, 300f, 400f),
+            dynamicWhiteLevel = 1100
+        )
+        val reader = RawSensorMosaicReader(base.copy(captureMetadata = metadata))
+        val destination = FloatArray(4) { -1f }
+
+        reader.normalizedRowInto(0, destination, 1)
+        assertEquals(-1f, destination[0], 0f)
+        assertEquals(reader.normalizedSampleAt(0, 0), destination[1], 0.0001f)
+        assertEquals(reader.normalizedSampleAt(1, 0), destination[2], 0.0001f)
+
+        reader.normalizedRowInto(1, destination, 1)
+        assertEquals(reader.normalizedSampleAt(0, 1), destination[1], 0.0001f)
+        assertEquals(reader.normalizedSampleAt(1, 1), destination[2], 0.0001f)
+        assertEquals(-1f, destination[3], 0f)
+    }
+
+    @Test
+    fun normalizedRowRejectsInvalidRowsAndInsufficientDestinationCapacity() {
+        val reader = RawSensorMosaicReader(
+            frame(
+                CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+                ByteArray(8)
+            )
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            reader.normalizedRowInto(2, FloatArray(2))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            reader.normalizedRowInto(0, FloatArray(2), 1)
+        }
+    }
+
 }
