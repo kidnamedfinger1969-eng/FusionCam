@@ -29,6 +29,13 @@ class CameraZoomRangeTest {
         assertEquals(3f, range.valueFor(range.progressFor(3f)), 0.01f)
     }
 
+    @Test fun roundsZoomProgressToNearestSliderStep() {
+        val range = CameraZoomRange.create(1f, 4f)!!
+        // 1.5x lies above the halfway point toward slider step 1 of 2.
+        // Truncation would incorrectly leave the slider at step 0.
+        assertEquals(1, range.progressFor(1.5f, steps = 2))
+    }
+
     @Test fun mapsZoomMultiplicativelyForWideRangeCameras() {
         val range = CameraZoomRange.create(0.5f, 8f)!!
         assertEquals(500, range.progressFor(2f))
