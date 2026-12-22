@@ -1731,6 +1731,24 @@ class MainActivity : ComponentActivity() {
                 ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR).orEmpty()
             val rawSizes = rawSizeList.joinToString { "${it.width}x${it.height}" }.ifEmpty { "none" }
             val rawCapability = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW in caps
+            val manualExposureAvailable = CameraManualControlSupport.supportsManualExposure(
+                manualSensorCapability = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in caps,
+                hasIsoRange = iso != null,
+                hasExposureTimeRange = exposure != null,
+                hasAeModeKey = CaptureRequest.CONTROL_AE_MODE in requestKeys,
+                hasIsoRequestKey = CaptureRequest.SENSOR_SENSITIVITY in requestKeys,
+                hasExposureTimeRequestKey = CaptureRequest.SENSOR_EXPOSURE_TIME in requestKeys
+            )
+            val manualFocusAvailable = CameraManualControlSupport.supportsManualFocus(
+                minimumFocusDistanceDiopters = minFocusDistance,
+                hasAfModeOff = CaptureRequest.CONTROL_AF_MODE_OFF in afAvailableModes,
+                hasAfModeRequestKey = CaptureRequest.CONTROL_AF_MODE in requestKeys,
+                hasFocusDistanceRequestKey = CaptureRequest.LENS_FOCUS_DISTANCE in requestKeys
+            )
+            val selectableWhiteBalanceAvailable = CameraManualControlSupport.supportsSelectableWhiteBalance(
+                hasAwbModeRequestKey = CaptureRequest.CONTROL_AWB_MODE in requestKeys,
+                nonAutoModeCount = awbAvailableModes.count { it != CaptureRequest.CONTROL_AWB_MODE_AUTO }
+            )
             val pixelArray = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
             val activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
             val focalLengths = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
@@ -1747,6 +1765,11 @@ class MainActivity : ComponentActivity() {
             output.append(label).append(": ").append(id)
                 .append(if (id == activeCameraId) " [ACTIVE PREVIEW]" else "").append("\n")
             output.append("Hardware level: ").append(level).append("\n")
+            output.append("Pro feature availability:\n")
+            output.append("  Manual ISO + shutter: ").append(if (manualExposureAvailable) "advertised (runtime validation still required)" else "unavailable").append("\n")
+            output.append("  Manual focus: ").append(if (manualFocusAvailable) "advertised (runtime validation still required)" else "unavailable").append("\n")
+            output.append("  Selectable white balance: ").append(if (selectableWhiteBalanceAvailable) "advertised (runtime validation still required)" else "unavailable").append("\n")
+            output.append("  RAW/DNG: ").append(if (rawCapability && rawSizeList.isNotEmpty()) "advertised (capture session still requires validation)" else "unavailable").append("\n")
             output.append("Advertised capability flags: ")
                 .append(capabilityLabels.ifEmpty { listOf("none reported") }.joinToString()).append("\n")
             output.append("Sensor orientation: ").append(sensorOrientation?.toString() ?: "not advertised").append(" degrees\n")
