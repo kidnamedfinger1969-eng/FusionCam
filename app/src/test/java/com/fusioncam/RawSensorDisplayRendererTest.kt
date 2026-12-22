@@ -302,4 +302,33 @@ class RawSensorDisplayRendererTest {
     }
 
 
+    @Test
+    fun thumbnailPreservesLandscapeAndPortraitOrientationWithinRequestedBound() {
+        val landscape = RawSensorDisplayRenderer.renderThumbnail(
+            testDemosaicer(width = 4, height = 2),
+            maxDimension = 2
+        )
+        val portrait = RawSensorDisplayRenderer.renderThumbnail(
+            testDemosaicer(width = 2, height = 4),
+            maxDimension = 2
+        )
+
+        assertEquals(2, landscape.width)
+        assertEquals(1, landscape.height)
+        assertEquals(1, portrait.width)
+        assertEquals(2, portrait.height)
+        assertTrue(landscape.pixels.all { it ushr 24 == 0xFF })
+        assertTrue(portrait.pixels.all { it ushr 24 == 0xFF })
+    }
+
+    @Test
+    fun thumbnailRejectsNegativeMaximumDimension() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorDisplayRenderer.renderThumbnail(
+                testDemosaicer(), maxDimension = -1
+            )
+        }
+    }
+
+
 }
