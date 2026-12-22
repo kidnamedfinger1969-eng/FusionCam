@@ -1,0 +1,70 @@
+# Samsung Galaxy A54 validation checklist
+
+Target device: Samsung Galaxy A54 5G (SM-A546E).
+
+This checklist separates automated build verification from tests that require the physical phone. A successful CI run is not evidence that the Samsung camera HAL accepts a capture configuration or that output quality is correct.
+
+## Before testing
+
+- [ ] Install the latest debug APK from the successful GitHub Actions build.
+- [ ] Record the Android version, Samsung One UI version, and FusionCam build/commit.
+- [ ] Confirm camera and microphone permissions are requested only when their features need them.
+- [ ] Confirm the app opens without a crash and the preview appears.
+
+## Processed photo and camera controls
+
+- [ ] Capture repeated photos at each available JPEG quality; verify files open and appear in Pictures/FusionCam.
+- [ ] Test rear/front switching and confirm controls reflect the active lens.
+- [ ] Test flash in photo mode and torch in video mode.
+- [ ] Test pinch zoom, zoom presets, tap-to-focus, and exposure compensation.
+- [ ] Test 3, 5, and 10 second timers, including cancelling a countdown.
+- [ ] Test capture while rotating the device and after returning from the background.
+- [ ] Check that rapid shutter taps do not create overlapping captures or leave the shutter disabled.
+
+## Video
+
+- [ ] Test every quality actually advertised by the active rear lens (UHD/FHD/HD/SD where available).
+- [ ] Record for at least 10 minutes at FHD, then check playback, audio/video sync, file duration, and thermal behavior.
+- [ ] Test pause/resume and confirm paused time is excluded from recorded duration.
+- [ ] Test stopping a recording after repeated pause/resume cycles.
+- [ ] Verify microphone-denied behavior is clear and does not leave the UI stuck.
+- [ ] Verify the resulting MP4 plays in Samsung Gallery and another Android player.
+
+## RAW/DNG
+
+- [ ] Open the RAW capture flow and record which rear camera ID and RAW sizes the phone advertises.
+- [ ] Capture a DNG at each offered size, where the phone permits it.
+- [ ] Verify the normal CameraX preview is restored after every successful capture.
+- [ ] Verify preview recovery after cancelling, backgrounding, or a camera-session error.
+- [ ] Open each DNG in a trusted RAW editor and inspect orientation, dimensions, colour, black levels, highlights, and visible corruption.
+- [ ] Repeat captures to check for stale frames, mismatched metadata, or memory growth.
+- [ ] Record any Samsung camera-HAL errors. Do not treat a successful DNG file write alone as proof of correct image quality.
+
+## Storage and recovery
+
+- [ ] Verify internal photo and video destinations.
+- [ ] Select a writable SD-card or USB folder through Android's folder picker.
+- [ ] Capture to external storage and verify the copied file opens.
+- [ ] Test removal/disconnection during a copy; verify the private recovery copy remains available.
+- [ ] Retry a failed external copy and verify no duplicate or truncated file is presented as successful.
+- [ ] Confirm changing the destination does not expose existing private app files.
+
+## Performance, thermal, and privacy
+
+- [ ] Use the camera continuously for 15 minutes; note preview smoothness, dropped frames, heat, and memory behavior.
+- [ ] Repeat photo capture and video recording after the phone warms up.
+- [ ] Check that camera use remains responsive after returning from another app.
+- [ ] Confirm photos and videos remain on-device unless the user explicitly exports them.
+- [ ] Confirm there are no unexpected network requests or analytics disclosures.
+- [ ] Confirm permission denial and revocation are handled without crashes.
+
+## Results record
+
+For each test, record: PASS / FAIL / NOT AVAILABLE, the exact camera/lens and selected settings, observed behavior, and any relevant logcat error. Attach sample outputs only after removing personal or location metadata if sharing them.
+
+## Current known limitations
+
+- RAW/DNG and Pro Camera manual ISO/shutter behavior still require physical A54 validation.
+- The experimental metadata-aware RAW processing utility is not yet connected to the normal still-photo save workflow.
+- ProRes, ProRes RAW, and uncompressed RAW video are not implemented.
+- CI compilation and unit tests do not establish real-device compatibility, sustained performance, or image quality.
