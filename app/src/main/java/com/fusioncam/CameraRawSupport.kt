@@ -1,17 +1,17 @@
 package com.fusioncam
 
-import android.util.Size
+internal data class RawCameraOutputSize(val width: Int, val height: Int)
 
 internal data class RearRawCameraCandidate(
     val cameraId: String,
     val isRearCamera: Boolean,
     val rawCapabilityAdvertised: Boolean,
-    val rawSizes: List<Size>
+    val rawSizes: List<RawCameraOutputSize>
 )
 
 internal data class RearRawCameraSelection(
     val cameraId: String,
-    val rawSizes: List<Size>
+    val rawSizes: List<RawCameraOutputSize>
 )
 
 internal enum class RearRawAvailability {
