@@ -62,7 +62,7 @@ internal class RawVideoFrameCaptureController(
         // Ignore duplicate start requests instead of opening a second device or
         // replacing an ImageReader while the first session is still active.
         if (closed.get() || !started.compareAndSet(false, true)) return
-        handler.post {
+        val posted = handler.post {
             if (closed.get()) return@post
             try {
                 if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) !=
@@ -130,6 +130,17 @@ internal class RawVideoFrameCaptureController(
                 }, handler)
             } catch (error: Exception) {
                 fail("Could not start RAW frame source: ${error.message ?: error.javaClass.simpleName}")
+            }
+        }
+        if (!posted && closed.compareAndSet(false, true)) {
+            // The camera looper can stop accepting work during app teardown.
+            // Report the failed start and release the queue even though no
+            // handler callback can be scheduled to perform normal cleanup.
+            try {
+                listener.onError("RAW camera handler is shutting down; capture could not start.")
+            } finally {
+                buffer.close()
+                thread.quitSafely()
             }
         }
     }
