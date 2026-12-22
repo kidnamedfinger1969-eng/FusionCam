@@ -289,7 +289,7 @@ class MainActivity : ComponentActivity() {
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(zoomChoices, android.widget.HorizontalScrollView.LayoutParams(-2, dp(38)))
+            addView(zoomChoices, android.view.ViewGroup.LayoutParams(-2, dp(38)))
         }
         panel.addView(zoomScroll, LinearLayout.LayoutParams(-1, dp(38)))
         zoomLabel = text("1.0×", 12f, Color.WHITE)
