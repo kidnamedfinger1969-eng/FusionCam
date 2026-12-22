@@ -1,6 +1,8 @@
 package com.fusioncam
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,5 +73,19 @@ class RawSensorFormatTest {
         assertFalse(validFormat().copy(blackLevelOffsets = listOf(1, 2, 3)).isStructurallyValid())
         assertFalse(validFormat().copy(blackLevelOffsets = listOf(1, 2, -1, 4)).isStructurallyValid())
         assertFalse(validFormat().copy(whiteLevel = 0).isStructurallyValid())
+    }
+
+    @Test
+    fun rawSampleMemoryEstimateRoundsUpAndUsesSixteenBitSamples() {
+        assertEquals(1L, estimateRawSampleMemoryMiB(1, 1))
+        assertEquals(24L, estimateRawSampleMemoryMiB(4_032, 3_024))
+        assertEquals(1L, estimateRawSampleMemoryMiB(512, 512))
+        assertEquals(2L, estimateRawSampleMemoryMiB(512, 512 + 1))
+    }
+
+    @Test
+    fun rawSampleMemoryEstimateRejectsInvalidDimensions() {
+        assertNull(estimateRawSampleMemoryMiB(0, 3_024))
+        assertNull(estimateRawSampleMemoryMiB(4_032, -1))
     }
 }
