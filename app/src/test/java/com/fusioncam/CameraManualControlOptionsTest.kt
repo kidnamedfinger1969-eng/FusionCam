@@ -23,7 +23,7 @@ class CameraManualControlOptionsTest {
 
     @Test
     fun unusualRangesRetainExactAdvertisedEndpointsWhenNoPresetFits() {
-        assertArrayEquals(intArrayOf(73, 91), CameraManualControlOptions.isoValues(73, 91))
+        assertArrayEquals(intArrayOf(73, 79), CameraManualControlOptions.isoValues(73, 79))
         assertArrayEquals(
             longArrayOf(700_000L, 900_000L),
             CameraManualControlOptions.exposureTimesNs(700_000L, 900_000L)
