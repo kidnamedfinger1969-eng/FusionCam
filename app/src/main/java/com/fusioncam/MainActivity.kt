@@ -2557,7 +2557,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hasCameraPermission() = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-    private fun stamp() = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+    private fun stamp() = formatCaptureTimestamp(System.currentTimeMillis())
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     private fun text(value: String, size: Float, color: Int) = TextView(this).apply {
         text = value; textSize = size; setTextColor(color); gravity = Gravity.CENTER
