@@ -23,15 +23,15 @@ import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Experimental, isolated still-RAW capture path.
+ * Experimental still-photo capture path using Camera2 RAW_SENSOR + JPEG outputs.
  *
- * This controller owns a Camera2 device and a RAW_SENSOR-only output session.
- * The caller must first unbind CameraX use cases, choose a camera ID known to
- * advertise RAW_SENSOR, and invoke this class away from the UI thread.
+ * The controller owns the Camera2 device, its two output readers, and the
+ * capture session. MainActivity invokes it only after unbinding CameraX, then
+ * restores the normal CameraX preview after this controller has fully closed.
  *
- * It intentionally does not change MainActivity or the normal CameraX path.
- * A successful callback means a DNG was written; it does not guarantee that
- * every vendor camera HAL will accept a RAW-only session configuration.
+ * A successful callback means a timestamp-matched DNG and JPEG pair was
+ * written. Advertised RAW support does not guarantee that every camera HAL
+ * accepts this particular two-output session configuration.
  */
 internal class RawCamera2CaptureController(
     context: Context,

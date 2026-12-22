@@ -169,27 +169,61 @@ internal object RawSensorDisplayRenderer {
         val matrix = transform?.matrix
         val redScale = transform?.redScale ?: 1f
         val blueScale = transform?.blueScale ?: 1f
-        var nextOutputY = 0
+
+        // Average source pixels in linear light instead of selecting one
+        // nearest neighbour. This reduces aliasing and colour moire in small
+        // previews while keeping memory bounded to one output-row accumulator.
+        val accumulatedRgb = FloatArray(outputWidth * 3)
+        var outputRow = 0
+        var accumulatedSourceRows = 0
 
         demosaicer.forEachRgbRow { y, row ->
-            // Output rows map monotonically to source rows. Skipped source rows
-            // are discarded immediately; no second full-frame image is built.
-            while (nextOutputY < outputHeight) {
-                val sourceY = (
-                    nextOutputY.toLong() * sourceHeight.toLong() /
-                        outputHeight.toLong()
-                    ).toInt()
-                if (sourceY != y) break
+            val targetY = (y.toLong() * outputHeight.toLong() /
+                sourceHeight.toLong()).toInt()
+            check(targetY == outputRow) {
+                "RAW thumbnail source rows arrived outside output-row order."
+            }
 
-                var outputOffset = nextOutputY * outputWidth
-                for (x in 0 until outputWidth) {
-                    val sourceX = (
-                        x.toLong() * sourceWidth.toLong() / outputWidth.toLong()
-                        ).toInt()
+            for (x in 0 until outputWidth) {
+                val sourceStart = (x.toLong() * sourceWidth.toLong() /
+                    outputWidth.toLong()).toInt()
+                val sourceEnd = ((x + 1L) * sourceWidth.toLong() /
+                    outputWidth.toLong()).toInt()
+                val sampleCount = sourceEnd - sourceStart
+                check(sampleCount > 0) {
+                    "RAW thumbnail mapping produced an empty horizontal source range."
+                }
+                var redSum = 0f
+                var greenSum = 0f
+                var blueSum = 0f
+                for (sourceX in sourceStart until sourceEnd) {
                     val sourceOffset = sourceX * 3
-                    val sourceRed = row[sourceOffset] * redScale
-                    val sourceGreen = row[sourceOffset + 1]
-                    val sourceBlue = row[sourceOffset + 2] * blueScale
+                    redSum += row[sourceOffset]
+                    greenSum += row[sourceOffset + 1]
+                    blueSum += row[sourceOffset + 2]
+                }
+                val inverseCount = 1f / sampleCount.toFloat()
+                val destinationOffset = x * 3
+                accumulatedRgb[destinationOffset] += redSum * inverseCount
+                accumulatedRgb[destinationOffset + 1] += greenSum * inverseCount
+                accumulatedRgb[destinationOffset + 2] += blueSum * inverseCount
+            }
+            accumulatedSourceRows++
+
+            val nextTargetY = if (y + 1 >= sourceHeight) {
+                outputHeight
+            } else {
+                ((y + 1L) * outputHeight.toLong() /
+                    sourceHeight.toLong()).toInt()
+            }
+            if (nextTargetY != targetY) {
+                val inverseRows = 1f / accumulatedSourceRows.toFloat()
+                var destinationOffset = outputRow * outputWidth
+                for (x in 0 until outputWidth) {
+                    val sourceOffset = x * 3
+                    val sourceRed = accumulatedRgb[sourceOffset] * inverseRows * redScale
+                    val sourceGreen = accumulatedRgb[sourceOffset + 1] * inverseRows
+                    val sourceBlue = accumulatedRgb[sourceOffset + 2] * inverseRows * blueScale
                     val red: Float
                     val green: Float
                     val blue: Float
@@ -202,19 +236,20 @@ internal object RawSensorDisplayRenderer {
                         green = matrix[3] * sourceRed + matrix[4] * sourceGreen + matrix[5] * sourceBlue
                         blue = matrix[6] * sourceRed + matrix[7] * sourceGreen + matrix[8] * sourceBlue
                     }
-                    output[outputOffset++] = (0xFF shl 24) or
+                    output[destinationOffset++] = (0xFF shl 24) or
                         (encode(red * exposureScale) shl 16) or
                         (encode(green * exposureScale) shl 8) or
                         encode(blue * exposureScale)
                 }
-                nextOutputY++
+                outputRow++
+                accumulatedRgb.fill(0f)
+                accumulatedSourceRows = 0
             }
         }
-        check(nextOutputY == outputHeight) {
+        check(outputRow == outputHeight && accumulatedSourceRows == 0) {
             "RAW thumbnail renderer did not produce every requested output row."
         }
         return RenderedImage(outputWidth, outputHeight, output)
-    }
 
     private fun demosaicerWidth(demosaicer: RawSensorDemosaicer): Int =
         demosaicer.imageWidth

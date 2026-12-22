@@ -269,6 +269,63 @@ class RawSensorDisplayRendererTest {
     }
 
     @Test
+    fun downsampledThumbnailMatchesLinearAreaAverageOfSourcePixels() {
+        val width = 4
+        val height = 4
+        val bytes = ByteArray(width * height * 2)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val sample = 512 + x * 450 + y * 230
+                val offset = (y * width + x) * 2
+                bytes[offset] = (sample and 0xff).toByte()
+                bytes[offset + 1] = (sample ushr 8).toByte()
+            }
+        }
+        val frame = RawVideoFrameBuffer.Frame(
+            timestampNs = 1L,
+            data = bytes,
+            width = width,
+            height = height,
+            rowStride = width * 2,
+            pixelStride = 2,
+            sensorFormat = RawSensorFormat(
+                pixelArrayWidth = width,
+                pixelArrayHeight = height,
+                activeArrayLeft = 0,
+                activeArrayTop = 0,
+                activeArrayRight = width,
+                activeArrayBottom = height,
+                colorFilterArrangement = android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+                blackLevelOffsets = listOf(0, 0, 0, 0),
+                whiteLevel = 4095,
+                rawOutputWidth = width,
+                rawOutputHeight = height
+            )
+        )
+        val demosaicer = RawSensorDemosaicer(RawSensorMosaicReader(frame))
+        val totalRgb = FloatArray(3)
+        var pixelCount = 0
+        demosaicer.forEachRgbRow { _, row ->
+            for (x in 0 until width) {
+                val offset = x * 3
+                totalRgb[0] += row[offset]
+                totalRgb[1] += row[offset + 1]
+                totalRgb[2] += row[offset + 2]
+                pixelCount++
+            }
+        }
+        val averageRgb = FloatArray(3) { totalRgb[it] / pixelCount.toFloat() }
+        val expected = RawSensorDisplayRenderer.renderArgb(
+            RawSensorDemosaicer.RgbImage(1, 1, averageRgb)
+        ).single()
+        val actual = RawSensorDisplayRenderer.renderThumbnail(
+            demosaicer, maxDimension = 1
+        ).pixels.single()
+
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun thumbnailCapsLongestEdgeWithoutUpscalingOrLargeIntermediateImage() {
         val demosaicer = testDemosaicer()
         val thumbnail = RawSensorDisplayRenderer.renderThumbnail(
