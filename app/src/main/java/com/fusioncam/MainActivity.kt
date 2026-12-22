@@ -334,8 +334,8 @@ class MainActivity : ComponentActivity() {
                 override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
                     if (user) {
                         val state = camera?.cameraInfo?.zoomState?.value ?: return
-                        val ratio = state.minZoomRatio + (state.maxZoomRatio - state.minZoomRatio) * p / 1000f
-                        setZoom(ratio)
+                        val range = CameraZoomRange.create(state.minZoomRatio, state.maxZoomRatio) ?: return
+                        setZoom(range.valueFor(p, max.coerceAtLeast(1)))
                     }
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
