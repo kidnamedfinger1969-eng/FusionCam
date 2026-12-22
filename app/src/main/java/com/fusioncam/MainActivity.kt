@@ -627,7 +627,11 @@ class MainActivity : ComponentActivity() {
             val provider = try {
                 future.get().also { cameraProvider = it }
             } catch (e: Exception) {
-                toast("Camera initialization failed: ${e.message}")
+                // A provider failure happens before the bind try/catch below.
+                // Clear deferred recording state here as well so a later
+                // unrelated camera restart cannot unexpectedly start video.
+                pendingVideoStartAfterCameraReady = false
+                toast("Camera initialization failed: ${e.message ?: "provider unavailable"}")
                 return@addListener
             }
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
