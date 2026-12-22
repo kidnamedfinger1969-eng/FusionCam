@@ -47,7 +47,7 @@ class RawSensorProcessingPipelineTest {
         val frame = RawVideoFrameBuffer.Frame(
             timestampNs = 1L,
             data = byteArrayOf(0, 0),
-            width = 4_001,
+            width = 12_001,
             height = 1_000,
             rowStride = 8_002,
             pixelStride = 2
@@ -67,8 +67,8 @@ class RawSensorProcessingPipelineTest {
             height = 50,
             inputBytes = 10_000
         )
-        // 100*50*12 RGB + 100*50*4 ARGB + 100*5*4 row cache + input.
-        assertEquals(92_000L, estimated)
+        // 100*3*4 RGB row + 100*50*4 ARGB + 100*5*4 row cache + input.
+        assertEquals(32_000L, estimated)
     }
 
     @Test
@@ -90,7 +90,7 @@ class RawSensorProcessingPipelineTest {
         assertEquals(
             Long.MAX_VALUE,
             RawSensorProcessingPipeline.estimatePeakWorkingSetBytes(
-                4_001, 1_000, 8
+                12_001, 1_000, 8
             )
         )
     }
