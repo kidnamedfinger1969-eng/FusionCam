@@ -39,6 +39,22 @@ internal object CameraManualControlSupport {
     ): Boolean = hasAwbModeRequestKey && nonAutoModeCount > 0
 
     /**
+     * Returns only white-balance modes advertised by the active camera.
+     * Keep Auto first, then expose the complete standard Camera2 preset set.
+     */
+    fun whiteBalanceOptions(availableModes: Set<Int>): List<Pair<String, Int>> =
+        listOf(
+            "Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO,
+            "Incandescent" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
+            "Fluorescent" to CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT,
+            "Warm fluorescent" to CaptureRequest.CONTROL_AWB_MODE_WARM_FLUORESCENT,
+            "Daylight" to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+            "Cloudy" to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,
+            "Twilight" to CaptureRequest.CONTROL_AWB_MODE_TWILIGHT,
+            "Shade" to CaptureRequest.CONTROL_AWB_MODE_SHADE
+        ).filter { (_, mode) -> mode in availableModes }
+
+    /**
      * Prefer AUTO when the sensor advertises it, even if Camera2's filtered
      * mode list places another white-balance mode first. Fall back to the
      * first supported mode only when AUTO is genuinely unavailable.
