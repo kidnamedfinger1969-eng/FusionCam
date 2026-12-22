@@ -1130,8 +1130,27 @@ class MainActivity : ComponentActivity() {
                     content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(112)))
                 }
             }
-            val isoPicker = addPicker("ISO · lower is cleaner, higher is brighter", iso.lower, iso.upper,
-                ((iso.lower + iso.upper) / 2).coerceAtLeast(iso.lower)) { value -> value.toString() }
+            // Present familiar photographic ISO values supported by this
+            // sensor, rather than every integer in a potentially wide range.
+            val isoPresets = intArrayOf(
+                50, 64, 80, 100, 125, 160, 200, 250, 320, 400,
+                500, 640, 800, 1000, 1250, 1600, 2000, 2500,
+                3200, 4000, 5000, 6400, 8000, 10000, 12800,
+                16000, 20000, 25600, 32000, 51200, 102400
+            ).filter { it in iso.lower..iso.upper }.toIntArray()
+            val supportedIsoValues = when {
+                isoPresets.isNotEmpty() -> isoPresets
+                iso.lower == iso.upper -> intArrayOf(iso.lower)
+                else -> intArrayOf(iso.lower, iso.upper)
+            }
+            val isoPicker = addPicker(
+                "ISO · lower is cleaner, higher is brighter",
+                0,
+                supportedIsoValues.lastIndex,
+                supportedIsoValues.indexOfFirst { it >= 400 }.let {
+                    if (it >= 0) it else supportedIsoValues.lastIndex
+                }
+            ) { value -> supportedIsoValues[value].toString() }
             // Use photographic shutter presets instead of exposing every integer
             // millisecond in the sensor range. This keeps the picker usable even
             // on devices advertising very long exposures and preserves nanosecond
@@ -1199,7 +1218,7 @@ class MainActivity : ComponentActivity() {
                             try {
                                 val options = CaptureRequestOptions.Builder()
                                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
-                                    .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, isoPicker.value)
+                                    .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, supportedIsoValues[isoPicker.value])
                                     .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, supportedShutterTimesNs[shutterPicker.value])
                                     .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, whiteBalanceOptions[whiteBalancePicker.value].second)
                                     .apply {
@@ -1222,7 +1241,7 @@ class MainActivity : ComponentActivity() {
                                     try {
                                         applyFuture.get()
                                         runOnUiThread {
-                                            toast("Manual exposure applied · ISO ${isoPicker.value} · ${shutterLabel(supportedShutterTimesNs[shutterPicker.value])}")
+                                            toast("Manual exposure applied · ISO ${supportedIsoValues[isoPicker.value]} · ${shutterLabel(supportedShutterTimesNs[shutterPicker.value])}")
                                         }
                                     } catch (error: Exception) {
                                         runOnUiThread {
