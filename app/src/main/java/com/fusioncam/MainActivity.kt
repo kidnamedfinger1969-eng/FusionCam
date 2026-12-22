@@ -61,6 +61,9 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
+    private lateinit var focusIndicator: View
+    private var focusIndicatorHideRunnable: Runnable? = null
+    private var focusRequestId = 0
     private lateinit var cameraExecutor: ExecutorService
     private val storageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private var camera: Camera? = null
@@ -244,6 +247,20 @@ class MainActivity : ComponentActivity() {
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
         root.addView(previewView, FrameLayout.LayoutParams(-1, -1))
+
+        // A compact focus reticle gives immediate feedback for tap-to-focus.
+        focusIndicator = View(this).apply {
+            visibility = View.GONE
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(8).toFloat()
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        root.addView(focusIndicator, FrameLayout.LayoutParams(dp(64), dp(64)))
 
         // Floating top controls over the live camera preview.
         val top = LinearLayout(this).apply {
@@ -461,10 +478,39 @@ class MainActivity : ComponentActivity() {
                 MotionEvent.ACTION_UP -> {
                     if (!scalingGesture && event.pointerCount == 1) {
                         val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
-                        camera?.cameraControl?.startFocusAndMetering(
-                            FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
-                                .setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+                        val indicatorSize = focusIndicator.layoutParams.width
+                        focusIndicator.x = (event.x - indicatorSize / 2f).coerceIn(
+                            0f, (previewView.width - indicatorSize).coerceAtLeast(0).toFloat()
                         )
+                        focusIndicator.y = (event.y - indicatorSize / 2f).coerceIn(
+                            0f, (previewView.height - indicatorSize).coerceAtLeast(0).toFloat()
+                        )
+                        focusIndicator.visibility = View.VISIBLE
+                        focusIndicator.alpha = 1f
+                        (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
+                            ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.WHITE)
+                        focusIndicatorHideRunnable?.let(focusIndicator::removeCallbacks)
+                        val requestId = ++focusRequestId
+                        val hide = Runnable {
+                            if (requestId == focusRequestId) focusIndicator.visibility = View.GONE
+                        }
+                        focusIndicatorHideRunnable = hide
+                        focusIndicator.postDelayed(hide, 1200L)
+
+                        val action = FocusMeteringAction.Builder(
+                            point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+                        camera?.cameraControl?.startFocusAndMetering(action)?.addListener({
+                            if (requestId == focusRequestId && focusIndicator.visibility == View.VISIBLE) {
+                                val successful = runCatching {
+                                    camera?.cameraControl?.startFocusAndMetering(action)
+                                    true
+                                }.getOrDefault(false)
+                                val color = if (successful) 0xFF4CAF50.toInt() else 0xFFFF5252.toInt()
+                                (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
+                                    ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), color)
+                            }
+                        }, ContextCompat.getMainExecutor(this))
                     }
                     scalingGesture = false
                 }
