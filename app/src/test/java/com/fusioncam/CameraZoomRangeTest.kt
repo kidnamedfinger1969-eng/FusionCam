@@ -1,0 +1,36 @@
+package com.fusioncam
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CameraZoomRangeTest {
+    @Test fun rejectsNonFiniteOrImpossibleBounds() {
+        assertNull(CameraZoomRange.create(Float.NaN, 4f))
+        assertNull(CameraZoomRange.create(1f, Float.POSITIVE_INFINITY))
+        assertNull(CameraZoomRange.create(0f, 4f))
+        assertNull(CameraZoomRange.create(3f, 2f))
+    }
+
+    @Test fun clampsFiniteValuesToAdvertisedBounds() {
+        val range = CameraZoomRange.create(0.5f, 8f)!!
+        assertEquals(0.5f, range.clamp(-2f)!!)
+        assertEquals(8f, range.clamp(20f)!!)
+        assertNull(range.clamp(Float.NaN))
+        assertNull(range.clamp(Float.NEGATIVE_INFINITY))
+    }
+
+    @Test fun mapsZoomToStableSliderProgress() {
+        val range = CameraZoomRange.create(1f, 5f)!!
+        assertEquals(0, range.progressFor(1f))
+        assertEquals(500, range.progressFor(3f))
+        assertEquals(1000, range.progressFor(5f))
+        assertEquals(0, range.progressFor(Float.NaN))
+    }
+
+    @Test fun handlesFixedZoomCamera() {
+        val range = CameraZoomRange.create(1f, 1f)!!
+        assertEquals(1f, range.clamp(9f)!!)
+        assertEquals(0, range.progressFor(1f))
+    }
+}
