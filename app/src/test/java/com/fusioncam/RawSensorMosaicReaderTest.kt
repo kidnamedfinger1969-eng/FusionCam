@@ -293,4 +293,61 @@ class RawSensorMosaicReaderTest {
         assertEquals(0.5f, reader.normalizedSampleAt(0, 0), 0.0001f)
     }
 
+
+    @Test
+    fun normalizesUsingDynamicCalibrationWhenStaticCalibrationIsAbsent() {
+        val bytes = byteArrayOf(
+            0x58, 0x02, 0x8a.toByte(), 0x02,
+            0xbc.toByte(), 0x02, 0xee.toByte(), 0x02
+        )
+        val base = frame(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            bytes
+        )
+        val format = base.sensorFormat!!.copy(
+            blackLevelOffsets = null,
+            whiteLevel = null
+        )
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 1L,
+            exposureTimeNs = null,
+            sensitivityIso = null,
+            frameDurationNs = null,
+            rollingShutterSkewNs = null,
+            aperture = null,
+            focalLengthMm = null,
+            aeState = null,
+            afState = null,
+            awbState = null,
+            dynamicBlackLevel = listOf(100f, 200f, 300f, 400f),
+            dynamicWhiteLevel = 1100
+        )
+        val reader = RawSensorMosaicReader(
+            base.copy(sensorFormat = format, captureMetadata = metadata)
+        )
+
+        for (y in 0 until 2) {
+            for (x in 0 until 2) {
+                assertEquals(0.5f, reader.normalizedSampleAt(x, y), 0.0001f)
+            }
+        }
+    }
+
+    @Test
+    fun reportsUnavailableCalibrationInsteadOfCrashingWhenOptionalLevelsAreMissing() {
+        val base = frame(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            ByteArray(8)
+        )
+        val format = base.sensorFormat!!.copy(
+            blackLevelOffsets = null,
+            whiteLevel = null
+        )
+        val reader = RawSensorMosaicReader(base.copy(sensorFormat = format))
+
+        assertThrows(IllegalStateException::class.java) {
+            reader.normalizedSampleAt(0, 0)
+        }
+    }
+
 }
