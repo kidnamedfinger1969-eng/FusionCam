@@ -61,6 +61,11 @@ internal object RawSensorImageAdapter {
     ): RawVideoFrameBuffer.Frame {
         validateImage(image, sensorFormat)
         val plane = image.planes.single()
+        // Enforce the same processing budget before allocating a second,
+        // full-resolution copy of the camera-owned RAW buffer.
+        RawSensorProcessingPipeline.requireFrameWithinProcessingBudget(
+            image.width, image.height, plane.buffer.remaining()
+        )
         val source = plane.buffer.duplicate()
         val bytes = ByteArray(source.remaining())
         source.get(bytes)
