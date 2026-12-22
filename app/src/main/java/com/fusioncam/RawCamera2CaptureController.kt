@@ -367,40 +367,50 @@ internal class RawCamera2CaptureController(
         var dngUri: android.net.Uri? = null
         var jpegUri: android.net.Uri? = null
         try {
-            // Run the same RAW buffer/descriptor checks used by the frame adapter
-            // before DngCreator consumes the original camera-owned Image. This
-            // validates row layout and sensor calibration without duplicating
-            // the full-resolution RAW payload in memory.
+            // Validate the camera-owned RAW buffer before DngCreator consumes it.
             val sensorFormat = RawSensorFormat.from(chars, Size(image.width, image.height))
             RawSensorImageAdapter.validateImage(image, sensorFormat)
 
-            val savedDngUri = RawDngWriter.save(appContext, chars, result, image)
-            dngUri = savedDngUri
-            val savedJpegUri = RawDngWriter.saveJpeg(appContext, jpeg)
-            jpegUri = savedJpegUri
-
-            // External storage is a secondary destination. If it is missing or
-            // unwritable, preserve the complete internal pair rather than
-            // deleting the only copies the user has.
-            val externalSelected =
-                StorageDestination.mode(appContext) == StorageDestination.MODE_EXTERNAL
-            if (externalSelected) {
-                // Persist the pair before starting a potentially long external
-                // copy so a process death during transfer still leaves a retry.
-                PendingRawPairStore.add(appContext, savedDngUri, savedJpegUri)
-            }
-            val externalCopyFailed = externalSelected &&
-                !StorageDestination.copyMediaPairToExternal(appContext, savedDngUri, savedJpegUri)
-            if (externalSelected && !externalCopyFailed) {
-                PendingRawPairStore.remove(appContext, PendingRawPair(savedDngUri, savedJpegUri))
-            }
-
-            listener.onSaved(savedDngUri, savedJpegUri, externalCopyFailed)
+            dngUri = RawDngWriter.save(appContext, chars, result, image)
+            jpegUri = RawDngWriter.saveJpeg(appContext, jpeg)
         } catch (error: Exception) {
-            // Only a failure while creating the internal pair reaches here.
+            // Roll back only an incomplete internal pair. Once both files exist,
+            // later external-storage failures must never delete these originals.
             dngUri?.let { appContext.contentResolver.delete(it, null, null) }
             jpegUri?.let { appContext.contentResolver.delete(it, null, null) }
             fail("Could not save the matched RAW + JPEG pair: ${error.message ?: error.javaClass.simpleName}")
+            image.close()
+            jpeg.close()
+            captureTimeout?.let(handler::removeCallbacks)
+            captureTimeout = null
+            captureInProgress = false
+            return
+        }
+
+        val savedDngUri = dngUri
+        val savedJpegUri = jpegUri
+        var externalCopyFailed = false
+        val externalSelected =
+            StorageDestination.mode(appContext) == StorageDestination.MODE_EXTERNAL
+        if (externalSelected) {
+            try {
+                // Record a retry before transfer. If persistence or copying fails,
+                // keep the complete internal pair available to the user.
+                PendingRawPairStore.add(appContext, savedDngUri, savedJpegUri)
+                externalCopyFailed =
+                    !StorageDestination.copyMediaPairToExternal(appContext, savedDngUri, savedJpegUri)
+                if (!externalCopyFailed) {
+                    PendingRawPairStore.remove(
+                        appContext, PendingRawPair(savedDngUri, savedJpegUri)
+                    )
+                }
+            } catch (_: Exception) {
+                externalCopyFailed = true
+            }
+        }
+
+        try {
+            listener.onSaved(savedDngUri, savedJpegUri, externalCopyFailed)
         } finally {
             image.close()
             jpeg.close()
