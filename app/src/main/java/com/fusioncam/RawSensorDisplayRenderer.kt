@@ -159,7 +159,11 @@ internal object RawSensorDisplayRenderer {
         )
         val outputWidth = (sourceWidth * scale).toInt().coerceAtLeast(1)
         val outputHeight = (sourceHeight * scale).toInt().coerceAtLeast(1)
-        val output = IntArray(outputWidth * outputHeight)
+        val outputPixelCount = outputWidth.toLong() * outputHeight.toLong()
+        require(outputPixelCount <= Int.MAX_VALUE) {
+            "RAW thumbnail is too large for a single JVM pixel array."
+        }
+        val output = IntArray(outputPixelCount.toInt())
 
         val transform = RawSensorLinearColorPipeline.transformFor(metadata)
         val matrix = transform?.matrix
