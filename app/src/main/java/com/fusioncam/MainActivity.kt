@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var shutterButton: Button
     private lateinit var flashButton: Button
     private lateinit var zoomLabel: TextView
+    private lateinit var zoomChoices: LinearLayout
     private lateinit var exposureLabel: TextView
     private lateinit var zoomSeekBar: SeekBar
     private lateinit var exposureSeekBar: SeekBar
@@ -261,7 +262,7 @@ class MainActivity : ComponentActivity() {
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         // Compact zoom choices sit just above the main camera controls.
-        val zoomChoices = LinearLayout(this).apply {
+        zoomChoices = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(5), dp(8), dp(5))
@@ -270,23 +271,7 @@ class MainActivity : ComponentActivity() {
                 setColor(0x99000000.toInt())
             }
         }
-        listOf("0.5×", "1×", "2×").forEachIndexed { index, label ->
-            val choice = TextView(this).apply {
-                text = label
-                textSize = 13f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(dp(15), dp(8), dp(15), dp(8))
-                setOnClickListener {
-                    val state = camera?.cameraInfo?.zoomState?.value
-                    if (state != null) {
-                        val requested = when (index) { 0 -> 0.5f; 1 -> 1f; else -> 2f }
-                        setZoom(requested.coerceIn(state.minZoomRatio, state.maxZoomRatio))
-                    }
-                }
-            }
-            zoomChoices.addView(choice)
-        }
+        updateZoomPresets()
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -622,6 +607,7 @@ class MainActivity : ComponentActivity() {
                 }
                 camera?.cameraControl?.enableTorch(videoMode && flashOn && hasFlash)
                 val zoomState = camera?.cameraInfo?.zoomState?.value
+                updateZoomPresets()
                 if (zoomState != null) {
                     zoomRatio = zoomRatio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
                     camera?.cameraControl?.setZoomRatio(zoomRatio)
@@ -1065,6 +1051,34 @@ class MainActivity : ComponentActivity() {
         if (recording != null) { toast("Stop recording before switching cameras"); return }
         frontCamera = !frontCamera
         startCamera()
+    }
+
+    private fun updateZoomPresets() {
+        if (!::zoomChoices.isInitialized) return
+        zoomChoices.removeAllViews()
+        val state = camera?.cameraInfo?.zoomState?.value ?: return
+        val minZoom = state.minZoomRatio
+        val maxZoom = state.maxZoomRatio
+        val presets = listOf(0.5f, 1f, 2f, 3f, 5f, 10f)
+            .filter { it >= minZoom - 0.001f && it <= maxZoom + 0.001f }
+            .ifEmpty { listOf(minZoom) }
+        val density = resources.displayMetrics.density
+        presets.forEach { ratio ->
+            val label = if (ratio % 1f == 0f) {
+                String.format(Locale.US, "%.0f×", ratio)
+            } else {
+                String.format(Locale.US, "%.1f×", ratio)
+            }
+            val choice = TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding((15 * density).toInt(), (8 * density).toInt(), (15 * density).toInt(), (8 * density).toInt())
+                setOnClickListener { setZoom(ratio) }
+            }
+            zoomChoices.addView(choice)
+        }
     }
 
     private fun setZoom(value: Float) {
