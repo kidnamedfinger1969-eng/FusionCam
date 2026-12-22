@@ -1132,10 +1132,39 @@ class MainActivity : ComponentActivity() {
             }
             val isoPicker = addPicker("ISO · lower is cleaner, higher is brighter", iso.lower, iso.upper,
                 ((iso.lower + iso.upper) / 2).coerceAtLeast(iso.lower)) { value -> value.toString() }
-            val minMs = (exposure.lower / 1_000_000L).toInt().coerceAtLeast(1)
-            val maxMs = (exposure.upper / 1_000_000L).toInt().coerceAtLeast(minMs)
-            val shutterPicker = addPicker("SHUTTER · exposure time (milliseconds)", minMs, maxMs,
-                10.coerceIn(minMs, maxMs)) { value -> if (value >= 1000) (value / 1000f).toString() + " s" else "1/" + (1000 / value).coerceAtLeast(1) + " s" }
+            // Use photographic shutter presets instead of exposing every integer
+            // millisecond in the sensor range. This keeps the picker usable even
+            // on devices advertising very long exposures and preserves nanosecond
+            // precision when the Camera2 request is applied.
+            val shutterPresetsNs = longArrayOf(
+                125_000L, 250_000L, 500_000L,
+                1_000_000L, 2_000_000L, 4_000_000L,
+                8_000_000L, 16_666_667L, 33_333_333L,
+                66_666_667L, 125_000_000L, 250_000_000L,
+                500_000_000L, 1_000_000_000L, 2_000_000_000L,
+                5_000_000_000L, 10_000_000_000L, 30_000_000_000L
+            ).filter { it in exposure.lower..exposure.upper }.toLongArray()
+            val supportedShutterTimesNs = when {
+                shutterPresetsNs.isNotEmpty() -> shutterPresetsNs
+                exposure.lower == exposure.upper -> longArrayOf(exposure.lower)
+                else -> longArrayOf(exposure.lower, exposure.upper)
+            }
+            fun shutterLabel(nanos: Long): String {
+                val seconds = nanos / 1_000_000_000.0
+                return if (seconds < 1.0) {
+                    "1/${(1.0 / seconds).toInt().coerceAtLeast(1)} s"
+                } else {
+                    String.format(Locale.US, "%.1f s", seconds)
+                }
+            }
+            val shutterPicker = addPicker(
+                "SHUTTER · photographic exposure time",
+                0,
+                supportedShutterTimesNs.lastIndex,
+                supportedShutterTimesNs.indexOfFirst { it >= 10_000_000L }.let {
+                    if (it >= 0) it else supportedShutterTimesNs.lastIndex
+                }
+            ) { value -> shutterLabel(supportedShutterTimesNs[value]) }
 
             val minimumFocusDistance = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
             val focusPicker = addPicker("MANUAL FOCUS · infinity to closest focus", 0, 100, 0) { value ->
@@ -1171,7 +1200,7 @@ class MainActivity : ComponentActivity() {
                                 val options = CaptureRequestOptions.Builder()
                                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
                                     .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, isoPicker.value)
-                                    .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterPicker.value.toLong() * 1_000_000L)
+                                    .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, supportedShutterTimesNs[shutterPicker.value])
                                     .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, whiteBalanceOptions[whiteBalancePicker.value].second)
                                     .apply {
                                         if (minimumFocusDistance > 0f) {
