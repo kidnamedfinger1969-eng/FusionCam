@@ -50,6 +50,51 @@ internal object RawSensorProcessingPipeline {
     }
 
     /**
+     * Estimates the thumbnail path's peak working set without charging it for
+     * a full-resolution ARGB output that the thumbnail renderer never creates.
+     * The source mosaic row cache and reusable RGB row are still full width.
+     */
+    internal fun estimateThumbnailWorkingSetBytes(
+        width: Int,
+        height: Int,
+        inputBytes: Int,
+        maxDimension: Int
+    ): Long {
+        if (width <= 0 || height <= 0 || inputBytes < 0 || maxDimension <= 0) {
+            return Long.MAX_VALUE
+        }
+        val sourcePixels = width.toLong() * height.toLong()
+        if (sourcePixels > MAX_PROCESSING_PIXELS) return Long.MAX_VALUE
+        val scale = minOf(
+            1.0,
+            maxDimension.toDouble() / maxOf(width, height).toDouble()
+        )
+        val outputWidth = (width * scale).toInt().coerceAtLeast(1)
+        val outputHeight = (height * scale).toInt().coerceAtLeast(1)
+        val outputPixels = outputWidth.toLong() * outputHeight.toLong()
+        val rowCacheBytes = width.toLong() * minOf(height, 5).toLong() * Float.SIZE_BYTES
+        val rgbRowBytes = width.toLong() * 3L * Float.SIZE_BYTES
+        val thumbnailBytes = outputPixels * Int.SIZE_BYTES
+        return inputBytes.toLong() + rowCacheBytes + rgbRowBytes + thumbnailBytes
+    }
+
+    /** Rejects a thumbnail before allocating its output pixel array. */
+    internal fun requireThumbnailWithinProcessingBudget(
+        width: Int,
+        height: Int,
+        inputBytes: Int,
+        maxDimension: Int
+    ) {
+        val estimatedBytes = estimateThumbnailWorkingSetBytes(
+            width, height, inputBytes, maxDimension
+        )
+        require(estimatedBytes <= MAX_ESTIMATED_WORKING_SET_BYTES) {
+            "RAW thumbnail exceeds the safe processing memory budget of " +
+                "$MAX_ESTIMATED_WORKING_SET_BYTES bytes."
+        }
+    }
+
+    /**
      * Develops a bounded-size display image from a staged RAW frame.
      *
      * Uses the same calibration and colour pipeline as full-resolution output,
@@ -68,7 +113,9 @@ internal object RawSensorProcessingPipeline {
         require(pixelCount <= MAX_PROCESSING_PIXELS) {
             "RAW frame exceeds the safe still-processing limit of $MAX_PROCESSING_PIXELS pixels."
         }
-        requireFrameWithinProcessingBudget(frame.width, frame.height, frame.data.size)
+        requireThumbnailWithinProcessingBudget(
+            frame.width, frame.height, frame.data.size, maxDimension
+        )
         val demosaicer = RawSensorDemosaicer(RawSensorMosaicReader(frame))
         return RawSensorDisplayRenderer.renderThumbnail(
             demosaicer,
