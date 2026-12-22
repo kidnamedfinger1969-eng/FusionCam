@@ -1683,12 +1683,12 @@ class MainActivity : ComponentActivity() {
             val afAvailableModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
                 ?.toSet().orEmpty()
             val afModeLabels = listOf(
-                "OFF" to CameraCharacteristics.CONTROL_AF_MODE_OFF,
-                "AUTO" to CameraCharacteristics.CONTROL_AF_MODE_AUTO,
-                "MACRO" to CameraCharacteristics.CONTROL_AF_MODE_MACRO,
-                "CONTINUOUS_VIDEO" to CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
-                "CONTINUOUS_PICTURE" to CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
-                "EDOF" to CameraCharacteristics.CONTROL_AF_MODE_EDOF
+                "OFF" to CaptureRequest.CONTROL_AF_MODE_OFF,
+                "AUTO" to CaptureRequest.CONTROL_AF_MODE_AUTO,
+                "MACRO" to CaptureRequest.CONTROL_AF_MODE_MACRO,
+                "CONTINUOUS_VIDEO" to CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
+                "CONTINUOUS_PICTURE" to CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+                "EDOF" to CaptureRequest.CONTROL_AF_MODE_EDOF
             ).filter { (_, mode) -> mode in afAvailableModes }.map { it.first }
             val awbAvailableModes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
                 ?.toSet().orEmpty()
