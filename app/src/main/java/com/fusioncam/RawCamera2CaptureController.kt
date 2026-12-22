@@ -443,42 +443,52 @@ internal class RawCamera2CaptureController(
 
         val cleanup = Runnable {
             try {
-                try { session?.stopRepeating() } catch (_: Exception) { }
-                try { session?.abortCaptures() } catch (_: Exception) { }
-                runCatching { session?.close() }
-                session = null
-                runCatching { device?.close() }
-                device = null
-                runCatching { receivedImage?.close() }
-                receivedImage = null
-                runCatching { receivedJpeg?.close() }
-                receivedJpeg = null
-                completedResult = null
-                captureTimeout?.let(handler::removeCallbacks)
-                captureTimeout = null
-                runCatching { reader?.setOnImageAvailableListener(null, null) }
-                runCatching { reader?.close() }
-                reader = null
-                runCatching { jpegReader?.setOnImageAvailableListener(null, null) }
-                runCatching { jpegReader?.close() }
-                jpegReader = null
+                releaseCameraResources()
             } finally {
-                val callbacks = synchronized(closeLock) {
-                    closeFinished = true
-                    closeCallbacks.toList().also { closeCallbacks.clear() }
-                }
-                callbacks.forEach { callback -> runCatching { callback() } }
+                finishCloseCallbacks()
                 thread.quitSafely()
             }
         }
         if (!handler.post(cleanup)) {
-            val callbacks = synchronized(closeLock) {
-                closeFinished = true
-                closeCallbacks.toList().also { closeCallbacks.clear() }
-            }
-            callbacks.forEach { callback -> runCatching { callback() } }
+            // If the handler thread has already stopped unexpectedly, posting
+            // cleanup is impossible. Still release every owned camera resource
+            // synchronously before telling CameraX callers that shutdown ended.
+            releaseCameraResources()
+            finishCloseCallbacks()
             thread.quitSafely()
         }
+    }
+
+    /** Releases all Camera2 resources owned by this controller. */
+    private fun releaseCameraResources() {
+        try { session?.stopRepeating() } catch (_: Exception) { }
+        try { session?.abortCaptures() } catch (_: Exception) { }
+        runCatching { session?.close() }
+        session = null
+        runCatching { device?.close() }
+        device = null
+        runCatching { receivedImage?.close() }
+        receivedImage = null
+        runCatching { receivedJpeg?.close() }
+        receivedJpeg = null
+        completedResult = null
+        captureTimeout?.let(handler::removeCallbacks)
+        captureTimeout = null
+        runCatching { reader?.setOnImageAvailableListener(null, null) }
+        runCatching { reader?.close() }
+        reader = null
+        runCatching { jpegReader?.setOnImageAvailableListener(null, null) }
+        runCatching { jpegReader?.close() }
+        jpegReader = null
+    }
+
+    /** Marks shutdown complete and invokes each waiting lifecycle callback once. */
+    private fun finishCloseCallbacks() {
+        val callbacks = synchronized(closeLock) {
+            closeFinished = true
+            closeCallbacks.toList().also { closeCallbacks.clear() }
+        }
+        callbacks.forEach { callback -> runCatching { callback() } }
     }
 
     private companion object {
