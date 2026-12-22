@@ -70,6 +70,16 @@ class RawSensorImageAdapterTest {
     }
 
     @Test
+    fun acceptsRowsThatEndAtTheFinalPixelSampleWithoutTrailingPixelPadding() {
+        // With a four-byte pixel stride, two pixels need only six bytes:
+        // the second sample ends at byte six, not byte eight.
+        assertEquals(true, isValidRawPlaneLayout(
+            width = 2, height = 2, rowStride = 6, pixelStride = 4,
+            bufferBytes = 12
+        ))
+    }
+
+    @Test
     fun rejectsRowsTooShortForPixelStride() {
         assertEquals(false, isValidRawPlaneLayout(
             width = 4, height = 2, rowStride = 7, pixelStride = 2,
