@@ -47,3 +47,13 @@ Pushes to `main` trigger the GitHub Actions Android build workflow. The workflow
 
 ## Device
 Target testing device: Samsung Galaxy A54. Camera capabilities are queried at runtime; actual resolutions, frame rates, RAW formats, and vendor extensions depend on the device firmware and active camera.
+
+
+## Samsung Galaxy A54 Camera2 validation report (2026-12-22)
+The supplied Android API 36 report for the SM-A546E identifies logical rear camera 0 as the active preview camera and also reports logical rear camera 2. Both report LIMITED hardware level and do not advertise MANUAL_SENSOR or RAW_SENSOR. Consequently, manual ISO/shutter requests and DNG capture must remain unavailable on these reported logical cameras; the ISO and exposure ranges are not evidence of manual control. SENSOR_SENSITIVITY readback on its own is diagnostic only.
+
+Both reported cameras advertise white-balance modes AUTO, INCANDESCENT, FLUORESCENT, DAYLIGHT, and CLOUDY_DAYLIGHT. This is sufficient to expose selectable white balance as a candidate feature, but the actual request must be applied and runtime-validated on the active camera; gracefully fall back to automatic white balance if the camera HAL rejects it. The report lists exposure compensation from -2.0 EV to +2.0 EV in 0.1 EV steps, so the automatic-exposure EV control should use the reported range and step rather than assuming a fixed device-wide range.
+
+Logical camera 0 reports a 4080x3060 pixel array and 5.54 mm focal length; logical camera 2 reports 4000x3000 and 1.74 mm. The report does not expose physical sensor IDs, so FusionCam must not claim that these logical IDs identify independently addressable physical sensors. Camera 0 remains the active preview selection in this report.
+
+These findings are specific to this firmware, API level, and reported logical cameras. Re-query Camera2 characteristics at runtime and validate every optional request against the active camera. No manual exposure or RAW/DNG capability should be inferred from numeric ranges or readback keys alone. Physical-device testing remains necessary after each implementation change.
