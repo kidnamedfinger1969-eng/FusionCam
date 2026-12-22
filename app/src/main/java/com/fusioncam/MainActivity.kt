@@ -2233,7 +2233,7 @@ class MainActivity : ComponentActivity() {
                     cameraId = id,
                     isRearCamera = isRear,
                     rawCapabilityAdvertised = hasRawCapability,
-                    rawSizes = sizes
+                    rawSizes = sizes.map { RawCameraOutputSize(it.width, it.height) }
                 )
             }
             val selectedCamera = CameraRawSupport.selectBestRearRawCamera(candidates)
@@ -2270,7 +2270,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val rawCameraId = selectedCamera.cameraId
-            val rawSizes = selectedCamera.rawSizes
+            val rawSizes = selectedCamera.rawSizes.map { android.util.Size(it.width, it.height) }
             // Keep every advertised RAW size available: limiting the picker to
             // the five largest can hide smaller, memory-friendlier modes on
             // devices whose camera HAL exposes many output sizes.
