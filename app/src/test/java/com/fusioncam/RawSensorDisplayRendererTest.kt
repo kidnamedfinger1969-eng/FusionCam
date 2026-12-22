@@ -1,5 +1,6 @@
 package com.fusioncam
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -66,6 +67,36 @@ class RawSensorDisplayRendererTest {
             1, 1, floatArrayOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)
         )
         assertEquals(0xFF00FF00.toInt(), RawSensorDisplayRenderer.renderArgb(image)[0])
+    }
+
+    @Test
+    fun fusedColourCorrectionMatchesCorrectedIntermediateWithoutExtraRgbFrame() {
+        val image = RawSensorDemosaicer.RgbImage(
+            2, 1, floatArrayOf(0.2f, 0.4f, 0.6f, 0.7f, 0.3f, 0.1f)
+        )
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 1L,
+            exposureTimeNs = null,
+            sensitivityIso = null,
+            frameDurationNs = null,
+            rollingShutterSkewNs = null,
+            aperture = null,
+            focalLengthMm = null,
+            aeState = null,
+            afState = null,
+            awbState = null,
+            colorCorrectionGains = listOf(2f, 1f, 1.5f, 0.5f),
+            colorCorrectionTransform = listOf(
+                1.1f, 0.1f, 0f,
+                0f, 0.9f, 0.1f,
+                0.05f, 0f, 1f
+            )
+        )
+        val correctedIntermediate = RawSensorLinearColorPipeline.applyIfAvailable(image, metadata)
+        val expected = RawSensorDisplayRenderer.renderArgb(correctedIntermediate, 0.5f)
+        val actual = RawSensorDisplayRenderer.renderArgb(image, 0.5f, metadata)
+
+        assertArrayEquals(expected, actual)
     }
 
     @Test
