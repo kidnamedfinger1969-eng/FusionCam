@@ -791,6 +791,9 @@ class MainActivity : ComponentActivity() {
             }
             try {
                 recording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
+                // Ignore non-finalization events once this screen has been destroyed.
+                // Finalize still runs its resource cleanup in the branch below.
+                if ((isFinishing || isDestroyed) && event !is VideoRecordEvent.Finalize) return@start
                 if (event is VideoRecordEvent.Start) {
                     recordingPaused = false
                     videoPauseButton.isEnabled = true
