@@ -89,6 +89,46 @@ class RawCaptureMetadataCacheTest {
     }
 
     @Test
+    fun sanitizesImpossibleOptionalCameraValuesBeforeStorage() {
+        val raw = metadata(2_000L).copy(
+            exposureTimeNs = 0L,
+            sensitivityIso = -1,
+            frameDurationNs = -5L,
+            rollingShutterSkewNs = -1L,
+            aperture = Float.NaN,
+            focalLengthMm = Float.POSITIVE_INFINITY,
+            dynamicBlackLevel = listOf(64f, Float.NaN),
+            dynamicWhiteLevel = 0,
+            colorCorrectionGains = listOf(1f, 0f, 1f, 1f),
+            colorCorrectionTransform = List(9) { if (it == 4) Float.NaN else 1f }
+        ).sanitizedForStorage()
+
+        assertEquals(2_000L, raw.sensorTimestampNs)
+        assertNull(raw.exposureTimeNs)
+        assertNull(raw.sensitivityIso)
+        assertNull(raw.frameDurationNs)
+        assertNull(raw.rollingShutterSkewNs)
+        assertNull(raw.aperture)
+        assertNull(raw.focalLengthMm)
+        assertNull(raw.dynamicBlackLevel)
+        assertNull(raw.dynamicWhiteLevel)
+        assertNull(raw.colorCorrectionGains)
+        assertNull(raw.colorCorrectionTransform)
+    }
+
+    @Test
+    fun sanitizationPreservesValidOptionalCameraValues() {
+        val original = metadata(2_001L).copy(
+            dynamicBlackLevel = listOf(64f, 65f, 66f, 67f),
+            dynamicWhiteLevel = 4_095,
+            colorCorrectionGains = listOf(1f, 1.1f, 1.1f, 1.2f),
+            colorCorrectionTransform = List(9) { if (it % 4 == 0) 1f else 0f }
+        )
+
+        assertEquals(original, original.sanitizedForStorage())
+    }
+
+    @Test
     fun duplicateTimestampDoesNotReplaceOriginalCaptureMetadata() {
         val cache = RawCaptureMetadataCache()
         val original = metadata(1_000L)
