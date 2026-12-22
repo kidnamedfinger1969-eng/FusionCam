@@ -8,6 +8,11 @@ package com.fusioncam
  * allocating at most one corrected image.
  */
 internal object RawSensorLinearColorPipeline {
+    private val IDENTITY_MATRIX = listOf(
+        1f, 0f, 0f,
+        0f, 1f, 0f,
+        0f, 0f, 1f
+    )
     fun applyIfAvailable(
         image: RawSensorDemosaicer.RgbImage,
         metadata: RawCaptureMetadata?
@@ -20,6 +25,14 @@ internal object RawSensorLinearColorPipeline {
         val greenGain = gains?.let { it[1] * 0.5f + it[2] * 0.5f } ?: 1f
         val redScale = gains?.let { it[0] / greenGain } ?: 1f
         val blueScale = gains?.let { it[3] / greenGain } ?: 1f
+
+        // Camera HALs commonly report neutral gains and an identity colour
+        // transform. Avoid allocating another full-frame RGB array when the
+        // effective transform is a no-op; this matters for multi-megapixel
+        // RAW frames on memory-constrained phones.
+        val identityMatrix = transform == null || transform == IDENTITY_MATRIX
+        if (redScale == 1f && blueScale == 1f && identityMatrix) return image
+
         val output = FloatArray(image.pixels.size)
 
         if (transform == null) {
