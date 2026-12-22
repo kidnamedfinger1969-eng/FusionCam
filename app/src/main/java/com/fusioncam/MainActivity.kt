@@ -678,10 +678,17 @@ class MainActivity : ComponentActivity() {
                 val zoomState = camera?.cameraInfo?.zoomState?.value
                 updateZoomPresets()
                 if (zoomState != null) {
-                    zoomRatio = zoomRatio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
-                    camera?.cameraControl?.setZoomRatio(zoomRatio)
-                    zoomSeekBar.progress = (((zoomRatio - zoomState.minZoomRatio) / (zoomState.maxZoomRatio - zoomState.minZoomRatio).coerceAtLeast(0.001f)) * 1000f).toInt().coerceIn(0, 1000)
-                    zoomLabel.text = String.format(Locale.US, "%.1f×", zoomRatio)
+                    val zoomRange = CameraZoomRange.create(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+                    if (zoomRange != null) {
+                        zoomRatio = zoomRange.clamp(zoomRatio) ?: zoomRange.minimum
+                        camera?.cameraControl?.setZoomRatio(zoomRatio)
+                        zoomSeekBar.progress = zoomRange.progressFor(zoomRatio)
+                        zoomLabel.text = String.format(Locale.US, "%.1f×", zoomRatio)
+                    } else {
+                        zoomRatio = 1f
+                        zoomLabel.text = "ZOOM N/A"
+                        zoomSeekBar.isEnabled = false
+                    }
                 }
                 // Invalidate callbacks from adjustments made against the previous camera binding.
                 exposureRequestId++
@@ -1276,13 +1283,10 @@ class MainActivity : ComponentActivity() {
         // Also ignore a transient invalid zoom range while the camera is rebinding.
         if (!value.isFinite()) return
         val state = camera?.cameraInfo?.zoomState?.value ?: return
-        val minimum = state.minZoomRatio
-        val maximum = state.maxZoomRatio
-        if (!minimum.isFinite() || !maximum.isFinite() || minimum <= 0f || maximum < minimum) return
-        zoomRatio = value.coerceIn(minimum, maximum)
+        val zoomRange = CameraZoomRange.create(state.minZoomRatio, state.maxZoomRatio) ?: return
+        zoomRatio = zoomRange.clamp(value) ?: return
         camera?.cameraControl?.setZoomRatio(zoomRatio)
-        val span = (state.maxZoomRatio - state.minZoomRatio).coerceAtLeast(0.001f)
-        zoomSeekBar.progress = (((zoomRatio - state.minZoomRatio) / span) * 1000f).toInt().coerceIn(0, 1000)
+        zoomSeekBar.progress = zoomRange.progressFor(zoomRatio)
         zoomLabel.text = String.format(Locale.US, "%.1f×", zoomRatio)
         updateZoomPresetSelection()
     }
