@@ -1212,13 +1212,17 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     .build()
-                                val applyFuture = Camera2CameraControl.from(camera!!.cameraControl)
+                                if (camera !== activeCamera || isFinishing || isDestroyed) {
+                                    toast("Camera changed before settings could be applied. Reopen Pro Camera and try again.")
+                                    return@setOnClickListener
+                                }
+                                val applyFuture = Camera2CameraControl.from(activeCamera.cameraControl)
                                     .setCaptureRequestOptions(options)
                                 applyFuture.addListener({
                                     try {
                                         applyFuture.get()
                                         runOnUiThread {
-                                            toast("Manual exposure applied · ISO ${isoPicker.value} · ${shutterPicker.value} ms")
+                                            toast("Manual exposure applied · ISO ${isoPicker.value} · ${shutterLabel(supportedShutterTimesNs[shutterPicker.value])}")
                                         }
                                     } catch (error: Exception) {
                                         runOnUiThread {
