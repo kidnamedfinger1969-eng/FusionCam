@@ -2577,40 +2577,47 @@ class MainActivity : ComponentActivity() {
                         val streamMap = chars.get(
                             CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
                         )
-                        val rawSizes = if (advertisesRaw && streamMap != null) {
-                            streamMap.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
-                                ?.filter { it.width > 0 && it.height > 0 }
-                                ?.distinctBy { it.width to it.height }
-                                ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
-                                .orEmpty()
-                        } else {
-                            emptyList()
-                        }
+                        // Report the stream map independently from the RAW capability flag.
+                        // Some vendor HALs expose inconsistent metadata; showing both
+                        // values makes that mismatch diagnosable without treating sizes
+                        // alone as permission to attempt a genuine RAW capture.
+                        val rawSizes = streamMap
+                            ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                            ?.filter { it.width > 0 && it.height > 0 }
+                            ?.distinctBy { it.width to it.height }
+                            ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
+                            .orEmpty()
+                        val usableRawSizes = if (advertisesRaw) rawSizes else emptyList()
                         val maxRawStreams = chars.get(
                             CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_RAW
                         )
                         val pixelArray = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
 
-                        if (advertisesRaw && rawSizes.isNotEmpty()) {
+                        if (usableRawSizes.isNotEmpty()) {
                             when (lensFacing) {
                                 CameraCharacteristics.LENS_FACING_BACK -> {
                                     rearRawCameraCount++
-                                    rearRawSizeCount += rawSizes.size
+                                    rearRawSizeCount += usableRawSizes.size
                                 }
                                 CameraCharacteristics.LENS_FACING_FRONT -> {
                                     frontRawCameraCount++
-                                    frontRawSizeCount += rawSizes.size
+                                    frontRawSizeCount += usableRawSizes.size
                                 }
                             }
                         }
 
                         appendLine("$facing camera · ID $cameraId")
                         appendLine("RAW capability: " + if (advertisesRaw) "Advertised" else "Not advertised")
-                        appendLine("RAW output sizes: " + if (rawSizes.isEmpty()) {
+                        appendLine("RAW_SENSOR sizes reported by stream map: " + if (rawSizes.isEmpty()) {
                             "None reported"
                         } else {
                             rawSizes.joinToString { "${it.width}×${it.height}" }
                         })
+                        appendLine("Usable RAW path (capability + sizes): " +
+                            if (usableRawSizes.isNotEmpty()) "Yes" else "No")
+                        if (rawSizes.isNotEmpty() && !advertisesRaw) {
+                            appendLine("Metadata warning: sizes are listed, but RAW capability is absent; FusionCam will not treat this as a supported RAW path.")
+                        }
                         appendLine("Maximum simultaneous RAW streams: ${maxRawStreams ?: "Not reported"}")
                         appendLine("Sensor pixel array: " + (pixelArray?.let { "${it.width}×${it.height}" } ?: "Not reported"))
                         appendLine()
