@@ -1582,6 +1582,18 @@ class MainActivity : ComponentActivity() {
             output.append("Manual exposure request keys: ").append(
                 availableManualExposureRequests.ifEmpty { listOf("none") }.joinToString()
             ).append("\n")
+            output.append("Manual ISO control: ").append(
+                if (CaptureRequest.SENSOR_SENSITIVITY in requestKeys) "advertised" else "NOT ADVERTISED"
+            ).append("\n")
+            output.append("Manual shutter control: ").append(
+                if (CaptureRequest.SENSOR_EXPOSURE_TIME in requestKeys) "advertised" else "NOT ADVERTISED"
+            ).append("\n")
+            output.append("Sensor ISO readback: ").append(
+                if (CaptureResult.SENSOR_SENSITIVITY in resultKeys) "advertised" else "not advertised"
+            ).append("\n")
+            output.append("Sensor shutter readback: ").append(
+                if (CaptureResult.SENSOR_EXPOSURE_TIME in resultKeys) "advertised" else "not advertised"
+            ).append("\n")
             output.append("Manual exposure request key set complete: ").append(
                 (availableManualExposureRequests.size == manualExposureRequestKeys.size).toString()
             ).append("\n")
