@@ -2116,6 +2116,7 @@ class MainActivity : ComponentActivity() {
         // Invalidate any asynchronous camera bind still waiting for CameraX.
         cameraStartRequestId++
         clearFocusFeedback()
+        exposureRequestId++
         cancelPendingTimer()
         // Finish an active recording cleanly when the camera screen leaves foreground.
         recording?.stop()
