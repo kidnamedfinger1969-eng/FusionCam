@@ -1671,6 +1671,37 @@ class MainActivity : ComponentActivity() {
             val availableSensorResults = sensorResultKeys
                 .filter { (_, key) -> resultKeys.contains(key) }
                 .map { it.first }
+            val optionalProRequestKeys = listOf(
+                "CONTROL_AF_MODE" to CaptureRequest.CONTROL_AF_MODE,
+                "LENS_FOCUS_DISTANCE" to CaptureRequest.LENS_FOCUS_DISTANCE,
+                "CONTROL_AWB_MODE" to CaptureRequest.CONTROL_AWB_MODE,
+                "CONTROL_AE_EXPOSURE_COMPENSATION" to CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION
+            )
+            val availableOptionalProRequestKeys = optionalProRequestKeys
+                .filter { (_, key) -> requestKeys.contains(key) }
+                .map { it.first }
+            val afAvailableModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+                ?.toSet().orEmpty()
+            val afModeLabels = listOf(
+                "OFF" to CameraCharacteristics.CONTROL_AF_MODE_OFF,
+                "AUTO" to CameraCharacteristics.CONTROL_AF_MODE_AUTO,
+                "MACRO" to CameraCharacteristics.CONTROL_AF_MODE_MACRO,
+                "CONTINUOUS_VIDEO" to CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
+                "CONTINUOUS_PICTURE" to CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+                "EDOF" to CameraCharacteristics.CONTROL_AF_MODE_EDOF
+            ).filter { (_, mode) -> mode in afAvailableModes }.map { it.first }
+            val awbAvailableModes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+                ?.toSet().orEmpty()
+            val awbModeLabels = listOf(
+                "AUTO" to CaptureRequest.CONTROL_AWB_MODE_AUTO,
+                "INCANDESCENT" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
+                "FLUORESCENT" to CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT,
+                "DAYLIGHT" to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+                "CLOUDY_DAYLIGHT" to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
+            ).filter { (_, mode) -> mode in awbAvailableModes }.map { it.first }
+            val minFocusDistance = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            val compensationRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+            val compensationStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
             val rawSizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
                 ?.joinToString { "${it.width}x${it.height}" }.orEmpty().ifEmpty { "none" }
@@ -1702,6 +1733,18 @@ class MainActivity : ComponentActivity() {
             output.append("Sensor result readback keys: ").append(
                 availableSensorResults.ifEmpty { listOf("none") }.joinToString()
             ).append("\n")
+            output.append("Optional Pro request keys: ").append(
+                availableOptionalProRequestKeys.ifEmpty { listOf("none") }.joinToString()
+            ).append("\n")
+            output.append("Autofocus modes: ").append(afModeLabels.ifEmpty { listOf("none") }.joinToString())
+                .append("\n")
+            output.append("Manual focus minimum distance (diopters): ")
+                .append(minFocusDistance?.toString() ?: "not advertised").append("\n")
+            output.append("White-balance modes: ").append(awbModeLabels.ifEmpty { listOf("none") }.joinToString())
+                .append("\n")
+            output.append("Exposure compensation range: ")
+                .append(compensationRange?.let { "${it.lower}..${it.upper}" } ?: "not advertised")
+                .append(" · step ").append(compensationStep?.toString() ?: "not advertised").append("\n")
             output.append("RAW capability: ").append(caps.contains(
                 CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)).append("\n")
             output.append("ISO range: ").append(iso?.let { "${it.lower}–${it.upper}" } ?: "not advertised").append("\n")
