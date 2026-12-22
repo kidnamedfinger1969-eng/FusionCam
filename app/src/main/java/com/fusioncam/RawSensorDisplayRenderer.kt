@@ -36,11 +36,15 @@ internal object RawSensorDisplayRenderer {
     }
 
     private fun encode(linear: Float): Int {
+        // Sensor data can contain invalid samples after a damaged or unusual
+        // RAW buffer. Keep them deterministic: NaN/negative values become
+        // black, while positive infinity saturates to white.
         if (linear.isNaN() || linear <= 0f) return 0
-        // Large positive values are already far beyond the tone curve's
+        if (linear == Float.POSITIVE_INFINITY) return 255
+        // Large finite values are already far beyond the tone curve's
         // shoulder. Saturate before the ACES polynomial can overflow to
         // Infinity/Infinity (NaN), which would incorrectly render as black.
-        if (linear == Float.POSITIVE_INFINITY || linear >= 1_000_000f) return 255
+        if (linear >= 1_000_000f) return 255
         val mapped = acesFitted(linear)
         val srgb = if (mapped <= 0.0031308f) {
             12.92f * mapped
