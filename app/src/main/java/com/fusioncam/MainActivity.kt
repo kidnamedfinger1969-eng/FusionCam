@@ -1034,6 +1034,12 @@ class MainActivity : ComponentActivity() {
         videoMode = !videoMode
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
         flashButton.text = if (videoMode) { if (flashOn) "TORCH ON" else "TORCH OFF" } else { if (flashOn) "FLASH ON" else "FLASH OFF" }
+        flashButton.contentDescription = when {
+            videoMode && flashOn -> "Turn torch off"
+            videoMode -> "Turn torch on"
+            flashOn -> "Turn flash off"
+            else -> "Turn flash on"
+        }
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         modeButton.contentDescription = if (videoMode) "Video mode. Double tap to switch to photo mode." else "Photo mode. Double tap to switch to video mode."
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
