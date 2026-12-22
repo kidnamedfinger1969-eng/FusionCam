@@ -1171,7 +1171,7 @@ class MainActivity : ComponentActivity() {
             fun shutterLabel(nanos: Long): String {
                 val seconds = nanos / 1_000_000_000.0
                 return if (seconds < 1.0) {
-                    "1/${(1.0 / seconds).toInt().coerceAtLeast(1)} s"
+                    "1/${kotlin.math.round(1.0 / seconds).toInt().coerceAtLeast(1)} s"
                 } else {
                     String.format(Locale.US, "%.1f s", seconds)
                 }
