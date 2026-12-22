@@ -679,6 +679,7 @@ class MainActivity : ComponentActivity() {
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
                 refreshRawCaptureButton()
+                val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
                 updateFlashButtonState(hasFlash)
                 camera?.cameraControl?.enableTorch(videoMode && flashOn && hasFlash)
                 val zoomState = camera?.cameraInfo?.zoomState?.value
