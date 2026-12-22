@@ -51,7 +51,9 @@ internal object PendingRawPairStore {
         if (separator <= 0 || separator == value.lastIndex) return null
         val dng = value.substring(0, separator)
         val jpeg = value.substring(separator + 1)
-        if (!hasUriScheme(dng) || !hasUriScheme(jpeg)) return null
+        // Encoded records contain exactly one delimiter. A second delimiter
+        // must not be accepted as part of an otherwise valid JPEG URI.
+        if (jpeg.contains(SEPARATOR) || !hasUriScheme(dng) || !hasUriScheme(jpeg)) return null
         return EncodedPendingRawPair(dng, jpeg)
     }
 
