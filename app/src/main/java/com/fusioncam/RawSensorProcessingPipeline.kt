@@ -28,15 +28,13 @@ internal object RawSensorProcessingPipeline {
         }
         val mosaic = RawSensorMosaicReader(frame)
         val linearRgb = RawSensorDemosaicer(mosaic).demosaic()
-        // Apply both metadata-driven transforms in one full-frame pass to
-        // avoid retaining two extra RGB arrays on high-resolution RAW frames.
-        val corrected = RawSensorLinearColorPipeline.applyIfAvailable(
-            linearRgb,
-            frame.captureMetadata
-        )
+        // Apply white balance, the colour matrix, exposure and tone mapping
+        // directly while producing ARGB output. Avoid a second full-frame
+        // FloatArray: on a 4 MP frame that would otherwise cost another 48 MB.
         return RawSensorDisplayRenderer.renderArgb(
-            corrected,
-            exposureCompensationEv
+            linearRgb,
+            exposureCompensationEv,
+            frame.captureMetadata
         )
     }
 }
