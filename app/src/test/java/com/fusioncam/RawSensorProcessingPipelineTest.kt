@@ -80,6 +80,17 @@ class RawSensorProcessingPipelineTest {
     }
 
     @Test
+    fun rejectsRawCopyBeforeAllocationWhenWorkingSetExceedsBudget() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorProcessingPipeline.requireFrameWithinProcessingBudget(
+                width = 2,
+                height = 2,
+                inputBytes = (RawSensorProcessingPipeline.MAX_ESTIMATED_WORKING_SET_BYTES + 1L).toInt()
+            )
+        }
+    }
+
+    @Test
     fun rejectsWorkingSetEstimateAboveMemoryBudget() {
         val estimated = RawSensorProcessingPipeline.estimatePeakWorkingSetBytes(
             width = 2,
