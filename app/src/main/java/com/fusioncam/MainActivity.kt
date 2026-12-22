@@ -1530,45 +1530,70 @@ class MainActivity : ComponentActivity() {
                 nonAutoModeCount = whiteBalanceOptions.count { it.second != CaptureRequest.CONTROL_AWB_MODE_AUTO }
             )
 
-            // Do not show empty or misleading pickers. Some LIMITED devices can
-            // still expose manual focus or AWB even when MANUAL_SENSOR is absent.
-            if (!manualExposureSupported && !manualFocusSupported && !whiteBalanceSupported) {
-                val report = buildRearCameraCapabilityReport(manager, cameraId)
-                val reportView = TextView(this).apply {
-                    text = "This camera does not advertise manual ISO/shutter, manual focus, or selectable white balance through Camera2. The sensor ranges below do not prove that these controls can be changed.\n\nThe main exposure slider remains available for automatic exposure compensation. Detailed request-key information follows.\n\n$report"
-                    textSize = 12f
-                    setTextColor(Color.WHITE)
-                    setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
-                }
-                AlertDialog.Builder(this)
-                    .setTitle("Pro Camera · supported capabilities")
-                    .setView(ScrollView(this).apply { addView(reportView) })
-                    .setNeutralButton("COPY REPORT", null)
-                    .setPositiveButton("CLOSE", null)
-                    .create().also { dialog ->
-                        dialog.setOnShowListener {
-                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FusionCam camera capabilities", report))
-                                toast("Camera capability report copied")
-                            }
-                        }
-                    }.show()
-                return
-            }
-
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dpForPro(18), dpForPro(10), dpForPro(18), dpForPro(4))
+                setPadding(dpForPro(18), dpForPro(8), dpForPro(18), dpForPro(12))
             }
+
+            fun addStatusCard(
+                title: String,
+                status: String,
+                description: String,
+                available: Boolean
+            ) {
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dpForPro(14), dpForPro(12), dpForPro(14), dpForPro(12))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dpForPro(14).toFloat()
+                        setColor(0xFF25292E.toInt())
+                        setStroke(dpForPro(1), 0xFF41474D.toInt())
+                    }
+                }
+                val header = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                header.addView(TextView(this).apply {
+                    text = title
+                    textSize = 11f
+                    letterSpacing = 0.06f
+                    setTextColor(Color.WHITE)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                header.addView(TextView(this).apply {
+                    text = status
+                    textSize = 9f
+                    letterSpacing = 0.04f
+                    setTextColor(if (available) 0xFF65D8C9.toInt() else 0xFFFFA49D.toInt())
+                    setPadding(dpForPro(9), dpForPro(5), dpForPro(9), dpForPro(5))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dpForPro(16).toFloat()
+                        setColor(if (available) 0x223BC8B7 else 0x22FF7A70)
+                        setStroke(dpForPro(1), if (available) 0x6659D7C7 else 0x66FF8A80)
+                    }
+                })
+                card.addView(header)
+                card.addView(TextView(this).apply {
+                    text = description
+                    textSize = 11f
+                    setTextColor(0xFFB9C0C6.toInt())
+                    setPadding(0, dpForPro(8), 0, 0)
+                })
+                content.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dpForPro(8)
+                })
+            }
+
             fun addSection(text: String) {
                 content.addView(TextView(this).apply {
                     this.text = text
-                    textSize = 12f
-                    setTextColor(Color.CYAN)
-                    setPadding(0, dpForPro(12), 0, dpForPro(2))
+                    textSize = 11f
+                    letterSpacing = 0.08f
+                    setTextColor(0xFF72DCCF.toInt())
+                    setPadding(0, dpForPro(16), 0, dpForPro(3))
                 })
             }
+
             fun addPicker(
                 label: String,
                 min: Int,
@@ -1578,9 +1603,9 @@ class MainActivity : ComponentActivity() {
             ): NumberPicker {
                 content.addView(TextView(this).apply {
                     text = label
-                    textSize = 13f
-                    setTextColor(Color.LTGRAY)
-                    setPadding(0, dpForPro(8), 0, dpForPro(2))
+                    textSize = 12f
+                    setTextColor(0xFFD2D8DC.toInt())
+                    setPadding(0, dpForPro(7), 0, dpForPro(2))
                 })
                 return NumberPicker(this).apply {
                     minValue = min
@@ -1588,9 +1613,70 @@ class MainActivity : ComponentActivity() {
                     value = initial.coerceIn(minValue, maxValue)
                     setFormatter(formatter)
                     wrapSelectorWheel = false
-                    content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(108)))
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    setBackgroundColor(Color.TRANSPARENT)
+                    for (index in 0 until childCount) {
+                        (getChildAt(index) as? TextView)?.setTextColor(Color.WHITE)
+                    }
+                    content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(104)))
                 }
             }
+
+            val exposureCompensationRange = activeCamera.cameraInfo.exposureState.exposureCompensationRange
+            val evCompensationAvailable = exposureCompensationRange.lower != exposureCompensationRange.upper
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dpForPro(20), dpForPro(12), dpForPro(20), dpForPro(12))
+            }
+            header.addView(View(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dpForPro(4).toFloat()
+                    setColor(0xFF777E84.toInt())
+                }
+            }, LinearLayout.LayoutParams(dpForPro(38), dpForPro(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dpForPro(12)
+            })
+            val titleRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val titleStack = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            titleStack.addView(TextView(this).apply {
+                text = "PRO CAMERA"
+                textSize = 17f
+                letterSpacing = 0.08f
+                setTextColor(Color.WHITE)
+            })
+            titleStack.addView(TextView(this).apply {
+                text = "LIVE REAR CAMERA CONTROLS"
+                textSize = 9f
+                letterSpacing = 0.1f
+                setTextColor(0xFF9DA6AD.toInt())
+                setPadding(0, dpForPro(3), 0, 0)
+            })
+            titleRow.addView(titleStack, LinearLayout.LayoutParams(0, -2, 1f))
+            titleRow.addView(TextView(this).apply {
+                text = "A54"
+                textSize = 10f
+                letterSpacing = 0.08f
+                setTextColor(0xFF75DED1.toInt())
+                setPadding(dpForPro(11), dpForPro(6), dpForPro(11), dpForPro(6))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dpForPro(18).toFloat()
+                    setColor(0x223BC8B7)
+                    setStroke(dpForPro(1), 0x6659D7C7)
+                }
+            })
+            header.addView(titleRow)
+            header.addView(TextView(this).apply {
+                text = "Controls are checked against the active camera before they are shown."
+                textSize = 10f
+                setTextColor(0xFF9DA6AD.toInt())
+                setPadding(0, dpForPro(8), 0, 0)
+            })
 
             var supportedIsoValues: IntArray? = null
             var supportedShutterTimesNs: LongArray? = null
@@ -1630,12 +1716,12 @@ class MainActivity : ComponentActivity() {
                     }
                 ) { value -> shutterLabel(shutterValues[value]) }
             } else {
-                addSection("MANUAL ISO / SHUTTER")
-                content.addView(TextView(this).apply {
-                    text = "Not exposed through Android Camera2 on this firmware. Samsung's built-in Camera app has its own Pro mode, but those controls are not available to FusionCam through the public Camera2 request interface. Use the main EV slider for automatic exposure compensation."
-                    textSize = 12f
-                    setTextColor(Color.LTGRAY)
-                })
+                addStatusCard(
+                    "MANUAL ISO + SHUTTER",
+                    "NOT AVAILABLE",
+                    "This Galaxy A54 firmware does not expose the Camera2 manual-sensor request controls to FusionCam. Automatic exposure remains active; use exposure compensation instead.",
+                    false
+                )
             }
 
             var focusPicker: NumberPicker? = null
@@ -1649,13 +1735,34 @@ class MainActivity : ComponentActivity() {
                 ) { value ->
                     if (value == 0) "Infinity" else "$value% toward closest focus"
                 }
+            } else {
+                addStatusCard(
+                    "MANUAL FOCUS",
+                    "NOT AVAILABLE",
+                    "The active rear camera does not advertise the required manual-focus distance control. Camera autofocus remains in charge.",
+                    false
+                )
             }
 
-            var whiteBalancePicker: NumberPicker? = null
             if (whiteBalanceSupported) {
                 addSection("WHITE BALANCE")
-                whiteBalancePicker = addPicker(
-                    "WHITE BALANCE MODE · VERIFY WITH TEST PHOTO",
+                addStatusCard(
+                    "WHITE BALANCE PRESETS",
+                    "ADVERTISED",
+                    "The active camera advertises these presets. Apply one, then take a test photo to confirm the visible colour result.",
+                    true
+                )
+                content.addView(View(this).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(0xFF42484E.toInt())
+                        cornerRadius = dpForPro(1).toFloat()
+                    }
+                }, LinearLayout.LayoutParams(-1, dpForPro(1)).apply {
+                    topMargin = dpForPro(5)
+                    bottomMargin = dpForPro(5)
+                })
+                val whiteBalancePicker = addPicker(
+                    "SELECT WHITE BALANCE",
                     0,
                     whiteBalanceOptions.lastIndex,
                     CameraManualControlSupport.whiteBalanceIndex(
@@ -1664,23 +1771,45 @@ class MainActivity : ComponentActivity() {
                         CaptureRequest.CONTROL_AWB_MODE_AUTO
                     )
                 ) { value -> whiteBalanceOptions[value].first }
+                whiteBalancePicker.contentDescription = "White balance preset. Apply and verify with a test photo."
+            } else {
+                addStatusCard(
+                    "WHITE BALANCE",
+                    "AUTO ONLY",
+                    "This camera does not advertise selectable white-balance presets through Camera2.",
+                    false
+                )
             }
 
+            addStatusCard(
+                "EXPOSURE COMPENSATION",
+                if (evCompensationAvailable) "AVAILABLE" else "FIXED",
+                if (evCompensationAvailable) {
+                    "Automatic exposure compensation remains available from the main camera screen (${exposureLabel.text})."
+                } else {
+                    "The active camera reports no adjustable exposure-compensation range."
+                },
+                evCompensationAvailable
+            )
+
             content.addView(TextView(this).apply {
-                text = "Only controls advertised by this camera are shown. Camera hardware may still reject a particular combination."
-                textSize = 11f
-                setTextColor(Color.LTGRAY)
+                text = "Camera hardware can still reject an advertised request. FusionCam only marks a setting as applied after CameraX accepts it."
+                textSize = 10f
+                setTextColor(0xFF929BA2.toInt())
                 setPadding(0, dpForPro(12), 0, 0)
             })
 
-            // Keep diagnostics available even when one optional feature (such as
-            // white balance) is supported. This lets us compare the active
-            // CameraX lens with every rear logical/physical sensor on the phone.
+            // Keep detailed diagnostics available, but secondary to the controls.
             content.addView(Button(this).apply {
-                text = "VIEW CAMERA DIAGNOSTICS"
-                textSize = 11f
+                text = "CAMERA CAPABILITY REPORT"
+                textSize = 10f
                 isAllCaps = false
-                setTextColor(Color.WHITE)
+                setTextColor(0xFFBDEFE9.toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dpForPro(10).toFloat()
+                    setColor(0xFF30363B.toInt())
+                    setStroke(dpForPro(1), 0xFF59636B.toInt())
+                }
                 setOnClickListener {
                     val report = buildRearCameraCapabilityReport(manager, cameraId)
                     AlertDialog.Builder(this@MainActivity)
@@ -1695,17 +1824,43 @@ class MainActivity : ComponentActivity() {
                         .show()
                 }
             }, LinearLayout.LayoutParams(-1, dpForPro(42)).apply {
-                topMargin = dpForPro(10)
+                topMargin = dpForPro(12)
             })
 
             AlertDialog.Builder(this)
-                .setTitle("PRO CAMERA · SUPPORTED CONTROLS")
-                .setView(ScrollView(this).apply { addView(content) })
-                .setNeutralButton("AUTO", null)
-                .setNegativeButton("CANCEL", null)
+                .setCustomTitle(header)
+                .setView(ScrollView(this).apply {
+                    isFillViewport = true
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    addView(content)
+                })
+                .setNeutralButton("RESET AUTO", null)
+                .setNegativeButton("CLOSE", null)
                 .setPositiveButton("APPLY", null)
                 .create().also { dialog ->
                     dialog.setOnShowListener {
+                        dialog.window?.let { window ->
+                            window.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = dpForPro(24).toFloat()
+                                setColor(0xFF191D21.toInt())
+                                setStroke(dpForPro(1), 0xFF414950.toInt())
+                            })
+                            window.setLayout(
+                                (resources.displayMetrics.widthPixels - dpForPro(24)).coerceAtLeast(dpForPro(280)),
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            )
+                            window.setGravity(Gravity.BOTTOM)
+                            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                            window.attributes = window.attributes.apply { dimAmount = 0.58f }
+                        }
+                        listOf(
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL),
+                            dialog.getButton(AlertDialog.BUTTON_NEGATIVE),
+                            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                        ).forEach { action ->
+                            action.setTextColor(0xFF83DED3.toInt())
+                            action.textSize = 11f
+                        }
                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                             try {
                                 if (camera !== activeCamera || isFinishing || isDestroyed) {
@@ -1751,6 +1906,12 @@ class MainActivity : ComponentActivity() {
                                             minimumFocusDistance * focusPicker.value / 100f
                                         )
                                     appliedSettings.add("manual focus")
+                                }
+
+                                if (appliedSettings.isEmpty()) {
+                                    toast("No adjustable Pro controls are advertised by this camera.")
+                                    dialog.dismiss()
+                                    return@setOnClickListener
                                 }
 
                                 val applyButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
