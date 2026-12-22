@@ -488,6 +488,13 @@ class MainActivity : ComponentActivity() {
         var scalingGesture = false
         var doubleTapDetected = false
         val previewGestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            // Delay focus until Android confirms this was a single tap. This
+            // prevents the first half of a double-tap zoom from firing focus.
+            override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
+                focusAt(event.x, event.y)
+                return true
+            }
+
             override fun onDoubleTap(event: MotionEvent): Boolean {
                 val state = camera?.cameraInfo?.zoomState?.value ?: return false
                 val target = if (state.zoomRatio < 1.5f) {
@@ -506,42 +513,6 @@ class MainActivity : ComponentActivity() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_POINTER_DOWN -> scalingGesture = true
                 MotionEvent.ACTION_UP -> {
-                    if (!scalingGesture && !doubleTapDetected && event.pointerCount == 1) {
-                        val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
-                        val indicatorSize = focusIndicator.layoutParams.width
-                        focusIndicator.x = (event.x - indicatorSize / 2f).coerceIn(
-                            0f, (previewView.width - indicatorSize).coerceAtLeast(0).toFloat()
-                        )
-                        focusIndicator.y = (event.y - indicatorSize / 2f).coerceIn(
-                            0f, (previewView.height - indicatorSize).coerceAtLeast(0).toFloat()
-                        )
-                        focusIndicator.visibility = View.VISIBLE
-                        focusIndicator.alpha = 1f
-                        (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
-                            ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.WHITE)
-                        focusIndicatorHideRunnable?.let(focusIndicator::removeCallbacks)
-                        val requestId = ++focusRequestId
-                        val hide = Runnable {
-                            if (requestId == focusRequestId) focusIndicator.visibility = View.GONE
-                        }
-                        focusIndicatorHideRunnable = hide
-                        focusIndicator.postDelayed(hide, 1200L)
-
-                        val action = FocusMeteringAction.Builder(
-                            point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
-                        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-                        val focusFuture = camera?.cameraControl?.startFocusAndMetering(action)
-                        focusFuture?.let { future ->
-                            future.addListener({
-                                if (requestId == focusRequestId && focusIndicator.visibility == View.VISIBLE) {
-                                    val successful = runCatching { future.get().isFocusSuccessful }.getOrDefault(false)
-                                    val color = if (successful) 0xFF4CAF50.toInt() else 0xFFFF5252.toInt()
-                                    (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
-                                        ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), color)
-                                }
-                            }, ContextCompat.getMainExecutor(this))
-                        }
-                    }
                     scalingGesture = false
                     doubleTapDetected = false
                 }
@@ -1245,6 +1216,47 @@ class MainActivity : ComponentActivity() {
                 if (!selected) setStroke((1f * density).toInt().coerceAtLeast(1), 0x55FFFFFF)
             }
             choice.alpha = if (selected) 1f else 0.82f
+        }
+    }
+
+    /**
+     * Focuses and meters only after GestureDetector confirms a single tap,
+     * so double-tap zoom never triggers an unwanted focus operation.
+     */
+    private fun focusAt(x: Float, y: Float) {
+        val point = previewView.meteringPointFactory.createPoint(x, y)
+        val indicatorSize = focusIndicator.layoutParams.width
+        focusIndicator.x = (x - indicatorSize / 2f).coerceIn(
+            0f, (previewView.width - indicatorSize).coerceAtLeast(0).toFloat()
+        )
+        focusIndicator.y = (y - indicatorSize / 2f).coerceIn(
+            0f, (previewView.height - indicatorSize).coerceAtLeast(0).toFloat()
+        )
+        focusIndicator.visibility = View.VISIBLE
+        focusIndicator.alpha = 1f
+        (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
+            ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.WHITE)
+        focusIndicatorHideRunnable?.let(focusIndicator::removeCallbacks)
+        val requestId = ++focusRequestId
+        val hide = Runnable {
+            if (requestId == focusRequestId) focusIndicator.visibility = View.GONE
+        }
+        focusIndicatorHideRunnable = hide
+        focusIndicator.postDelayed(hide, 1200L)
+
+        val action = FocusMeteringAction.Builder(
+            point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+        val focusFuture = camera?.cameraControl?.startFocusAndMetering(action)
+        focusFuture?.let { future ->
+            future.addListener({
+                if (requestId == focusRequestId && focusIndicator.visibility == View.VISIBLE) {
+                    val successful = runCatching { future.get().isFocusSuccessful }.getOrDefault(false)
+                    val color = if (successful) 0xFF4CAF50.toInt() else 0xFFFF5252.toInt()
+                    (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
+                        ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), color)
+                }
+            }, ContextCompat.getMainExecutor(this))
         }
     }
 
