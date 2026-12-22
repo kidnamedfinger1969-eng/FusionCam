@@ -165,9 +165,10 @@ internal class RawVideoFrameBuffer(
         // The final pixel does not need trailing pixel-stride padding:
         // only its sample bytes must be present. For 16-bit RAW samples this
         // is two bytes; smaller strides remain supported for generic callers.
-        val finalSampleBytes = minOf(pixelStride.toLong(), 2L)
-        val requiredRowBytes = (width.toLong() - 1L) * pixelStride.toLong() +
-            finalSampleBytes
+        // RAW_SENSOR stores each sample in at least two bytes. The final
+        // sample needs both bytes, but no padding after that sample is needed.
+        if (pixelStride < 2) return false
+        val requiredRowBytes = (width.toLong() - 1L) * pixelStride.toLong() + 2L
         if (rowStride.toLong() < requiredRowBytes) return false
         val finalRowOffset = (height.toLong() - 1L) * rowStride.toLong()
         // Compare against the remaining byte count instead of adding the
