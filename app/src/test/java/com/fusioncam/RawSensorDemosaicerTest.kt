@@ -144,6 +144,13 @@ class RawSensorDemosaicerTest {
     }
 
     @Test
+    fun rejectsRgbDimensionsThatWouldOverflowArrayIndexing() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorDemosaicer.RgbImage(Int.MAX_VALUE, 2, FloatArray(0))
+        }
+    }
+
+    @Test
     fun rejectsImagesSmallerThanOneBayerCell() {
         val tiny = reader(
             CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
