@@ -969,33 +969,50 @@ class MainActivity : ComponentActivity() {
                 return
             }
             val recoverAfterFlash = flashOn
-            val output = if (externalPhotoFile != null) ImageCapture.OutputFileOptions.Builder(externalPhotoFile).build()
-            else ImageCapture.OutputFileOptions.Builder(contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build()
-            capture.takePicture(output, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(result: ImageCapture.OutputFileResults) = runOnUiThread {
-                    photoCaptureInProgress = false
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    shutterButton.isEnabled = true
-                    shutterButton.text = ""
-                    if (externalPhotoFile != null) {
-                        copyExternalCaptureAsync(
-                            externalPhotoFile, "Pictures/FusionCam", values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME), "image/jpeg",
-                            "Photo saved to selected external storage",
-                            "Photo captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
-                        )
-                    } else toast("Photo saved to Pictures/FusionCam")
-                    if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
+            try {
+                val output = if (externalPhotoFile != null) {
+                    ImageCapture.OutputFileOptions.Builder(externalPhotoFile).build()
+                } else {
+                    ImageCapture.OutputFileOptions.Builder(
+                        contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+                    ).build()
                 }
-                override fun onError(exception: ImageCaptureException) = runOnUiThread {
-                    photoCaptureInProgress = false
-                    externalPhotoFile?.delete()
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    shutterButton.isEnabled = true
-                    shutterButton.text = ""
-                    toast("Photo failed: ${exception.message}")
-                    if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
-                }
-            })
+                capture.takePicture(output, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(result: ImageCapture.OutputFileResults) = runOnUiThread {
+                        photoCaptureInProgress = false
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        shutterButton.isEnabled = true
+                        shutterButton.text = ""
+                        if (externalPhotoFile != null) {
+                            copyExternalCaptureAsync(
+                                externalPhotoFile, "Pictures/FusionCam", values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME), "image/jpeg",
+                                "Photo saved to selected external storage",
+                                "Photo captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
+                            )
+                        } else toast("Photo saved to Pictures/FusionCam")
+                        if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
+                    }
+                    override fun onError(exception: ImageCaptureException) = runOnUiThread {
+                        photoCaptureInProgress = false
+                        externalPhotoFile?.delete()
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        shutterButton.isEnabled = true
+                        shutterButton.text = ""
+                        toast("Photo failed: ${exception.message}")
+                        if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
+                    }
+                })
+            } catch (exception: Exception) {
+                // CameraX can reject a capture synchronously before it has a chance
+                // to invoke either callback. Restore the shutter and remove any
+                // empty staging file so the camera cannot remain stuck in "busy".
+                photoCaptureInProgress = false
+                externalPhotoFile?.delete()
+                shutterButton.isEnabled = true
+                shutterButton.text = ""
+                toast("Could not start photo capture: ${exception.message ?: "camera unavailable"}")
+                if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
+            }
         }
     }
 
