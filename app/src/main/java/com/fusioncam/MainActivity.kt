@@ -1583,7 +1583,8 @@ class MainActivity : ComponentActivity() {
                 if (requestKeys == null) "not reported" else availableManualExposureRequests.ifEmpty { listOf("none") }.joinToString()
             ).append("\n")
             output.append("Manual exposure request key set complete: ").append(
-                availableManualExposureRequests.size == manualExposureRequestKeys.size
+                if (requestKeys == null) "not reported"
+                else (availableManualExposureRequests.size == manualExposureRequestKeys.size).toString()
             ).append("\n")
             output.append("Sensor result readback keys: ").append(
                 if (resultKeys == null) "not reported" else availableSensorResults.ifEmpty { listOf("none") }.joinToString()
@@ -1626,7 +1627,7 @@ class MainActivity : ComponentActivity() {
         }
         output.append("Physical sensors are listed only when Android exposes their IDs to apps.\n")
         output.append("MANUAL_SENSOR and RAW_SENSOR output must be explicitly advertised; ISO/exposure ranges alone do not enable manual exposure.\n")
-        output.append("Individual request/result keys are listed because some cameras may expose a limited subset even without MANUAL_SENSOR. A complete key set is diagnostic evidence only; FusionCam must still validate the actual request on this device.\\n")
+        output.append("Individual request/result keys are listed because some cameras may expose a limited subset even without MANUAL_SENSOR. A complete key set is diagnostic evidence only; FusionCam must still validate the actual request on this device.\n")
         output.append("Advertised capabilities do not guarantee every capture combination will work.")
         return output.toString()
     }
