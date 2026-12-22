@@ -22,7 +22,7 @@ import kotlin.math.min
  */
 internal object GeneralPhotoProcessor {
     private const val MAX_PROCESSING_PIXELS = 16_000_000L
-    private const val JPEG_OUTPUT_QUALITY = 98
+    private const val DEFAULT_JPEG_OUTPUT_QUALITY = 98
     private const val CHROMA_DENOISE_BLEND = 0.12f
     private const val CHROMA_SIMILARITY_THRESHOLD = 22f
     private const val SHARPEN_THRESHOLD = 3.5f
@@ -59,14 +59,18 @@ internal object GeneralPhotoProcessor {
      * Enhances an app-owned staging JPEG in place. The original file is only
      * replaced after decode, processing, JPEG encoding and EXIF copying succeed.
      */
-    fun processFileInPlace(source: File, cacheDir: File): Boolean {
+    fun processFileInPlace(
+        source: File,
+        cacheDir: File,
+        outputQuality: Int = DEFAULT_JPEG_OUTPUT_QUALITY
+    ): Boolean {
         if (!source.isFile || source.length() <= 0L) return false
         val token = UUID.randomUUID().toString()
         val rendered = File(cacheDir, "fusioncam-render-$token.jpg")
         val staged = File(source.parentFile, ".${source.name}-$token.tmp")
         val backup = File(source.parentFile, ".${source.name}-$token.bak")
         return try {
-            if (!renderEnhancedJpeg(source, rendered)) return false
+            if (!renderEnhancedJpeg(source, rendered, normalizeJpegQuality(outputQuality))) return false
             rendered.copyTo(staged, overwrite = true)
             if (!source.renameTo(backup)) return false
             if (!staged.renameTo(source)) {
@@ -92,7 +96,12 @@ internal object GeneralPhotoProcessor {
      * Processes a MediaStore JPEG through private temporary files. If writing
      * the replacement fails, it attempts to restore the untouched original.
      */
-    fun processUriInPlace(resolver: ContentResolver, uri: Uri, cacheDir: File): Boolean {
+    fun processUriInPlace(
+        resolver: ContentResolver,
+        uri: Uri,
+        cacheDir: File,
+        outputQuality: Int = DEFAULT_JPEG_OUTPUT_QUALITY
+    ): Boolean {
         val token = UUID.randomUUID().toString()
         val original = File(cacheDir, "fusioncam-original-$token.jpg")
         val rendered = File(cacheDir, "fusioncam-render-$token.jpg")
@@ -100,7 +109,7 @@ internal object GeneralPhotoProcessor {
         return try {
             val input = resolver.openInputStream(uri) ?: return false
             input.use { stream -> original.outputStream().use { stream.copyTo(it) } }
-            if (!renderEnhancedJpeg(original, rendered)) return false
+            if (!renderEnhancedJpeg(original, rendered, normalizeJpegQuality(outputQuality))) return false
             original.copyTo(backup, overwrite = true)
             try {
                 val output = resolver.openOutputStream(uri, "wt") ?: return false
@@ -126,7 +135,7 @@ internal object GeneralPhotoProcessor {
         }
     }
 
-    private fun renderEnhancedJpeg(source: File, destination: File): Boolean {
+    private fun renderEnhancedJpeg(source: File, destination: File, outputQuality: Int): Boolean {
         val options = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inMutable = true
@@ -139,7 +148,7 @@ internal object GeneralPhotoProcessor {
 
             enhanceBitmapRows(bitmap)
             FileOutputStream(destination).use { output ->
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_OUTPUT_QUALITY, output)) return false
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, outputQuality, output)) return false
                 output.fd.sync()
             }
             copyExif(source, destination)
@@ -285,6 +294,9 @@ internal object GeneralPhotoProcessor {
         val outBlue = (outputY + chromaBlue * saturation).coerceIn(0f, 255f).toInt()
         return (center and -0x1000000) or (outRed shl 16) or (outGreen shl 8) or outBlue
     }
+
+    internal fun normalizeJpegQuality(requestedQuality: Int): Int =
+        requestedQuality.coerceIn(1, 100)
 
     private fun component(pixel: Int, shift: Int) = (pixel ushr shift) and 0xff
 
