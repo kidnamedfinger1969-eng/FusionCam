@@ -137,9 +137,38 @@ class RawSensorMosaicReaderTest {
     }
 
     @Test
-    fun rejectsUnsupportedCfaArrangementWhenColourIsRequested() {
-        val reader = RawSensorMosaicReader(frame(-1, ByteArray(8)))
-        assertThrows(IllegalStateException::class.java) { reader.colorAt(0, 0) }
+    fun rejectsUnsupportedCfaArrangementBeforeProcessingStarts() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorMosaicReader(frame(-1, ByteArray(8)))
+        }
+    }
+
+    @Test
+    fun rejectsFrameWhoseDimensionsDisagreeWithSensorDescriptor() {
+        val base = frame(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            ByteArray(8)
+        )
+        val mismatched = base.copy(
+            sensorFormat = base.sensorFormat!!.copy(rawOutputWidth = 4)
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorMosaicReader(mismatched)
+        }
+    }
+
+    @Test
+    fun rejectsStructurallyInvalidSensorCalibrationBeforeReadingSamples() {
+        val base = frame(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            ByteArray(8)
+        )
+        val invalid = base.copy(
+            sensorFormat = base.sensorFormat!!.copy(blackLevelOffsets = listOf(0, -1, 0, 0))
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorMosaicReader(invalid)
+        }
     }
     @Test
     fun normalizesSamplesUsingPerFrameBlackAndWhiteLevels() {
