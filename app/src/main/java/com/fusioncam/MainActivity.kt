@@ -904,6 +904,7 @@ class MainActivity : ComponentActivity() {
             capture.takePicture(output, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) = runOnUiThread {
                     photoCaptureInProgress = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     shutterButton.isEnabled = true
                     shutterButton.text = ""
                     if (externalPhotoFile != null) {
@@ -917,6 +918,8 @@ class MainActivity : ComponentActivity() {
                 }
                 override fun onError(exception: ImageCaptureException) = runOnUiThread {
                     photoCaptureInProgress = false
+                    externalPhotoFile?.delete()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     shutterButton.isEnabled = true
                     shutterButton.text = ""
                     externalPhotoFile?.delete()
