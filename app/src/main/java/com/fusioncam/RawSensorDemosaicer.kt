@@ -37,6 +37,9 @@ internal class RawSensorDemosaicer(
         }
     }
 
+    internal val imageWidth: Int get() = reader.width
+    internal val imageHeight: Int get() = reader.height
+
     private data class SampleOffset(val dx: Int, val dy: Int, val distance: Int)
 
     /**
@@ -51,34 +54,45 @@ internal class RawSensorDemosaicer(
             "Bayer demosaicing requires at least a 2x2 image."
         }
         val pixelCount = width.toLong() * height.toLong()
-        // Each pixel occupies three Float entries. Check before multiplying
-        // so even extreme dimensions cannot overflow the size calculation.
         require(pixelCount <= Int.MAX_VALUE / 3L) {
             "Demosaiced image is too large for a single JVM pixel array."
         }
-        val outputSize = pixelCount * 3L
+        val output = FloatArray((pixelCount * 3L).toInt())
+        forEachRgbRow { y, row ->
+            row.copyInto(output, y * width * 3)
+        }
+        return RgbImage(width, height, output)
+    }
 
-        // Build the nearest CFA offsets once per parity/channel. At most a
-        // handful of candidates are visited for ordinary interior pixels.
+    /**
+     * Reconstructs one RGB row at a time. The supplied row is reused after
+     * the callback returns, so consumers must process it synchronously and
+     * must not retain the array. This avoids a full-frame FloatArray when
+     * rendering directly to a display buffer.
+     */
+    fun forEachRgbRow(consumer: (rowIndex: Int, rgbRow: FloatArray) -> Unit) {
+        val width = reader.width
+        val height = reader.height
+        require(width >= 2 && height >= 2) {
+            "Bayer demosaicing requires at least a 2x2 image."
+        }
+        require(width.toLong() * 3L <= Int.MAX_VALUE) {
+            "Demosaiced row is too large for a single JVM array."
+        }
+
         val candidates = buildCandidateOffsets()
-        // A five-row ring keeps scratch memory proportional to image width
-        // rather than retaining a second full-frame mosaic and colour map.
         val ringHeight = minOf(height, SEARCH_RADIUS * 2 + 1)
         val ringSize = width.toLong() * ringHeight.toLong()
         require(ringSize <= Int.MAX_VALUE) { "RAW row cache is too large for a single JVM array." }
         val mosaicRows = FloatArray(ringSize.toInt())
+        val rgbRow = FloatArray(width * 3)
         var nextRowToLoad = 0
 
         fun loadRow(row: Int) {
-            // Normalize in one pass with frame calibration and bounds resolved
-            // once per row, rather than re-reading metadata for every pixel.
             val slotOffset = (row % ringHeight) * width
             reader.normalizedRowInto(row, mosaicRows, slotOffset)
         }
 
-        val output = FloatArray(outputSize.toInt())
-        // Resolve the vertical neighbourhood once per output row, rather than
-        // calculating ring-buffer modulo for every colour candidate.
         val rowOffsets = IntArray(SEARCH_RADIUS * 2 + 1)
         for (y in 0 until height) {
             val requiredBottom = minOf(height - 1, y + SEARCH_RADIUS)
@@ -93,14 +107,26 @@ internal class RawSensorDemosaicer(
             }
             val parityRow = (y and 1) * 2
             for (x in 0 until width) {
-                val offset = (y * width + x) * 3
+                val offset = x * 3
                 val siteCandidates = candidates[parityRow + (x and 1)]
-                output[offset] = interpolate(x, y, width, siteCandidates[RawSensorMosaicReader.SiteColor.RED.ordinal], mosaicRows, rowOffsets)
-                output[offset + 1] = interpolate(x, y, width, siteCandidates[RawSensorMosaicReader.SiteColor.GREEN.ordinal], mosaicRows, rowOffsets)
-                output[offset + 2] = interpolate(x, y, width, siteCandidates[RawSensorMosaicReader.SiteColor.BLUE.ordinal], mosaicRows, rowOffsets)
+                rgbRow[offset] = interpolate(
+                    x, y, width,
+                    siteCandidates[RawSensorMosaicReader.SiteColor.RED.ordinal],
+                    mosaicRows, rowOffsets
+                )
+                rgbRow[offset + 1] = interpolate(
+                    x, y, width,
+                    siteCandidates[RawSensorMosaicReader.SiteColor.GREEN.ordinal],
+                    mosaicRows, rowOffsets
+                )
+                rgbRow[offset + 2] = interpolate(
+                    x, y, width,
+                    siteCandidates[RawSensorMosaicReader.SiteColor.BLUE.ordinal],
+                    mosaicRows, rowOffsets
+                )
             }
+            consumer(y, rgbRow)
         }
-        return RgbImage(width, height, output)
     }
 
     private fun buildCandidateOffsets(): Array<Array<Array<SampleOffset>>> =
