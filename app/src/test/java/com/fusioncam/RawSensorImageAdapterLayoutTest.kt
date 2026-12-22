@@ -25,9 +25,9 @@ class RawSensorImageAdapterLayoutTest {
             isValidRawPlaneLayout(
                 width = 3,
                 height = 2,
-                rowStride = 10,
+                rowStride = 12,
                 pixelStride = 4,
-                bufferBytes = 18
+                bufferBytes = 22
             )
         )
     }
