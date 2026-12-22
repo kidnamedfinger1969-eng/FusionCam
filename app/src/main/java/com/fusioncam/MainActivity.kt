@@ -1086,14 +1086,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun targetVideoBitrate(): Int {
-        if (selectedBitrateMode == 0) return 0
         val base = when (selectedVideoQuality) {
             Quality.UHD -> 20_000_000
             Quality.FHD -> 12_000_000
             Quality.HD -> 6_000_000
             else -> 3_000_000
         }
-        return if (selectedBitrateMode == 1) (base * 1.25f).toInt() else (base * 1.6f).toInt()
+        return VideoBitrateOptions.targetBitrate(base, selectedBitrateMode)
     }
 
     private fun updateVideoBitrateLabel() {
