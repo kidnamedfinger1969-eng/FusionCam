@@ -250,6 +250,7 @@ internal object RawSensorDisplayRenderer {
             "RAW thumbnail renderer did not produce every requested output row."
         }
         return RenderedImage(outputWidth, outputHeight, output)
+    }
 
     private fun demosaicerWidth(demosaicer: RawSensorDemosaicer): Int =
         demosaicer.imageWidth
