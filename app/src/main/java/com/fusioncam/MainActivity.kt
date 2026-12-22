@@ -1361,6 +1361,10 @@ class MainActivity : ComponentActivity() {
      * this isolated RAW session owns the camera device while the capture runs.
      */
     private fun captureRawDng() {
+        if (photoCaptureInProgress) {
+            toast("Wait for the current photo to finish before starting RAW capture.")
+            return
+        }
         if (!hasCameraPermission()) {
             toast("Camera permission is required for RAW capture.")
             return
@@ -1476,6 +1480,16 @@ class MainActivity : ComponentActivity() {
         rawSize: android.util.Size,
         exposureCompensation: Int
     ) {
+        // Recheck here because the user may have started a normal photo while
+        // the RAW resolution dialog was open.
+        if (photoCaptureInProgress) {
+            toast("Wait for the current photo to finish before starting RAW capture.")
+            return
+        }
+        if (recording != null || videoMode || rawCaptureController != null) {
+            toast("RAW capture is not available while video is active or another RAW capture is running.")
+            return
+        }
         cameraStartRequestId++
         cameraProvider?.unbindAll()
         camera = null
