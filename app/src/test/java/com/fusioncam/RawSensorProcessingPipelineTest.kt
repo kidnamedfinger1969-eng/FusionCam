@@ -60,6 +60,61 @@ class RawSensorProcessingPipelineTest {
     }
 
     @Test
+    fun rejectsMissingOrInvalidFrameDimensionsBeforeProcessing() {
+        val missingWidth = RawVideoFrameBuffer.Frame(
+            timestampNs = 1L,
+            data = byteArrayOf(0, 0),
+            width = 0,
+            height = 2,
+            rowStride = 0,
+            pixelStride = 2
+        )
+        val missingHeight = missingWidth.copy(width = 2, height = 0, rowStride = 4)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorProcessingPipeline.renderDisplayArgb(missingWidth)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorProcessingPipeline.renderDisplayArgb(missingHeight)
+        }
+    }
+
+    @Test
+    fun rejectsNonFiniteExposureCompensation() {
+        val frame = RawVideoFrameBuffer.Frame(
+            timestampNs = 1L,
+            data = byteArrayOf(
+                0x00, 0x02, 0x00, 0x02,
+                0x00, 0x02, 0x00, 0x02
+            ),
+            width = 2,
+            height = 2,
+            rowStride = 4,
+            pixelStride = 2,
+            sensorFormat = RawSensorFormat(
+                pixelArrayWidth = 2,
+                pixelArrayHeight = 2,
+                activeArrayLeft = 0,
+                activeArrayTop = 0,
+                activeArrayRight = 2,
+                activeArrayBottom = 2,
+                colorFilterArrangement = CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+                blackLevelOffsets = listOf(0, 0, 0, 0),
+                whiteLevel = 1023,
+                rawOutputWidth = 2,
+                rawOutputHeight = 2
+            )
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorProcessingPipeline.renderDisplayArgb(frame, Float.NaN)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RawSensorProcessingPipeline.renderDisplayArgb(frame, Float.POSITIVE_INFINITY)
+        }
+    }
+
+    @Test
     fun exposureCompensationChangesRenderedBrightness() {
         val frame = RawVideoFrameBuffer.Frame(
             timestampNs = 1L,
