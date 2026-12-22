@@ -70,10 +70,10 @@ internal class RawSensorDemosaicer(
         var nextRowToLoad = 0
 
         fun loadRow(row: Int) {
+            // Normalize in one pass with frame calibration and bounds resolved
+            // once per row, rather than re-reading metadata for every pixel.
             val slotOffset = (row % ringHeight) * width
-            for (x in 0 until width) {
-                mosaicRows[slotOffset + x] = reader.normalizedSampleAt(x, row)
-            }
+            reader.normalizedRowInto(row, mosaicRows, slotOffset)
         }
 
         val output = FloatArray(outputSize.toInt())
