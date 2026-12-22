@@ -77,19 +77,27 @@ internal class RawSensorDemosaicer(
         }
 
         val output = FloatArray(outputSize.toInt())
+        // Resolve the vertical neighbourhood once per output row, rather than
+        // calculating ring-buffer modulo for every colour candidate.
+        val rowOffsets = IntArray(SEARCH_RADIUS * 2 + 1)
         for (y in 0 until height) {
             val requiredBottom = minOf(height - 1, y + SEARCH_RADIUS)
             while (nextRowToLoad <= requiredBottom) {
                 loadRow(nextRowToLoad)
                 nextRowToLoad++
             }
+            for (dy in -SEARCH_RADIUS..SEARCH_RADIUS) {
+                val sampleY = y + dy
+                rowOffsets[dy + SEARCH_RADIUS] =
+                    if (sampleY in 0 until height) (sampleY % ringHeight) * width else -1
+            }
             val parityRow = (y and 1) * 2
             for (x in 0 until width) {
                 val offset = (y * width + x) * 3
                 val siteCandidates = candidates[parityRow + (x and 1)]
-                output[offset] = interpolate(x, y, siteCandidates[RawSensorMosaicReader.SiteColor.RED.ordinal], mosaicRows, ringHeight)
-                output[offset + 1] = interpolate(x, y, siteCandidates[RawSensorMosaicReader.SiteColor.GREEN.ordinal], mosaicRows, ringHeight)
-                output[offset + 2] = interpolate(x, y, siteCandidates[RawSensorMosaicReader.SiteColor.BLUE.ordinal], mosaicRows, ringHeight)
+                output[offset] = interpolate(x, y, width, siteCandidates[RawSensorMosaicReader.SiteColor.RED.ordinal], mosaicRows, rowOffsets)
+                output[offset + 1] = interpolate(x, y, width, siteCandidates[RawSensorMosaicReader.SiteColor.GREEN.ordinal], mosaicRows, rowOffsets)
+                output[offset + 2] = interpolate(x, y, width, siteCandidates[RawSensorMosaicReader.SiteColor.BLUE.ordinal], mosaicRows, rowOffsets)
             }
         }
         return RgbImage(width, height, output)
@@ -116,9 +124,10 @@ internal class RawSensorDemosaicer(
     private fun interpolate(
         x: Int,
         y: Int,
+        width: Int,
         candidates: Array<SampleOffset>,
         mosaicRows: FloatArray,
-        ringHeight: Int
+        rowOffsets: IntArray
     ): Float {
         var nearestDistance = Int.MAX_VALUE
         var sum = 0f
@@ -126,11 +135,11 @@ internal class RawSensorDemosaicer(
         for (candidate in candidates) {
             if (candidate.distance > nearestDistance) break
             val sampleX = x + candidate.dx
-            val sampleY = y + candidate.dy
-            if (sampleX !in 0 until reader.width || sampleY !in 0 until reader.height) continue
+            if (sampleX !in 0 until width) continue
+            val rowOffset = rowOffsets[candidate.dy + SEARCH_RADIUS]
+            if (rowOffset < 0) continue
 
             if (nearestDistance == Int.MAX_VALUE) nearestDistance = candidate.distance
-            val rowOffset = (sampleY % ringHeight) * reader.width
             sum += mosaicRows[rowOffset + sampleX]
             count++
         }
