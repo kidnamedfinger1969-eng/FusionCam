@@ -1107,6 +1107,7 @@ class MainActivity : ComponentActivity() {
         videoMode = !videoMode
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
         updateFlashButtonState()
+        refreshRawCaptureButton()
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         modeButton.contentDescription = if (videoMode) "Video mode. Double tap to switch to photo mode." else "Photo mode. Double tap to switch to video mode."
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
@@ -2476,6 +2477,13 @@ class MainActivity : ComponentActivity() {
      */
     private fun refreshRawCaptureButton() {
         if (!::rawCaptureButton.isInitialized) return
+        if (videoMode) {
+            rawCaptureButton.text = "RAW · PHOTO ONLY"
+            rawCaptureButton.alpha = 0.78f
+            rawCaptureButton.contentDescription =
+                "RAW and DNG capture are still photos. Switch to photo mode and the rear camera to inspect RAW support."
+            return
+        }
         if (frontCamera) {
             rawCaptureButton.text = "RAW · BACK ONLY"
             rawCaptureButton.alpha = 0.78f
