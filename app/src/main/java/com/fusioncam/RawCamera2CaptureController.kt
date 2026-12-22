@@ -387,8 +387,12 @@ internal class RawCamera2CaptureController(
             return
         }
 
-        val savedDngUri = dngUri
-        val savedJpegUri = jpegUri
+        val savedDngUri = requireNotNull(dngUri) {
+            "Internal DNG save completed without returning a destination."
+        }
+        val savedJpegUri = requireNotNull(jpegUri) {
+            "Internal JPEG save completed without returning a destination."
+        }
         var externalCopyFailed = false
         val externalSelected =
             StorageDestination.mode(appContext) == StorageDestination.MODE_EXTERNAL
