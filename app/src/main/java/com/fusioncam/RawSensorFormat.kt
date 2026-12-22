@@ -37,6 +37,12 @@ internal data class RawSensorFormat(
         if (pixelArrayWidth != null && (pixelArrayWidth <= 0 || pixelArrayHeight!! <= 0)) {
             return false
         }
+        // A RAW output cannot describe more sensor pixels than the physical
+        // pixel array. Smaller advertised outputs are valid (for example,
+        // cropped or binned modes), so only enforce the upper bound.
+        if (pixelArrayWidth != null &&
+            (rawOutputWidth > pixelArrayWidth || rawOutputHeight > pixelArrayHeight!!)
+        ) return false
 
         val activeValues = listOf(
             activeArrayLeft, activeArrayTop, activeArrayRight, activeArrayBottom
