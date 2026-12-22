@@ -1504,44 +1504,46 @@ class MainActivity : ComponentActivity() {
         imageCapture = null
         videoCapture = null
 
-        val controller = RawCamera2CaptureController(
+        // Keep callbacks tied to the controller instance that created them.
+        // A late callback from a closed RAW session must never capture through,
+        // clear, or close a newer session started after an Activity lifecycle change.
+        lateinit var controller: RawCamera2CaptureController
+        controller = RawCamera2CaptureController(
             this,
             rawCameraId,
             object : RawCamera2CaptureController.Listener {
                 override fun onReady(rawSize: android.util.Size) {
                     runOnUiThread {
-                        if (isFinishing || isDestroyed) {
-                            rawCaptureController?.close()
-                            rawCaptureController = null
+                        if (rawCaptureController !== controller || isFinishing || isDestroyed) {
                             return@runOnUiThread
                         }
                         toast("Capturing RAW · ${rawSize.width}×${rawSize.height}")
-                        rawCaptureController?.takePicture()
+                        controller.takePicture()
                     }
                 }
 
                 override fun onSaved(dngUri: Uri, jpegUri: Uri, externalCopyFailed: Boolean) {
                     runOnUiThread {
-                        val controllerToClose = rawCaptureController
+                        if (rawCaptureController !== controller) return@runOnUiThread
                         rawCaptureController = null
                         if (externalCopyFailed) {
-                            PendingRawPairStore.add(this@MainActivity, dngUri, jpegUri)
+                            // The controller already persisted this pair before
+                            // attempting the external copy. Do not duplicate its
+                            // recovery bookkeeping in the Activity.
                             toast("External storage unavailable; RAW + JPEG saved internally and queued for recovery.")
                         } else {
                             toast("Matched DNG + JPEG saved to ${StorageDestination.displayName(this@MainActivity)}")
                         }
-                        controllerToClose?.close { runOnUiThread { startCamera() } }
-                            ?: startCamera()
+                        controller.close { runOnUiThread { startCamera() } }
                     }
                 }
 
                 override fun onError(message: String) {
                     runOnUiThread {
-                        val controllerToClose = rawCaptureController
+                        if (rawCaptureController !== controller) return@runOnUiThread
                         rawCaptureController = null
                         toast(message)
-                        controllerToClose?.close { runOnUiThread { startCamera() } }
-                            ?: startCamera()
+                        controller.close { runOnUiThread { startCamera() } }
                     }
                 }
             },
