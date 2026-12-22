@@ -113,6 +113,105 @@ internal object RawSensorDisplayRenderer {
         return output
     }
 
+    /** Compact display image for previews and shareable developed JPEGs. */
+    data class RenderedImage(
+        val width: Int,
+        val height: Int,
+        val pixels: IntArray
+    ) {
+        init {
+            require(width > 0 && height > 0)
+            require(width.toLong() * height.toLong() == pixels.size.toLong())
+        }
+    }
+
+    /**
+     * Renders a bounded-size image directly from streamed demosaic rows.
+     *
+     * Unlike rendering full resolution and then scaling a Bitmap, this
+     * allocates only the final thumbnail pixel array. The source still passes
+     * through the same per-frame white balance, colour matrix, exposure and
+     * tone curve as the full-resolution renderer.
+     */
+    fun renderThumbnail(
+        demosaicer: RawSensorDemosaicer,
+        maxDimension: Int = 2048,
+        exposureCompensationEv: Float = 0f,
+        metadata: RawCaptureMetadata? = null
+    ): RenderedImage {
+        require(maxDimension > 0) { "Thumbnail maximum dimension must be positive." }
+        require(exposureCompensationEv.isFinite()) {
+            "Exposure compensation must be finite."
+        }
+        val exposureScale = Math.pow(2.0, exposureCompensationEv.toDouble()).toFloat()
+        require(exposureScale.isFinite() && exposureScale > 0f) {
+            "Exposure compensation is outside the supported numeric range."
+        }
+
+        val sourceWidth = demosaicerWidth(demosaicer)
+        val sourceHeight = demosaicerHeight(demosaicer)
+        require(sourceWidth > 0 && sourceHeight > 0) {
+            "RAW source dimensions are missing."
+        }
+        val scale = minOf(
+            1.0,
+            maxDimension.toDouble() / maxOf(sourceWidth, sourceHeight).toDouble()
+        )
+        val outputWidth = (sourceWidth * scale).toInt().coerceAtLeast(1)
+        val outputHeight = (sourceHeight * scale).toInt().coerceAtLeast(1)
+        val output = IntArray(outputWidth * outputHeight)
+
+        val transform = RawSensorLinearColorPipeline.transformFor(metadata)
+        val matrix = transform?.matrix
+        val redScale = transform?.redScale ?: 1f
+        val blueScale = transform?.blueScale ?: 1f
+        var nextOutputY = 0
+
+        demosaicer.forEachRgbRow { y, row ->
+            // Output rows map monotonically to source rows. Skipped source rows
+            // are discarded immediately; no second full-frame image is built.
+            while (nextOutputY < outputHeight) {
+                val sourceY = (
+                    nextOutputY.toLong() * sourceHeight.toLong() /
+                        outputHeight.toLong()
+                    ).toInt()
+                if (sourceY != y) break
+
+                var outputOffset = nextOutputY * outputWidth
+                for (x in 0 until outputWidth) {
+                    val sourceX = (
+                        x.toLong() * sourceWidth.toLong() / outputWidth.toLong()
+                        ).toInt()
+                    val sourceOffset = sourceX * 3
+                    val sourceRed = row[sourceOffset] * redScale
+                    val sourceGreen = row[sourceOffset + 1]
+                    val sourceBlue = row[sourceOffset + 2] * blueScale
+                    val red: Float
+                    val green: Float
+                    val blue: Float
+                    if (matrix == null) {
+                        red = sourceRed
+                        green = sourceGreen
+                        blue = sourceBlue
+                    } else {
+                        red = matrix[0] * sourceRed + matrix[1] * sourceGreen + matrix[2] * sourceBlue
+                        green = matrix[3] * sourceRed + matrix[4] * sourceGreen + matrix[5] * sourceBlue
+                        blue = matrix[6] * sourceRed + matrix[7] * sourceGreen + matrix[8] * sourceBlue
+                    }
+                    output[outputOffset++] = (0xFF shl 24) or
+                        (encode(red * exposureScale) shl 16) or
+                        (encode(green * exposureScale) shl 8) or
+                        encode(blue * exposureScale)
+                }
+                nextOutputY++
+            }
+        }
+        check(nextOutputY == outputHeight) {
+            "RAW thumbnail renderer did not produce every requested output row."
+        }
+        return RenderedImage(outputWidth, outputHeight, output)
+    }
+
     private fun demosaicerWidth(demosaicer: RawSensorDemosaicer): Int =
         demosaicer.imageWidth
 
