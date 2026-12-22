@@ -147,10 +147,14 @@ class MainActivity : ComponentActivity() {
         else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
         if (pendingVideoStart) {
             pendingVideoStart = false
-            if (result[Manifest.permission.RECORD_AUDIO] == true && hasCameraPermission()) {
+            if (result[Manifest.permission.RECORD_AUDIO] == true &&
+                hasCameraPermission() &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                !isFinishing && !isDestroyed
+            ) {
                 captureOrRecord()
-            } else {
-                toast("Microphone permission is needed to record video with audio.")
+            } else if (!isFinishing && !isDestroyed) {
+                toast("Video start cancelled because the camera screen is no longer active or microphone permission was denied.")
             }
         }
     }
@@ -2128,6 +2132,9 @@ class MainActivity : ComponentActivity() {
         cameraStartRequestId++
         clearFocusFeedback()
         exposureRequestId++
+        // Never allow a delayed microphone permission result to start recording
+        // after the camera screen has left the foreground.
+        pendingVideoStart = false
         cancelPendingTimer()
         // Finish an active recording cleanly when the camera screen leaves foreground.
         recording?.stop()
