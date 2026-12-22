@@ -20,7 +20,11 @@ internal class RawSensorDemosaicer(
     ) {
         init {
             require(width > 0 && height > 0)
-            require(pixels.size.toLong() == width.toLong() * height.toLong() * 3L)
+            val pixelCount = width.toLong() * height.toLong()
+            require(pixelCount <= Int.MAX_VALUE / 3L) {
+                "RGB image is too large for a single JVM pixel array."
+            }
+            require(pixels.size.toLong() == pixelCount * 3L)
         }
 
         fun redAt(x: Int, y: Int): Float = pixels[index(x, y)]
@@ -47,10 +51,12 @@ internal class RawSensorDemosaicer(
             "Bayer demosaicing requires at least a 2x2 image."
         }
         val pixelCount = width.toLong() * height.toLong()
-        val outputSize = pixelCount * 3L
-        require(outputSize <= Int.MAX_VALUE && pixelCount <= Int.MAX_VALUE) {
-            "Demosaiced image is too large for a single JVM array."
+        // Each pixel occupies three Float entries. Check before multiplying
+        // so even extreme dimensions cannot overflow the size calculation.
+        require(pixelCount <= Int.MAX_VALUE / 3L) {
+            "Demosaiced image is too large for a single JVM pixel array."
         }
+        val outputSize = pixelCount * 3L
 
         // Build the nearest CFA offsets once per parity/channel. At most a
         // handful of candidates are visited for ordinary interior pixels.
