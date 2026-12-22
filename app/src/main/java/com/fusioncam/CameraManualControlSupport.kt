@@ -37,4 +37,16 @@ internal object CameraManualControlSupport {
         hasAwbModeRequestKey: Boolean,
         nonAutoModeCount: Int
     ): Boolean = hasAwbModeRequestKey && nonAutoModeCount > 0
+
+    /**
+     * Prefer AUTO when the sensor advertises it, even if Camera2's filtered
+     * mode list places another white-balance mode first. Fall back to the
+     * first supported mode only when AUTO is genuinely unavailable.
+     */
+    fun defaultWhiteBalanceIndex(
+        options: List<Pair<String, Int>>,
+        autoMode: Int
+    ): Int = options.indexOfFirst { it.second == autoMode }.let { index ->
+        if (index >= 0) index else 0
+    }
 }
