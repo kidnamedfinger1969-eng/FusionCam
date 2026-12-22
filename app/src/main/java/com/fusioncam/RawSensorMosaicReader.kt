@@ -70,7 +70,7 @@ internal class RawSensorMosaicReader(
                 ?.get(channel)
                 ?.takeIf { it.isFinite() && it >= 0f }
             val staticBlack = format.blackLevelOffsets
-                .takeIf { it.size == 4 }
+                ?.takeIf { it.size == 4 }
                 ?.get(position)
                 ?.toFloat()
                 ?.takeIf { it.isFinite() && it >= 0f }
@@ -78,8 +78,8 @@ internal class RawSensorMosaicReader(
 
             val dynamicWhite = metadata?.dynamicWhiteLevel?.toFloat()
                 ?.takeIf { it.isFinite() && it > 0f && it > black }
-            val staticWhite = format.whiteLevel.toFloat()
-                .takeIf { it.isFinite() && it > 0f && it > black }
+            val staticWhite = format.whiteLevel?.toFloat()
+                ?.takeIf { it.isFinite() && it > 0f && it > black }
             val white = dynamicWhite ?: staticWhite ?: return null
             blackLevels[position] = black
             whiteLevels[position] = white
