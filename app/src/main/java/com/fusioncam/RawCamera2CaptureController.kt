@@ -439,32 +439,34 @@ internal class RawCamera2CaptureController(
         if (!shouldStartCleanup) return
 
         val cleanup = Runnable {
-            try { session?.stopRepeating() } catch (_: Exception) { }
-            try { session?.abortCaptures() } catch (_: Exception) { }
-            session?.close()
-            session = null
-            device?.close()
-            device = null
-            receivedImage?.close()
-            receivedImage = null
-            receivedJpeg?.close()
-            receivedJpeg = null
-            completedResult = null
-            captureTimeout?.let(handler::removeCallbacks)
-            captureTimeout = null
-            reader?.setOnImageAvailableListener(null, null)
-            reader?.close()
-            reader = null
-            jpegReader?.setOnImageAvailableListener(null, null)
-            jpegReader?.close()
-            jpegReader = null
-
-            val callbacks = synchronized(closeLock) {
-                closeFinished = true
-                closeCallbacks.toList().also { closeCallbacks.clear() }
+            try {
+                try { session?.stopRepeating() } catch (_: Exception) { }
+                try { session?.abortCaptures() } catch (_: Exception) { }
+                runCatching { session?.close() }
+                session = null
+                runCatching { device?.close() }
+                device = null
+                runCatching { receivedImage?.close() }
+                receivedImage = null
+                runCatching { receivedJpeg?.close() }
+                receivedJpeg = null
+                completedResult = null
+                captureTimeout?.let(handler::removeCallbacks)
+                captureTimeout = null
+                runCatching { reader?.setOnImageAvailableListener(null, null) }
+                runCatching { reader?.close() }
+                reader = null
+                runCatching { jpegReader?.setOnImageAvailableListener(null, null) }
+                runCatching { jpegReader?.close() }
+                jpegReader = null
+            } finally {
+                val callbacks = synchronized(closeLock) {
+                    closeFinished = true
+                    closeCallbacks.toList().also { closeCallbacks.clear() }
+                }
+                callbacks.forEach { callback -> runCatching { callback() } }
+                thread.quitSafely()
             }
-            callbacks.forEach { callback -> runCatching { callback() } }
-            thread.quitSafely()
         }
         if (!handler.post(cleanup)) {
             val callbacks = synchronized(closeLock) {
