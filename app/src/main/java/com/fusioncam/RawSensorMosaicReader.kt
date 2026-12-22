@@ -19,11 +19,14 @@ internal class RawSensorMosaicReader(
     init {
         require(frame.width > 0 && frame.height > 0) { "RAW frame dimensions are missing." }
         require(frame.pixelStride >= 2) { "RAW_SENSOR samples require at least two bytes per pixel." }
-        require(frame.rowStride.toLong() >= frame.width.toLong() * frame.pixelStride) {
-            "RAW frame row stride is smaller than its pixel data."
+        // Each RAW_SENSOR sample occupies two bytes. Pixel-stride padding
+        // may exist between samples, but the final pixel needs no trailing pad.
+        val requiredRowBytes = (frame.width - 1L) * frame.pixelStride + 2L
+        require(frame.rowStride.toLong() >= requiredRowBytes) {
+            "RAW frame row stride cannot contain the final 16-bit sample."
         }
         val required = frame.rowStride.toLong() * (frame.height - 1L) +
-            (frame.width - 1L) * frame.pixelStride + 2L
+            requiredRowBytes
         require(required <= frame.data.size.toLong()) { "RAW frame buffer is truncated." }
         require(frame.sensorFormat?.colorFilterArrangement != null) {
             "RAW frame has no CFA arrangement metadata."
