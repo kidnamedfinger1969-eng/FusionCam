@@ -11,6 +11,8 @@ import android.os.Build
 import android.provider.MediaStore
 import android.media.Image
 import java.io.IOException
+import java.io.OutputStream
+import java.nio.ByteBuffer
 import java.util.UUID
 
 /**
@@ -113,10 +115,9 @@ internal object RawDngWriter {
         require(image.format == ImageFormat.JPEG) {
             "JPEG companion writer requires an ImageFormat.JPEG image."
         }
-        val jpegBytes = image.planes.firstOrNull()?.buffer?.let { buffer ->
-            ByteArray(buffer.remaining()).also { buffer.get(it) }
-        } ?: throw IOException("Camera returned an empty JPEG image.")
-        if (!isNonEmptyCapturePayload(jpegBytes.size)) {
+        val jpegBuffer = image.planes.firstOrNull()?.buffer?.duplicate()
+            ?: throw IOException("Camera returned an empty JPEG image.")
+        if (!isNonEmptyCapturePayload(jpegBuffer.remaining())) {
             throw IOException("Camera returned an empty JPEG image.")
         }
 
@@ -136,7 +137,7 @@ internal object RawDngWriter {
             val output = resolver.openOutputStream(uri, "w")
                 ?: throw IOException("Could not open the companion JPEG destination.")
             output.use {
-                it.write(jpegBytes)
+                writeBufferInChunks(it, jpegBuffer)
                 it.flush()
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -154,6 +155,26 @@ internal object RawDngWriter {
         }
     }
 
+}
+
+/**
+ * Writes a camera-owned ByteBuffer with bounded temporary memory.
+ * The source buffer's position is preserved for its owner.
+ */
+internal fun writeBufferInChunks(
+    output: OutputStream,
+    source: ByteBuffer,
+    chunkSize: Int = 64 * 1024
+) {
+    require(chunkSize > 0) { "Chunk size must be positive." }
+    val buffer = source.duplicate()
+    if (!buffer.hasRemaining()) return
+    val chunk = ByteArray(minOf(chunkSize, buffer.remaining()))
+    while (buffer.hasRemaining()) {
+        val count = minOf(chunk.size, buffer.remaining())
+        buffer.get(chunk, 0, count)
+        output.write(chunk, 0, count)
+    }
 }
 
 /** Reject empty camera payloads before creating a visible MediaStore item. */
