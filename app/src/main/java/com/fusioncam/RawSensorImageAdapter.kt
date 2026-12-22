@@ -52,8 +52,11 @@ internal object RawSensorImageAdapter {
         require(plane.rowStride >= image.width.toLong() * plane.pixelStride) {
             "RAW_SENSOR row stride is smaller than its pixel data."
         }
-        require(plane.buffer.remaining() >= plane.rowStride.toLong() * image.height) {
-            "RAW_SENSOR plane buffer is shorter than its declared row layout."
+        val minimumBufferBytes =
+            plane.rowStride.toLong() * (image.height - 1L) +
+                (image.width - 1L) * plane.pixelStride + 2L
+        require(plane.buffer.remaining().toLong() >= minimumBufferBytes) {
+            "RAW_SENSOR plane buffer is shorter than its final pixel."
         }
     }
 
