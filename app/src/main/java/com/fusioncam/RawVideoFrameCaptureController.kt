@@ -234,18 +234,21 @@ internal class RawVideoFrameCaptureController(
                 }
             // Validate plane geometry before copying a potentially large RAW buffer.
             val frameBytes = plane.buffer.remaining()
-            val minimumRowBytes = image.width.toLong() * plane.pixelStride.toLong()
-            val finalRowOffset = plane.rowStride.toLong() * (image.height - 1L)
-            // Avoid adding row width to the final-row offset: both products
-            // can be large, and their sum could overflow Long before the
-            // backing-buffer bounds check. Subtraction keeps the check safe.
-            if (image.width <= 0 || image.height <= 0 ||
-                plane.rowStride <= 0 || plane.pixelStride <= 0 ||
-                plane.rowStride.toLong() < minimumRowBytes ||
-                frameBytes <= 0 ||
-                finalRowOffset > frameBytes.toLong() ||
-                minimumRowBytes > frameBytes.toLong() - finalRowOffset ||
-                frameBytes.toLong() > maxQueuedBytes
+            val expectedFormat = sensorFormat
+            // Use the same last-sample bounds rule as the still-RAW adapter.
+            // The final pixel needs its two sample bytes, not an additional
+            // pixelStride of unused padding at the end of every row.
+            if (expectedFormat == null ||
+                image.width != expectedFormat.rawOutputWidth ||
+                image.height != expectedFormat.rawOutputHeight ||
+                frameBytes.toLong() > maxQueuedBytes ||
+                !isValidRawPlaneLayout(
+                    image.width,
+                    image.height,
+                    plane.rowStride,
+                    plane.pixelStride,
+                    frameBytes
+                )
             ) {
                 fail("RAW frame plane geometry is invalid or exceeds the staging limit.")
                 return
