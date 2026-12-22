@@ -2,8 +2,8 @@ package com.fusioncam
 
 /**
  * Camera2 manual-control choices filtered to the active sensor's advertised
- * ranges. Keeps the Pro Camera pickers usable without offering unsupported
- * preset values, while retaining the exact endpoints on unusual sensors.
+ * ranges. Standard photographic presets are offered alongside the exact
+ * advertised endpoints so unusual sensors never lose their usable limits.
  */
 internal object CameraManualControlOptions {
     private val isoPresets = intArrayOf(
@@ -22,23 +22,28 @@ internal object CameraManualControlOptions {
         5_000_000_000L, 10_000_000_000L, 30_000_000_000L
     )
 
+    /**
+     * Returns standard ISO stops plus both exact limits reported by Camera2.
+     * The endpoint entries matter on sensors whose minimum/maximum fall
+     * between familiar photographic presets.
+     */
     fun isoValues(lower: Int, upper: Int): IntArray {
         require(lower > 0 && upper >= lower) { "Invalid camera ISO range." }
-        val presets = isoPresets.filter { it in lower..upper }.toIntArray()
-        return when {
-            presets.isNotEmpty() -> presets
-            lower == upper -> intArrayOf(lower)
-            else -> intArrayOf(lower, upper)
-        }
+        return (isoPresets.filter { it in lower..upper } + lower + upper)
+            .distinct()
+            .sorted()
+            .toIntArray()
     }
 
+    /**
+     * Returns standard shutter speeds plus the sensor's exact minimum and
+     * maximum exposure times. Values remain in nanoseconds for Camera2.
+     */
     fun exposureTimesNs(lower: Long, upper: Long): LongArray {
         require(lower > 0L && upper >= lower) { "Invalid camera exposure-time range." }
-        val presets = shutterPresetsNs.filter { it in lower..upper }.toLongArray()
-        return when {
-            presets.isNotEmpty() -> presets
-            lower == upper -> longArrayOf(lower)
-            else -> longArrayOf(lower, upper)
-        }
+        return (shutterPresetsNs.filter { it in lower..upper } + lower + upper)
+            .distinct()
+            .sorted()
+            .toLongArray()
     }
 }
