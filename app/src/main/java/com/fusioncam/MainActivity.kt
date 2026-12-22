@@ -1423,13 +1423,8 @@ class MainActivity : ComponentActivity() {
 
             val availableAwbModes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
                 ?.toSet().orEmpty()
-            val whiteBalanceOptions = listOf(
-                "Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO,
-                "Incandescent" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
-                "Fluorescent" to CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT,
-                "Daylight" to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
-                "Cloudy" to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
-            ).filter { (_, mode) -> mode in availableAwbModes }
+            val whiteBalanceOptions =
+                CameraManualControlSupport.whiteBalanceOptions(availableAwbModes)
             val whiteBalanceSupported = CameraManualControlSupport.supportsSelectableWhiteBalance(
                 hasAwbModeRequestKey = CaptureRequest.CONTROL_AWB_MODE in requestKeys,
                 nonAutoModeCount = whiteBalanceOptions.count { it.second != CaptureRequest.CONTROL_AWB_MODE_AUTO }
