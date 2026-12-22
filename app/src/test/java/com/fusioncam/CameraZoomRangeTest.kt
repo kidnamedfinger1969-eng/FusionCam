@@ -20,15 +20,16 @@ class CameraZoomRangeTest {
         assertNull(range.clamp(Float.NEGATIVE_INFINITY))
     }
 
-    @Test fun mapsZoomToStableSliderProgress() {
+    @Test fun mapsZoomMultiplicativelyForFineLowZoomControl() {
         val range = CameraZoomRange.create(1f, 5f)!!
         assertEquals(0, range.progressFor(1f))
-        assertEquals(500, range.progressFor(3f))
+        assertEquals(683, range.progressFor(3f))
         assertEquals(1000, range.progressFor(5f))
         assertEquals(0, range.progressFor(Float.NaN))
+        assertEquals(3f, range.valueFor(range.progressFor(3f)), 0.01f)
     }
 
-    @Test fun mapsZoomMultiplicativelyForFineLowZoomControl() {
+    @Test fun mapsZoomMultiplicativelyForWideRangeCameras() {
         val range = CameraZoomRange.create(0.5f, 8f)!!
         assertEquals(500, range.progressFor(2f))
         assertEquals(2f, range.valueFor(500), 0.001f)
