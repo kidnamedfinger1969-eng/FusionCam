@@ -558,6 +558,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startCamera() {
+        // Central guard: every camera rebind unbinds the active use cases.
+        // Keep the current ImageCapture alive until its save/error callback.
+        if (photoCaptureInProgress) return
         if (isFinishing || isDestroyed ||
             !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
             !hasCameraPermission()
