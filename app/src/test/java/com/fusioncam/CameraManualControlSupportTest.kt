@@ -57,4 +57,21 @@ class CameraManualControlSupportTest {
         assertFalse(CameraManualControlSupport.supportsSelectableWhiteBalance(true, 0))
         assertFalse(CameraManualControlSupport.supportsSelectableWhiteBalance(true, -1))
     }
+
+    @Test
+    fun whiteBalancePickerDefaultsToAutoWhenAutoIsNotFirst() {
+        val options = listOf("Daylight" to 5, "Auto" to 1, "Cloudy" to 6)
+        assertEquals(1, CameraManualControlSupport.defaultWhiteBalanceIndex(options, 1))
+    }
+
+    @Test
+    fun whiteBalancePickerFallsBackToFirstAdvertisedModeWhenAutoIsUnavailable() {
+        val options = listOf("Incandescent" to 2, "Daylight" to 5)
+        assertEquals(0, CameraManualControlSupport.defaultWhiteBalanceIndex(options, 1))
+    }
+
+    @Test
+    fun emptyWhiteBalanceOptionsUseSafeZeroIndex() {
+        assertEquals(0, CameraManualControlSupport.defaultWhiteBalanceIndex(emptyList(), 1))
+    }
 }
