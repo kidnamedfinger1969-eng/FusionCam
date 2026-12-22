@@ -102,7 +102,12 @@ internal class RawVideoFrameCaptureController(
                         return@post
                     }
                 selectedSize = size
-                sensorFormat = RawSensorFormat.from(characteristics, size)
+                val format = RawSensorFormat.from(characteristics, size)
+                if (!format.isStructurallyValid()) {
+                    fail("Camera reported inconsistent RAW sensor geometry or calibration.")
+                    return@post
+                }
+                sensorFormat = format
                 reader = ImageReader.newInstance(size.width, size.height, ImageFormat.RAW_SENSOR, 3)
                     .also { it.setOnImageAvailableListener(::onImageAvailable, handler) }
 
