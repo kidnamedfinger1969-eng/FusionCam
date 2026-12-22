@@ -10,6 +10,7 @@ import android.hardware.camera2.CaptureResult
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -112,6 +113,7 @@ class MainActivity : ComponentActivity() {
     private var exposureStepEv = 0f
     private lateinit var videoQualityButton: Button
     private lateinit var videoBitrateButton: Button
+    private lateinit var videoFpsButton: Button
     private lateinit var videoPauseButton: Button
     private lateinit var rawVideoSurveyButton: Button
     private lateinit var recordingStatsLabel: TextView
@@ -130,6 +132,9 @@ class MainActivity : ComponentActivity() {
     private var recordingTimerRunnable: Runnable? = null
     private var supportedVideoQualities: List<Quality> = emptyList()
     private var selectedVideoQuality: Quality = Quality.FHD
+    private var supportedVideoFrameRates: List<Int> = emptyList()
+    private var selectedVideoFps = 0 // Zero means automatic camera-selected frame rate.
+    private var videoFpsRequestId = 0
     private var selectedBitrateMode = 0 // 0 = CameraX automatic, 1 = high, 2 = maximum target
     private var recordingPaused = false
     private var recordedDurationNanos = 0L
@@ -216,6 +221,9 @@ class MainActivity : ComponentActivity() {
             "SD" -> Quality.SD
             else -> Quality.FHD
         }
+        selectedVideoFps = prefs.getInt("video_fps", 0).let { stored ->
+            if (stored == 0 || stored in VideoFpsSupport.STANDARD_FIXED_FRAME_RATES) stored else 0
+        }
         zoomRatio = prefs.getFloat("zoom_ratio", 1f).coerceIn(0.5f, 20f)
         selectedWhiteBalanceMode = prefs.getInt(
             "pro_white_balance_mode", CaptureRequest.CONTROL_AWB_MODE_AUTO
@@ -232,6 +240,7 @@ class MainActivity : ComponentActivity() {
         videoToolsRow.visibility = if (videoMode) View.VISIBLE else View.GONE
         rawVideoSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        videoFpsButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoPauseButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         recordingStatsLabel.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.text = "PHOTO QUALITY  ·  " + when (selectedJpegQuality) {
@@ -244,6 +253,7 @@ class MainActivity : ComponentActivity() {
         updateGridState()
         updateVideoBitrateLabel()
         updateVideoQualityLabel()
+        updateVideoFpsLabel()
     }
 
     private fun persistUserSettings() {
@@ -255,6 +265,7 @@ class MainActivity : ComponentActivity() {
             .putInt("timer_seconds", selectedTimerSeconds)
             .putInt("jpeg_quality", selectedJpegQuality)
             .putInt("video_bitrate_mode", selectedBitrateMode)
+            .putInt("video_fps", selectedVideoFps)
             .putString("video_quality", when (selectedVideoQuality) {
                 Quality.UHD -> "UHD"
                 Quality.HD -> "HD"
@@ -451,13 +462,15 @@ class MainActivity : ComponentActivity() {
             visibility = if (videoMode) View.VISIBLE else View.GONE
         }
         videoBitrateButton = pill("BITRATE · AUTO") { cycleVideoBitrate() }
+        videoFpsButton = pill("FPS · AUTO") { showVideoFpsOptions() }
         videoPauseButton = pill("Ⅱ  PAUSE") { toggleVideoPause() }.apply {
             isEnabled = false
             alpha = 0.45f
             setOnClickListener { toggleVideoPause() }
         }
-        videoToolsRow.addView(videoBitrateButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
-        videoToolsRow.addView(videoPauseButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(5) })
+        videoToolsRow.addView(videoBitrateButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(3) })
+        videoToolsRow.addView(videoFpsButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        videoToolsRow.addView(videoPauseButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(3) })
         panel.addView(videoToolsRow)
 
         rawVideoSurveyButton = pill("RAW VIDEO · CHECK DEVICE") {
@@ -753,6 +766,8 @@ class MainActivity : ComponentActivity() {
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
                 restoreSavedWhiteBalance(camera)
+                refreshVideoFrameRateSupport()
+                if (videoMode) applyVideoFrameRateRequest()
                 refreshRawCaptureButton()
                 val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
                 updateFlashButtonState(hasFlash)
@@ -1207,10 +1222,12 @@ class MainActivity : ComponentActivity() {
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
         videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        videoFpsButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoPauseButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         recordingStatsLabel.visibility = if (videoMode) View.VISIBLE else View.GONE
         timerButton.visibility = View.VISIBLE
         updateTimerButtonLabel()
+        startCamera() // A fresh CameraX session removes a previous fixed-FPS request.
         shutterButton.text = ""
         setRecordingVisual(false)
     }
@@ -1302,6 +1319,185 @@ class MainActivity : ComponentActivity() {
             else -> selectedVideoQuality.toString()
         }
         videoQualityButton.text = "VIDEO QUALITY  ·  " + label
+    }
+
+    private fun updateVideoFpsLabel() {
+        if (!::videoFpsButton.isInitialized) return
+        videoFpsButton.text = if (selectedVideoFps == 0) {
+            "FPS · AUTO"
+        } else {
+            "FPS · $selectedVideoFps"
+        }
+        videoFpsButton.contentDescription = if (selectedVideoFps == 0) {
+            "Automatic video frame rate. Double tap to choose an advertised fixed frame rate."
+        } else {
+            "Requested video frame rate: $selectedVideoFps frames per second."
+        }
+    }
+
+    /**
+     * Expose only fixed Camera2 AE rates supported by the selected MediaRecorder
+     * output size's minimum frame duration. The current CameraX Recorder path is
+     * not a constrained high-speed session, so 120 FPS is intentionally omitted.
+     */
+    private fun refreshVideoFrameRateSupport() {
+        val activeCamera = camera
+        if (activeCamera == null) {
+            supportedVideoFrameRates = emptyList()
+            selectedVideoFps = 0
+            updateVideoFpsLabel()
+            return
+        }
+
+        try {
+            val cameraId = Camera2CameraInfo.from(activeCamera.cameraInfo).cameraId
+            val manager = getSystemService(CAMERA_SERVICE) as CameraManager
+            val characteristics = manager.getCameraCharacteristics(cameraId)
+            val streamMap = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            val targetSize = when (selectedVideoQuality) {
+                Quality.UHD -> android.util.Size(3840, 2160)
+                Quality.HD -> android.util.Size(1280, 720)
+                Quality.SD -> android.util.Size(720, 480)
+                else -> android.util.Size(1920, 1080)
+            }
+
+            val recorderSizes = streamMap?.getOutputSizes(MediaRecorder::class.java)
+                ?.filter { it.width > 0 && it.height > 0 }
+                .orEmpty()
+            val targetAspect = targetSize.width.toDouble() / targetSize.height.toDouble()
+            val matchingSize = recorderSizes.firstOrNull { size ->
+                (size.width == targetSize.width && size.height == targetSize.height) ||
+                    (size.width == targetSize.height && size.height == targetSize.width)
+            } ?: recorderSizes
+                .filter { size ->
+                    size.width <= targetSize.width &&
+                        size.height <= targetSize.height &&
+                        kotlin.math.abs(size.width.toDouble() / size.height.toDouble() - targetAspect) <= 0.03
+                }
+                .maxByOrNull { it.width.toLong() * it.height.toLong() }
+
+            val minimumFrameDurationNs = if (streamMap != null && matchingSize != null) {
+                runCatching {
+                    streamMap.getOutputMinFrameDuration(MediaRecorder::class.java, matchingSize)
+                }.getOrDefault(0L)
+            } else {
+                0L
+            }
+            val ranges = characteristics
+                .get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                .orEmpty()
+                .map { VideoFpsRange(it.lower, it.upper) }
+
+            supportedVideoFrameRates = VideoFpsSupport.availableStandardFrameRates(
+                advertisedRanges = ranges,
+                minimumFrameDurationNs = minimumFrameDurationNs
+            )
+        } catch (_: Exception) {
+            supportedVideoFrameRates = emptyList()
+        }
+
+        if (selectedVideoFps != 0 && selectedVideoFps !in supportedVideoFrameRates) {
+            selectedVideoFps = 0
+            persistUserSettings()
+        }
+        updateVideoFpsLabel()
+    }
+
+    private fun showVideoFpsOptions() {
+        if (!videoMode) return
+        if (photoCaptureInProgress || recording != null || rawCaptureController != null) {
+            toast("Stop the current capture before changing video frame rate.")
+            return
+        }
+
+        if (supportedVideoFrameRates.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("VIDEO FRAME RATE")
+                .setMessage(
+                    "No fixed 24, 25, 30, 50 or 60 FPS mode can currently be verified for this " +
+                        "resolution and recorder stream. CameraX automatic frame rate remains available.\n\n" +
+                        "120 FPS is reserved for a separate constrained high-speed recording pipeline; " +
+                        "the current recorder does not implement that pipeline."
+                )
+                .setPositiveButton("CLOSE", null)
+                .show()
+            return
+        }
+
+        val choices = listOf(0) + supportedVideoFrameRates
+        val labels = choices.map { fps ->
+            if (fps == 0) "AUTO · CAMERA DEFAULT" else "$fps FPS"
+        }.toTypedArray()
+        val selectedIndex = choices.indexOf(selectedVideoFps).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("VIDEO FRAME RATE")
+            .setSingleChoiceItems(labels, selectedIndex) { dialog, which ->
+                selectedVideoFps = choices[which]
+                persistUserSettings()
+                updateVideoFpsLabel()
+                if (selectedVideoFps == 0) {
+                    // Rebinding removes only the old session's interop state and
+                    // safely returns to CameraX's normal automatic frame rate.
+                    startCamera()
+                } else {
+                    applyVideoFrameRateRequest()
+                }
+                dialog.dismiss()
+            }
+            .setNegativeButton("CLOSE", null)
+            .show()
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun applyVideoFrameRateRequest() {
+        val activeCamera = camera ?: return
+        val requestedFps = if (videoMode) selectedVideoFps else 0
+        if (requestedFps == 0) return // AUTO is established by a fresh CameraX bind.
+        if (requestedFps !in supportedVideoFrameRates) {
+            selectedVideoFps = 0
+            persistUserSettings()
+            updateVideoFpsLabel()
+            return
+        }
+
+        val requestId = ++videoFpsRequestId
+        try {
+            val options = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                    android.util.Range(requestedFps, requestedFps)
+                )
+                .build()
+            // Add, rather than replace, the FPS option. This preserves active
+            // Pro Camera request options such as manual exposure and focus.
+            val future = Camera2CameraControl.from(activeCamera.cameraControl)
+                .addCaptureRequestOptions(options)
+            future.addListener({
+                try {
+                    future.get()
+                } catch (_: Exception) {
+                    if (!isFinishing && !isDestroyed &&
+                        requestId == videoFpsRequestId &&
+                        camera === activeCamera &&
+                        selectedVideoFps == requestedFps
+                    ) {
+                        selectedVideoFps = 0
+                        persistUserSettings()
+                        updateVideoFpsLabel()
+                        toast("The camera rejected the $requestedFps FPS request. Automatic frame rate was restored.")
+                        startCamera()
+                    }
+                }
+            }, ContextCompat.getMainExecutor(this))
+        } catch (_: Exception) {
+            if (selectedVideoFps == requestedFps) {
+                selectedVideoFps = 0
+                persistUserSettings()
+                updateVideoFpsLabel()
+                toast("This camera could not apply the selected FPS mode. Automatic frame rate was restored.")
+                startCamera()
+            }
+        }
     }
 
     private fun targetVideoBitrate(): Int {
