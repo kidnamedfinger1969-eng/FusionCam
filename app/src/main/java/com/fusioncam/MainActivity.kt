@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
     private var exposureIndex = 0
     private var exposureRequestId = 0
     private var pendingVideoStart = false
+    // Permission can be granted before the asynchronous CameraX bind completes.
+    private var pendingVideoStartAfterCameraReady = false
     private lateinit var modeButton: Button
     private lateinit var shutterButton: Button
     private lateinit var flashButton: Button
@@ -152,7 +154,12 @@ class MainActivity : ComponentActivity() {
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
                 !isFinishing && !isDestroyed
             ) {
-                captureOrRecord()
+                // CameraX binding is asynchronous; wait for the new use cases.
+                if (camera != null && videoCapture != null) {
+                    captureOrRecord()
+                } else {
+                    pendingVideoStartAfterCameraReady = true
+                }
             } else if (!isFinishing && !isDestroyed) {
                 toast("Video start cancelled because the camera screen is no longer active or microphone permission was denied.")
             }
@@ -696,7 +703,22 @@ class MainActivity : ComponentActivity() {
                     exposureLabel.text = "EXPOSURE  N/A"
                     exposureSeekBar.isEnabled = false
                 }
+                // Start only after CameraX has finished binding the fresh use cases.
+                if (pendingVideoStartAfterCameraReady) {
+                    pendingVideoStartAfterCameraReady = false
+                    previewView.post {
+                        if (!isFinishing && !isDestroyed &&
+                            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                            camera != null && videoCapture != null
+                        ) {
+                            captureOrRecord()
+                        } else if (!isFinishing && !isDestroyed) {
+                            toast("Video start cancelled because the camera is not ready.")
+                        }
+                    }
+                }
             } catch (e: Exception) {
+                pendingVideoStartAfterCameraReady = false
                 // A failed bind may leave some use cases attached. Release the
                 // partial configuration and discard references before a retry.
                 runCatching { provider.unbindAll() }
@@ -2146,6 +2168,7 @@ class MainActivity : ComponentActivity() {
         // Never allow a delayed microphone permission result to start recording
         // after the camera screen has left the foreground.
         pendingVideoStart = false
+        pendingVideoStartAfterCameraReady = false
         cancelPendingTimer()
         // Finish an active recording cleanly when the camera screen leaves foreground.
         recording?.stop()
