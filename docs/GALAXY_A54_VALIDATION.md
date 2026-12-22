@@ -62,6 +62,17 @@ This checklist separates automated build verification from tests that require th
 
 For each test, record: PASS / FAIL / NOT AVAILABLE, the exact camera/lens and selected settings, observed behavior, and any relevant logcat error. Attach sample outputs only after removing personal or location metadata if sharing them.
 
+## Camera2 capability report baseline (2026-12-22)
+
+The supplied Android API 36 report identifies logical rear camera 0 as the active preview camera. Both reported rear cameras advertise the LIMITED hardware level and do not advertise MANUAL_SENSOR or RAW_SENSOR.
+
+- Camera 0: 4080x3060 pixel array; autofocus modes include AUTO and CONTINUOUS_PICTURE; selectable AWB modes are advertised; manual ISO/shutter and RAW/DNG are unavailable.
+- Camera 2: 4000x3000 pixel array; AF mode is OFF only and minimum focus distance is 0.0 diopters; selectable AWB modes are advertised; manual ISO/shutter and RAW/DNG are unavailable.
+- Both report exposure compensation range -20..20 in 1/10 EV steps. Keep this as automatic AE compensation; it is not manual shutter control.
+- The report advertises ISO result readback on both cameras, but not SENSOR_SENSITIVITY as a request key. Readback does not grant manual ISO control.
+
+Regression tests in `GalaxyA54CapabilityProfileTest` lock these advertised-metadata decisions into the JVM test suite. White balance remains an advertised capability only: successful CI tests cannot prove that the Samsung HAL accepts each AWB setting. Confirm each preset through the actual capture path on the phone before describing it as device-validated.
+
 ## Current known limitations
 
 - RAW/DNG and Pro Camera manual ISO/shutter behavior still require physical A54 validation.
