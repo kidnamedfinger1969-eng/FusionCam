@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
     private var flashOn = false
     private var zoomRatio = 1f
     private var exposureIndex = 0
+    // Keep the Pro white-balance picker aligned with the last camera-accepted preset.
+    private var selectedWhiteBalanceMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
     private var exposureRequestId = 0
     private var pendingVideoStart = false
     // Permission can be granted before the asynchronous CameraX bind completes.
@@ -201,6 +203,12 @@ class MainActivity : ComponentActivity() {
             else -> Quality.FHD
         }
         zoomRatio = prefs.getFloat("zoom_ratio", 1f).coerceIn(0.5f, 20f)
+        selectedWhiteBalanceMode = prefs.getInt(
+            "pro_white_balance_mode", CaptureRequest.CONTROL_AWB_MODE_AUTO
+        ).coerceIn(
+            CaptureRequest.CONTROL_AWB_MODE_AUTO,
+            CaptureRequest.CONTROL_AWB_MODE_SHADE
+        )
 
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
         modeButton.contentDescription = if (videoMode) "Video mode. Double tap to switch to photo mode." else "Photo mode. Double tap to switch to video mode."
@@ -238,6 +246,7 @@ class MainActivity : ComponentActivity() {
                 else -> "FHD"
             })
             .putFloat("zoom_ratio", zoomRatio)
+            .putInt("pro_white_balance_mode", selectedWhiteBalanceMode)
             .apply()
     }
 
@@ -1568,10 +1577,12 @@ class MainActivity : ComponentActivity() {
                     "WHITE BALANCE MODE · VERIFY WITH TEST PHOTO",
                     0,
                     whiteBalanceOptions.lastIndex,
-                    CameraManualControlSupport.defaultWhiteBalanceIndex(
-                        whiteBalanceOptions,
-                        CaptureRequest.CONTROL_AWB_MODE_AUTO
-                    )
+                    whiteBalanceOptions.indexOfFirst { it.second == selectedWhiteBalanceMode }
+                        .takeIf { it >= 0 }
+                        ?: CameraManualControlSupport.defaultWhiteBalanceIndex(
+                            whiteBalanceOptions,
+                            CaptureRequest.CONTROL_AWB_MODE_AUTO
+                        )
                 ) { value -> whiteBalanceOptions[value].first }
             }
 
@@ -1624,6 +1635,7 @@ class MainActivity : ComponentActivity() {
 
                                 val optionsBuilder = CaptureRequestOptions.Builder()
                                 val appliedSettings = mutableListOf<String>()
+                                var appliedWhiteBalanceMode: Int? = null
                                 if (manualExposureSupported && supportedIsoValues != null &&
                                     supportedShutterTimesNs != null && isoPicker != null && shutterPicker != null
                                 ) {
@@ -1645,6 +1657,7 @@ class MainActivity : ComponentActivity() {
                                         CaptureRequest.CONTROL_AWB_MODE,
                                         selected.second
                                     )
+                                    appliedWhiteBalanceMode = selected.second
                                     appliedSettings.add("WB ${selected.first} (request accepted; photo output needs visual confirmation)")
                                 }
                                 if (manualFocusSupported && focusPicker != null && minimumFocusDistance != null) {
@@ -1675,6 +1688,10 @@ class MainActivity : ComponentActivity() {
                                                     if (dialog.isShowing) dialog.dismiss()
                                                     toast("Camera changed while Pro settings were applying. Reopen Pro Camera for the active lens.")
                                                 } else {
+                                                    appliedWhiteBalanceMode?.let { mode ->
+                                                        selectedWhiteBalanceMode = mode
+                                                        persistUserSettings()
+                                                    }
                                                     toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}. Take a test photo to confirm the visible result.")
                                                     if (dialog.isShowing) dialog.dismiss()
                                                 }
@@ -1704,7 +1721,11 @@ class MainActivity : ComponentActivity() {
                                 resetFuture.addListener({
                                     try {
                                         resetFuture.get()
-                                        runOnUiThread { toast("Automatic camera controls restored") }
+                                        runOnUiThread {
+                                            selectedWhiteBalanceMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
+                                            persistUserSettings()
+                                            toast("Automatic camera controls restored")
+                                        }
                                     } catch (error: Exception) {
                                         runOnUiThread {
                                             toast("Could not restore automatic controls: ${error.cause?.message ?: error.message ?: "camera error"}")
