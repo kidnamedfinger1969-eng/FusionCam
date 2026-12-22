@@ -28,8 +28,18 @@ internal class RawSensorMosaicReader(
         val required = frame.rowStride.toLong() * (frame.height - 1L) +
             requiredRowBytes
         require(required <= frame.data.size.toLong()) { "RAW frame buffer is truncated." }
-        require(frame.sensorFormat?.colorFilterArrangement != null) {
-            "RAW frame has no CFA arrangement metadata."
+        val format = frame.sensorFormat
+            ?: throw IllegalArgumentException("RAW frame has no sensor format metadata.")
+        require(format.isStructurallyValid()) {
+            "RAW sensor format metadata is structurally invalid."
+        }
+        require(format.rawOutputWidth == frame.width &&
+            format.rawOutputHeight == frame.height
+        ) {
+            "RAW frame dimensions do not match the sensor format."
+        }
+        require(format.colorFilterArrangement in SUPPORTED_BAYER_ARRANGEMENTS) {
+            "RAW frame has no supported Bayer CFA arrangement."
         }
     }
 
@@ -230,6 +240,13 @@ internal class RawSensorMosaicReader(
     }
 
     companion object {
+        private val SUPPORTED_BAYER_ARRANGEMENTS = setOf(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG,
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG,
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR
+        )
+
         val SAMPLE_BYTE_ORDER: ByteOrder = ByteOrder.LITTLE_ENDIAN
     }
 }
