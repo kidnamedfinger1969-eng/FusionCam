@@ -1391,17 +1391,7 @@ class MainActivity : ComponentActivity() {
             }
             // Present familiar photographic ISO values supported by this
             // sensor, rather than every integer in a potentially wide range.
-            val isoPresets = intArrayOf(
-                50, 64, 80, 100, 125, 160, 200, 250, 320, 400,
-                500, 640, 800, 1000, 1250, 1600, 2000, 2500,
-                3200, 4000, 5000, 6400, 8000, 10000, 12800,
-                16000, 20000, 25600, 32000, 51200, 102400
-            ).filter { it in iso.lower..iso.upper }.toIntArray()
-            val supportedIsoValues = when {
-                isoPresets.isNotEmpty() -> isoPresets
-                iso.lower == iso.upper -> intArrayOf(iso.lower)
-                else -> intArrayOf(iso.lower, iso.upper)
-            }
+            val supportedIsoValues = CameraManualControlOptions.isoValues(iso.lower, iso.upper)
             val isoPicker = addPicker(
                 "ISO · lower is cleaner, higher is brighter",
                 0,
@@ -1414,19 +1404,7 @@ class MainActivity : ComponentActivity() {
             // millisecond in the sensor range. This keeps the picker usable even
             // on devices advertising very long exposures and preserves nanosecond
             // precision when the Camera2 request is applied.
-            val shutterPresetsNs = longArrayOf(
-                125_000L, 250_000L, 500_000L,
-                1_000_000L, 2_000_000L, 4_000_000L,
-                8_000_000L, 16_666_667L, 33_333_333L,
-                66_666_667L, 125_000_000L, 250_000_000L,
-                500_000_000L, 1_000_000_000L, 2_000_000_000L,
-                5_000_000_000L, 10_000_000_000L, 30_000_000_000L
-            ).filter { it in exposure.lower..exposure.upper }.toLongArray()
-            val supportedShutterTimesNs = when {
-                shutterPresetsNs.isNotEmpty() -> shutterPresetsNs
-                exposure.lower == exposure.upper -> longArrayOf(exposure.lower)
-                else -> longArrayOf(exposure.lower, exposure.upper)
-            }
+            val supportedShutterTimesNs = CameraManualControlOptions.exposureTimesNs(exposure.lower, exposure.upper)
             fun shutterLabel(nanos: Long): String {
                 val seconds = nanos / 1_000_000_000.0
                 return if (seconds < 1.0) {
