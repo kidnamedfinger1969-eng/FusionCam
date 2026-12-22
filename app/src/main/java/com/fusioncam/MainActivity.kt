@@ -500,12 +500,10 @@ class MainActivity : ComponentActivity() {
                         val action = FocusMeteringAction.Builder(
                             point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
                         ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-                        camera?.cameraControl?.startFocusAndMetering(action)?.addListener({
+                        val focusFuture = camera?.cameraControl?.startFocusAndMetering(action)
+                        focusFuture?.addListener({
                             if (requestId == focusRequestId && focusIndicator.visibility == View.VISIBLE) {
-                                val successful = runCatching {
-                                    camera?.cameraControl?.startFocusAndMetering(action)
-                                    true
-                                }.getOrDefault(false)
+                                val successful = runCatching { focusFuture.get().isFocusSuccessful }.getOrDefault(false)
                                 val color = if (successful) 0xFF4CAF50.toInt() else 0xFFFF5252.toInt()
                                 (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
                                     ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), color)
