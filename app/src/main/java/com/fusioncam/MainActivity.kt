@@ -1100,19 +1100,57 @@ class MainActivity : ComponentActivity() {
                     ).build()
                 }
                 capture.takePicture(output, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
-                    override fun onImageSaved(result: ImageCapture.OutputFileResults) = runOnUiThread {
-                        photoCaptureInProgress = false
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        shutterButton.isEnabled = true
-                        shutterButton.text = ""
-                        if (externalPhotoFile != null) {
-                            copyExternalCaptureAsync(
-                                externalPhotoFile, "Pictures/FusionCam", values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME), "image/jpeg",
-                                "Photo saved to selected external storage",
-                                "Photo captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
-                            )
-                        } else toast("Photo saved to Pictures/FusionCam")
-                        if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
+                    override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                        // Process the completed JPEG away from the UI and camera callback threads.
+                        // The original remains untouched unless the enhanced replacement is complete.
+                        val savedUri = result.savedUri
+                        val resolver = contentResolver
+                        val processingCache = cacheDir
+                        try {
+                            storageExecutor.execute {
+                                val enhanced = try {
+                                    when {
+                                        externalPhotoFile != null ->
+                                            GeneralPhotoProcessor.processFileInPlace(externalPhotoFile, processingCache)
+                                        savedUri != null ->
+                                            GeneralPhotoProcessor.processUriInPlace(resolver, savedUri, processingCache)
+                                        else -> false
+                                    }
+                                } catch (_: Exception) {
+                                    false
+                                }
+                                runOnUiThread {
+                                    photoCaptureInProgress = false
+                                    if (isFinishing || isDestroyed) return@runOnUiThread
+                                    shutterButton.isEnabled = true
+                                    shutterButton.text = ""
+                                    if (externalPhotoFile != null) {
+                                        copyExternalCaptureAsync(
+                                            externalPhotoFile, "Pictures/FusionCam",
+                                            values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME), "image/jpeg",
+                                            if (enhanced) "Enhanced photo saved to selected external storage"
+                                            else "Photo saved; original preserved (enhancement skipped)",
+                                            "Photo captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
+                                        )
+                                    } else {
+                                        toast(
+                                            if (enhanced) "Enhanced photo saved to Pictures/FusionCam"
+                                            else "Photo saved to Pictures/FusionCam · original preserved"
+                                        )
+                                    }
+                                    if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
+                                }
+                            }
+                        } catch (_: java.util.concurrent.RejectedExecutionException) {
+                            runOnUiThread {
+                                photoCaptureInProgress = false
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                shutterButton.isEnabled = true
+                                shutterButton.text = ""
+                                toast("Photo saved; enhancement skipped and original preserved.")
+                                if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
+                            }
+                        }
                     }
                     override fun onError(exception: ImageCaptureException) = runOnUiThread {
                         photoCaptureInProgress = false
