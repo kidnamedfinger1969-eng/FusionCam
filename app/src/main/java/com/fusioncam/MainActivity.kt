@@ -2219,7 +2219,7 @@ class MainActivity : ComponentActivity() {
             val manager = getSystemService(CAMERA_SERVICE) as CameraManager
             // Camera ID order is vendor-defined. Prefer the rear RAW sensor with
             // the largest advertised output rather than blindly taking the first.
-            val candidates = manager.cameraIdList.mapNotNull { id ->
+            val candidates = manager.cameraIdList.map { id ->
                 val chars = manager.getCameraCharacteristics(id)
                 val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
                     CameraCharacteristics.LENS_FACING_BACK
@@ -2227,16 +2227,16 @@ class MainActivity : ComponentActivity() {
                     ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
                 val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                     ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
-                    ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
+                    ?.toList()
                     .orEmpty()
-                if (!CameraRawSupport.hasUsableRearRaw(isRear, hasRawCapability, sizes.size)) {
-                    return@mapNotNull null
-                }
-                id to sizes
+                RearRawCameraCandidate(
+                    cameraId = id,
+                    isRearCamera = isRear,
+                    rawCapabilityAdvertised = hasRawCapability,
+                    rawSizes = sizes
+                )
             }
-            val selectedCamera = candidates.maxByOrNull { (_, sizes) ->
-                sizes.first().width.toLong() * sizes.first().height.toLong()
-            }
+            val selectedCamera = CameraRawSupport.selectBestRearRawCamera(candidates)
 
             if (selectedCamera == null) {
                 val activeCameraId = camera?.let {
@@ -2269,7 +2269,8 @@ class MainActivity : ComponentActivity() {
                 return
             }
 
-            val (rawCameraId, rawSizes) = selectedCamera
+            val rawCameraId = selectedCamera.cameraId
+            val rawSizes = selectedCamera.rawSizes
             // Keep every advertised RAW size available: limiting the picker to
             // the five largest can hide smaller, memory-friendlier modes on
             // devices whose camera HAL exposes many output sizes.
