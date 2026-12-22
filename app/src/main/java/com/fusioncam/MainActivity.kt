@@ -1611,11 +1611,33 @@ class MainActivity : ComponentActivity() {
             }
 
             if (selectedCamera == null) {
+                val activeCameraId = camera?.let {
+                    runCatching {
+                        androidx.camera.camera2.interop.Camera2CameraInfo
+                            .from(it.cameraInfo).cameraId
+                    }.getOrNull()
+                }.orEmpty()
+                val report = buildRearCameraCapabilityReport(manager, activeCameraId)
+                val reportView = TextView(this).apply {
+                    text = "Android does not currently advertise a rear camera with usable RAW_SENSOR output sizes. FusionCam cannot create genuine DNG files from processed JPEG images.\n\n$report"
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
+                }
                 AlertDialog.Builder(this)
-                    .setTitle("RAW / DNG unavailable")
-                    .setMessage("Android does not advertise a rear camera with RAW_SENSOR output sizes on this device. FusionCam cannot create genuine DNG files from processed JPEG images.")
-                    .setPositiveButton("OK", null)
-                    .show()
+                    .setTitle("RAW / DNG unavailable · diagnostics")
+                    .setView(ScrollView(this).apply { addView(reportView) })
+                    .setNeutralButton("COPY REPORT", null)
+                    .setPositiveButton("CLOSE", null)
+                    .create().also { dialog ->
+                        dialog.setOnShowListener {
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FusionCam camera capabilities", report))
+                                toast("Camera capability report copied")
+                            }
+                        }
+                    }.show()
                 return
             }
 
