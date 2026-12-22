@@ -74,6 +74,29 @@ class CameraManualControlSupportTest {
     }
 
     @Test
+    fun savedWhiteBalanceModeIsRestoredWhenAdvertisedByActiveLens() {
+        val options = listOf("Auto" to 1, "Daylight" to 5, "Cloudy" to 6)
+        assertEquals(2, CameraManualControlSupport.whiteBalanceIndex(options, 6, 1))
+    }
+
+    @Test
+    fun unsupportedSavedWhiteBalanceModeFallsBackToAuto() {
+        val options = listOf("Auto" to 1, "Daylight" to 5)
+        assertEquals(0, CameraManualControlSupport.whiteBalanceIndex(options, 6, 1))
+    }
+
+    @Test
+    fun unsupportedSavedWhiteBalanceModeFallsBackToFirstAvailableWhenAutoMissing() {
+        val options = listOf("Daylight" to 5, "Cloudy" to 6)
+        assertEquals(0, CameraManualControlSupport.whiteBalanceIndex(options, 2, 1))
+    }
+
+    @Test
+    fun emptyWhiteBalanceOptionsKeepSafeZeroIndexForSavedMode() {
+        assertEquals(0, CameraManualControlSupport.whiteBalanceIndex(emptyList(), 6, 1))
+    }
+
+    @Test
     fun emptyWhiteBalanceOptionsUseSafeZeroIndex() {
         assertEquals(0, CameraManualControlSupport.defaultWhiteBalanceIndex(emptyList(), 1))
     }
