@@ -1594,7 +1594,14 @@ class MainActivity : ComponentActivity() {
             }
 
             val (rawCameraId, rawSizes) = selectedCamera
-            val sizeChoices = rawSizes.take(5)
+            // Keep every advertised RAW size available: limiting the picker to
+            // the five largest can hide smaller, memory-friendlier modes on
+            // devices whose camera HAL exposes many output sizes.
+            val sizeChoices = rawSizes.distinctBy { it.width to it.height }
+            val sizeLabels = sizeChoices.map { size ->
+                val megapixels = size.width.toLong() * size.height.toLong() / 1_000_000.0
+                "${size.width} × ${size.height} · ${String.format(Locale.US, "%.1f MP", megapixels)}"
+            }
             val chars = manager.getCameraCharacteristics(rawCameraId)
             val compensationRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
             val compensationStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
@@ -1610,7 +1617,7 @@ class MainActivity : ComponentActivity() {
             val sizePicker = NumberPicker(this).apply {
                 minValue = 0
                 maxValue = sizeChoices.lastIndex
-                displayedValues = sizeChoices.map { "${it.width} × ${it.height}" }.toTypedArray()
+                displayedValues = sizeLabels.toTypedArray()
                 wrapSelectorWheel = false
                 content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(112)))
             }
