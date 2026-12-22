@@ -1336,15 +1336,13 @@ class MainActivity : ComponentActivity() {
      */
     private fun showProCameraCapabilities() {
         if (!hasCameraPermission()) { toast("Camera permission is required for Pro Camera."); return }
-        if (videoMode) { toast("Switch to PHOTO mode to use manual Pro controls."); return }
-        if (frontCamera) { toast("Manual Pro controls are currently available for the rear camera only."); return }
+        if (videoMode) { toast("Switch to PHOTO mode to use Pro controls."); return }
+        if (frontCamera) { toast("Pro controls are currently available for the rear camera only."); return }
         val activeCamera = camera
         if (activeCamera == null) { toast("Camera is still starting. Try again in a moment."); return }
         val manager = getSystemService(CAMERA_SERVICE) as CameraManager
         try {
             // Inspect the exact Camera2 device backing the active CameraX preview.
-            // Picking the first rear camera ID can accidentally inspect a secondary
-            // lens (for example, macro/depth) and incorrectly disable Pro controls.
             val cameraId = androidx.camera.camera2.interop.Camera2CameraInfo
                 .from(activeCamera.cameraInfo).cameraId
             val chars = manager.getCameraCharacteristics(cameraId)
@@ -1352,14 +1350,51 @@ class MainActivity : ComponentActivity() {
                 toast("The active camera is not a rear camera. Switch to the rear camera and try again.")
                 return
             }
+
             val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
-            val manual = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
-            val iso = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
-            val exposure = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
-            if (!manual || iso == null || exposure == null) {
+            val requestKeys = chars.availableCaptureRequestKeys.toSet()
+            val manualSensor = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in caps
+            val isoRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            val exposureRange = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            val manualExposureSupported = CameraManualControlSupport.supportsManualExposure(
+                manualSensorCapability = manualSensor,
+                hasIsoRange = isoRange != null,
+                hasExposureTimeRange = exposureRange != null,
+                hasAeModeKey = CaptureRequest.CONTROL_AE_MODE in requestKeys,
+                hasIsoRequestKey = CaptureRequest.SENSOR_SENSITIVITY in requestKeys,
+                hasExposureTimeRequestKey = CaptureRequest.SENSOR_EXPOSURE_TIME in requestKeys
+            )
+
+            val minimumFocusDistance = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            val availableAfModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+                ?.toSet().orEmpty()
+            val manualFocusSupported = CameraManualControlSupport.supportsManualFocus(
+                minimumFocusDistanceDiopters = minimumFocusDistance,
+                hasAfModeOff = CaptureRequest.CONTROL_AF_MODE_OFF in availableAfModes,
+                hasAfModeRequestKey = CaptureRequest.CONTROL_AF_MODE in requestKeys,
+                hasFocusDistanceRequestKey = CaptureRequest.LENS_FOCUS_DISTANCE in requestKeys
+            )
+
+            val availableAwbModes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+                ?.toSet().orEmpty()
+            val whiteBalanceOptions = listOf(
+                "Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO,
+                "Incandescent" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
+                "Fluorescent" to CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT,
+                "Daylight" to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+                "Cloudy" to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
+            ).filter { (_, mode) -> mode in availableAwbModes }
+            val whiteBalanceSupported = CameraManualControlSupport.supportsSelectableWhiteBalance(
+                hasAwbModeRequestKey = CaptureRequest.CONTROL_AWB_MODE in requestKeys,
+                nonAutoModeCount = whiteBalanceOptions.count { it.second != CaptureRequest.CONTROL_AWB_MODE_AUTO }
+            )
+
+            // Do not show empty or misleading pickers. Some LIMITED devices can
+            // still expose manual focus or AWB even when MANUAL_SENSOR is absent.
+            if (!manualExposureSupported && !manualFocusSupported && !whiteBalanceSupported) {
                 val report = buildRearCameraCapabilityReport(manager, cameraId)
                 val reportView = TextView(this).apply {
-                    text = "This camera does not advertise the complete Camera2 controls required for manual ISO and shutter speed. The ISO range shown below is a sensor range, not proof that an app can change ISO.\\n\\nUse the main exposure slider for supported automatic exposure compensation. The detailed report below separates controls from sensor readback.\\n\\n$report"
+                    text = "This camera does not advertise manual ISO/shutter, manual focus, or selectable white balance through Camera2. The sensor ranges below do not prove that these controls can be changed.\\n\\nThe main exposure slider remains available for automatic exposure compensation. Detailed request-key information follows.\\n\\n$report"
                     textSize = 12f
                     setTextColor(Color.WHITE)
                     setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
@@ -1380,125 +1415,193 @@ class MainActivity : ComponentActivity() {
                     }.show()
                 return
             }
-            val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 12, 36, 4) }
-            fun addPicker(label: String, min: Int, max: Int, initial: Int, formatter: (Int) -> String): NumberPicker {
+
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dpForPro(18), dpForPro(10), dpForPro(18), dpForPro(4))
+            }
+            fun addSection(text: String) {
                 content.addView(TextView(this).apply {
-                    text = label; textSize = 13f; setTextColor(Color.LTGRAY); setPadding(0, 12, 0, 2)
+                    this.text = text
+                    textSize = 12f
+                    setTextColor(Color.CYAN)
+                    setPadding(0, dpForPro(12), 0, dpForPro(2))
+                })
+            }
+            fun addPicker(
+                label: String,
+                min: Int,
+                max: Int,
+                initial: Int,
+                formatter: (Int) -> String
+            ): NumberPicker {
+                content.addView(TextView(this).apply {
+                    text = label
+                    textSize = 13f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(0, dpForPro(8), 0, dpForPro(2))
                 })
                 return NumberPicker(this).apply {
-                    minValue = min; maxValue = max.coerceAtLeast(min)
+                    minValue = min
+                    maxValue = max.coerceAtLeast(min)
                     value = initial.coerceIn(minValue, maxValue)
-                    setFormatter(formatter); wrapSelectorWheel = false
-                    content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(112)))
+                    setFormatter(formatter)
+                    wrapSelectorWheel = false
+                    content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(108)))
                 }
             }
-            // Present familiar photographic ISO values supported by this
-            // sensor, rather than every integer in a potentially wide range.
-            val supportedIsoValues = CameraManualControlOptions.isoValues(iso.lower, iso.upper)
-            val isoPicker = addPicker(
-                "ISO · lower is cleaner, higher is brighter",
-                0,
-                supportedIsoValues.lastIndex,
-                supportedIsoValues.indexOfFirst { it >= 400 }.let {
-                    if (it >= 0) it else supportedIsoValues.lastIndex
-                }
-            ) { value -> supportedIsoValues[value].toString() }
-            // Use photographic shutter presets instead of exposing every integer
-            // millisecond in the sensor range. This keeps the picker usable even
-            // on devices advertising very long exposures and preserves nanosecond
-            // precision when the Camera2 request is applied.
-            val supportedShutterTimesNs = CameraManualControlOptions.exposureTimesNs(exposure.lower, exposure.upper)
-            fun shutterLabel(nanos: Long): String {
-                val seconds = nanos / 1_000_000_000.0
-                return if (seconds < 1.0) {
-                    "1/${kotlin.math.round(1.0 / seconds).toInt().coerceAtLeast(1)} s"
-                } else {
-                    String.format(Locale.US, "%.1f s", seconds)
-                }
-            }
-            val shutterPicker = addPicker(
-                "SHUTTER · photographic exposure time",
-                0,
-                supportedShutterTimesNs.lastIndex,
-                supportedShutterTimesNs.indexOfFirst { it >= 10_000_000L }.let {
-                    if (it >= 0) it else supportedShutterTimesNs.lastIndex
-                }
-            ) { value -> shutterLabel(supportedShutterTimesNs[value]) }
 
-            val minimumFocusDistance = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
-            val focusPicker = addPicker("MANUAL FOCUS · infinity to closest focus", 0, 100, 0) { value ->
-                if (value == 0) "Infinity" else value.toString() + "% toward close focus"
-            }.apply { isEnabled = minimumFocusDistance > 0f }
+            var supportedIsoValues: IntArray? = null
+            var supportedShutterTimesNs: LongArray? = null
+            var isoPicker: NumberPicker? = null
+            var shutterPicker: NumberPicker? = null
+            if (manualExposureSupported && isoRange != null && exposureRange != null) {
+                addSection("MANUAL EXPOSURE")
+                supportedIsoValues = CameraManualControlOptions.isoValues(isoRange.lower, isoRange.upper)
+                val isoValues = supportedIsoValues!!
+                isoPicker = addPicker(
+                    "ISO · lower is cleaner, higher is brighter",
+                    0,
+                    isoValues.lastIndex,
+                    isoValues.indexOfFirst { it >= 400 }.let {
+                        if (it >= 0) it else isoValues.lastIndex
+                    }
+                ) { value -> isoValues[value].toString() }
 
-            // Only offer white-balance modes advertised by this physical camera.
-            // Camera2 devices can expose different subsets; presenting unsupported
-            // modes can make the whole manual capture request fail.
-            val availableAwbModes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
-                ?.toSet().orEmpty()
-            val whiteBalanceOptions = listOf(
-                "Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO,
-                "Incandescent" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
-                "Fluorescent" to CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT,
-                "Daylight" to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
-                "Cloudy" to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
-            ).filter { (_, mode) -> mode in availableAwbModes }
-                .ifEmpty { listOf("Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO) }
-            val whiteBalancePicker = addPicker("WHITE BALANCE", 0, whiteBalanceOptions.lastIndex, 0) { value ->
-                whiteBalanceOptions[value].first
+                supportedShutterTimesNs = CameraManualControlOptions.exposureTimesNs(
+                    exposureRange.lower, exposureRange.upper
+                )
+                val shutterValues = supportedShutterTimesNs!!
+                fun shutterLabel(nanos: Long): String {
+                    val seconds = nanos / 1_000_000_000.0
+                    return if (seconds < 1.0) {
+                        "1/${kotlin.math.round(1.0 / seconds).toInt().coerceAtLeast(1)} s"
+                    } else {
+                        String.format(Locale.US, "%.1f s", seconds)
+                    }
+                }
+                shutterPicker = addPicker(
+                    "SHUTTER · photographic exposure time",
+                    0,
+                    shutterValues.lastIndex,
+                    shutterValues.indexOfFirst { it >= 10_000_000L }.let {
+                        if (it >= 0) it else shutterValues.lastIndex
+                    }
+                ) { value -> shutterLabel(shutterValues[value]) }
+            } else {
+                addSection("MANUAL ISO / SHUTTER")
+                content.addView(TextView(this).apply {
+                    text = "Not advertised by this camera. Use the main EV slider for automatic exposure compensation."
+                    textSize = 12f
+                    setTextColor(Color.LTGRAY)
+                })
             }
+
+            var focusPicker: NumberPicker? = null
+            if (manualFocusSupported && minimumFocusDistance != null) {
+                addSection("MANUAL FOCUS")
+                focusPicker = addPicker(
+                    "INFINITY TO CLOSE FOCUS",
+                    0,
+                    100,
+                    0
+                ) { value ->
+                    if (value == 0) "Infinity" else "$value% toward closest focus"
+                }
+            }
+
+            var whiteBalancePicker: NumberPicker? = null
+            if (whiteBalanceSupported) {
+                addSection("WHITE BALANCE")
+                whiteBalancePicker = addPicker(
+                    "COLOR TEMPERATURE PRESET",
+                    0,
+                    whiteBalanceOptions.lastIndex,
+                    0
+                ) { value -> whiteBalanceOptions[value].first }
+            }
+
             content.addView(TextView(this).apply {
-                text = "Manual exposure locks automatic exposure. Manual focus and white-balance presets are applied through Camera2 interop when supported. The camera hardware may reject some combinations."
-                textSize = 11f; setTextColor(Color.LTGRAY); setPadding(0, 10, 0, 0)
+                text = "Only controls advertised by this camera are shown. Camera hardware may still reject a particular combination."
+                textSize = 11f
+                setTextColor(Color.LTGRAY)
+                setPadding(0, dpForPro(12), 0, 0)
             })
-            AlertDialog.Builder(this).setTitle("PRO CAMERA · MANUAL EXPOSURE").setView(ScrollView(this).apply { addView(content) })
-                .setNeutralButton("AUTO", null).setNegativeButton("CANCEL", null).setPositiveButton("APPLY", null)
+
+            AlertDialog.Builder(this)
+                .setTitle("PRO CAMERA · SUPPORTED CONTROLS")
+                .setView(ScrollView(this).apply { addView(content) })
+                .setNeutralButton("AUTO", null)
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("APPLY", null)
                 .create().also { dialog ->
                     dialog.setOnShowListener {
                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                             try {
-                                val options = CaptureRequestOptions.Builder()
-                                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
-                                    .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, supportedIsoValues[isoPicker.value])
-                                    .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, supportedShutterTimesNs[shutterPicker.value])
-                                    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, whiteBalanceOptions[whiteBalancePicker.value].second)
-                                    .apply {
-                                        if (minimumFocusDistance > 0f) {
-                                            setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
-                                            setCaptureRequestOption(
-                                                CaptureRequest.LENS_FOCUS_DISTANCE,
-                                                minimumFocusDistance * focusPicker.value / 100f
-                                            )
-                                        }
-                                    }
-                                    .build()
                                 if (camera !== activeCamera || isFinishing || isDestroyed) {
                                     toast("Camera changed before settings could be applied. Reopen Pro Camera and try again.")
                                     return@setOnClickListener
                                 }
+
+                                val optionsBuilder = CaptureRequestOptions.Builder()
+                                val appliedSettings = mutableListOf<String>()
+                                if (manualExposureSupported && supportedIsoValues != null &&
+                                    supportedShutterTimesNs != null && isoPicker != null && shutterPicker != null
+                                ) {
+                                    val iso = supportedIsoValues!![isoPicker!!.value]
+                                    val shutter = supportedShutterTimesNs!![shutterPicker!!.value]
+                                    optionsBuilder
+                                        .setCaptureRequestOption(
+                                            CaptureRequest.CONTROL_AE_MODE,
+                                            CaptureRequest.CONTROL_AE_MODE_OFF
+                                        )
+                                        .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
+                                        .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, shutter)
+                                    appliedSettings.add("ISO $iso")
+                                    appliedSettings.add("shutter ${shutter / 1_000_000} ms")
+                                }
+                                if (whiteBalanceSupported && whiteBalancePicker != null) {
+                                    val selected = whiteBalanceOptions[whiteBalancePicker.value]
+                                    optionsBuilder.setCaptureRequestOption(
+                                        CaptureRequest.CONTROL_AWB_MODE,
+                                        selected.second
+                                    )
+                                    appliedSettings.add("WB ${selected.first}")
+                                }
+                                if (manualFocusSupported && focusPicker != null && minimumFocusDistance != null) {
+                                    optionsBuilder
+                                        .setCaptureRequestOption(
+                                            CaptureRequest.CONTROL_AF_MODE,
+                                            CaptureRequest.CONTROL_AF_MODE_OFF
+                                        )
+                                        .setCaptureRequestOption(
+                                            CaptureRequest.LENS_FOCUS_DISTANCE,
+                                            minimumFocusDistance * focusPicker.value / 100f
+                                        )
+                                    appliedSettings.add("manual focus")
+                                }
+
                                 val applyFuture = Camera2CameraControl.from(activeCamera.cameraControl)
-                                    .setCaptureRequestOptions(options)
+                                    .setCaptureRequestOptions(optionsBuilder.build())
                                 applyFuture.addListener({
                                     try {
                                         applyFuture.get()
                                         runOnUiThread {
-                                            toast("Manual exposure applied · ISO ${supportedIsoValues[isoPicker.value]} · ${shutterLabel(supportedShutterTimesNs[shutterPicker.value])}")
+                                            toast("Pro controls applied · ${appliedSettings.joinToString(" · ")}")
                                         }
                                     } catch (error: Exception) {
                                         runOnUiThread {
-                                            toast("Camera rejected the manual settings: ${error.cause?.message ?: error.message ?: "unsupported combination"}")
+                                            toast("Camera rejected the Pro settings: ${error.cause?.message ?: error.message ?: "unsupported combination"}")
                                         }
                                     }
                                 }, ContextCompat.getMainExecutor(this))
                                 dialog.dismiss()
                             } catch (error: Exception) {
-                                toast("Manual exposure could not be applied: ${error.message ?: "unsupported setting"}")
+                                toast("Pro controls could not be applied: ${error.message ?: "camera error"}")
                             }
                         }
                         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                             try {
-                                // Use the camera instance this dialog was opened for.
-                                // A camera switch or lifecycle stop can clear the
-                                // Activity field while this dialog is still visible.
                                 if (camera !== activeCamera || isFinishing || isDestroyed) {
                                     toast("Camera changed before AUTO could be restored. Reopen Pro Camera and try again.")
                                     return@setOnClickListener
@@ -1526,7 +1629,6 @@ class MainActivity : ComponentActivity() {
             toast("Pro Camera unavailable: ${error.message ?: "camera error"}")
         }
     }
-
 
     /**
      * Shareable read-only Camera2 diagnostics for all rear lenses. This
