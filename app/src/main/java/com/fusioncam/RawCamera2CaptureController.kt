@@ -52,6 +52,9 @@ internal class RawCamera2CaptureController(
     private val thread = HandlerThread("FusionCam-RAW").apply { start() }
     private val handler = Handler(thread.looper)
     private val closed = AtomicBoolean(false)
+    private val closeLock = Any()
+    private val closeCallbacks = mutableListOf<() -> Unit>()
+    private var closeFinished = false
 
     @Volatile private var device: CameraDevice? = null
     @Volatile private var session: CameraCaptureSession? = null
