@@ -131,4 +131,73 @@ class RawSensorDisplayRendererTest {
         }
     }
 
+
+    @Test
+    fun rowStreamingRendererMatchesFullFrameRendererWithColourMetadata() {
+        val width = 4
+        val height = 4
+        val bytes = ByteArray(width * height * 2)
+        for (pixel in 0 until width * height) {
+            val sample = 2048
+            bytes[pixel * 2] = (sample and 0xff).toByte()
+            bytes[pixel * 2 + 1] = (sample shr 8).toByte()
+        }
+        val format = RawSensorFormat(
+            pixelArrayWidth = width,
+            pixelArrayHeight = height,
+            activeArrayLeft = 0,
+            activeArrayTop = 0,
+            activeArrayRight = width,
+            activeArrayBottom = height,
+            colorFilterArrangement = android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+            blackLevelOffsets = listOf(0, 0, 0, 0),
+            whiteLevel = 4095,
+            rawOutputWidth = width,
+            rawOutputHeight = height
+        )
+        val frame = RawVideoFrameBuffer.Frame(
+            timestampNs = 1L,
+            data = bytes,
+            width = width,
+            height = height,
+            rowStride = width * 2,
+            pixelStride = 2,
+            sensorFormat = format
+        )
+        val metadata = RawCaptureMetadata(
+            sensorTimestampNs = 1L,
+            exposureTimeNs = null,
+            sensitivityIso = null,
+            frameDurationNs = null,
+            rollingShutterSkewNs = null,
+            aperture = null,
+            focalLengthMm = null,
+            aeState = null,
+            afState = null,
+            awbState = null,
+            colorCorrectionGains = listOf(1.8f, 1f, 1.2f, 1.4f),
+            colorCorrectionTransform = listOf(
+                1.1f, 0.05f, 0f,
+                0f, 0.95f, 0.05f,
+                0.02f, 0f, 1.05f
+            )
+        )
+        val demosaicer = RawSensorDemosaicer(
+            RawSensorMosaicReader(frame.copy(captureMetadata = metadata))
+        )
+
+        val expected = RawSensorDisplayRenderer.renderArgb(
+            demosaicer.demosaic(),
+            exposureCompensationEv = 0.5f,
+            metadata = metadata
+        )
+        val actual = RawSensorDisplayRenderer.renderArgb(
+            demosaicer,
+            exposureCompensationEv = 0.5f,
+            metadata = metadata
+        )
+
+        assertArrayEquals(expected, actual)
+    }
+
 }
