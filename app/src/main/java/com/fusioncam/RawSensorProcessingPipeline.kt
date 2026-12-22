@@ -9,13 +9,10 @@ package com.fusioncam
  * replace the existing DNG + JPEG capture workflow.
  */
 internal object RawSensorProcessingPipeline {
-    // The full-resolution float RGB intermediate plus the final ARGB array
-    // need roughly 16 bytes per pixel, excluding the input RAW frame and row
-    // cache. Bound this experimental CPU path so a large sensor mode cannot
-    // unexpectedly allocate hundreds of megabytes on the target phone.
-    internal const val MAX_PROCESSING_PIXELS = 4_000_000L
-    // Includes the already-staged RAW bytes, interleaved float RGB output,
-    // final ARGB output, and the demosaicer's five-row float cache.
+    // Streaming demosaic avoids the former full-frame FloatArray. The budget
+    // covers staged RAW bytes, final ARGB pixels, the five-row mosaic cache,
+    // and one reusable RGB row. Keep a pixel ceiling as a second guard.
+    internal const val MAX_PROCESSING_PIXELS = 12_000_000L
     internal const val MAX_ESTIMATED_WORKING_SET_BYTES = 96L * 1024L * 1024L
 
     /**
@@ -31,12 +28,12 @@ internal object RawSensorProcessingPipeline {
         val pixels = width.toLong() * height.toLong()
         if (pixels > MAX_PROCESSING_PIXELS) return Long.MAX_VALUE
         val rowCacheHeight = minOf(height, 5).toLong()
-        val rgbBytes = pixels * 3L * Float.SIZE_BYTES
+        val rgbRowBytes = width.toLong() * 3L * Float.SIZE_BYTES
         val argbBytes = pixels * Int.SIZE_BYTES
         val rowCacheBytes = width.toLong() * rowCacheHeight * Float.SIZE_BYTES
         val fixedAndInputBytes = inputBytes.toLong()
         // The pixel budget above makes the following products safely fit Long.
-        return rgbBytes + argbBytes + rowCacheBytes + fixedAndInputBytes
+        return rgbRowBytes + argbBytes + rowCacheBytes + fixedAndInputBytes
     }
 
     fun renderDisplayArgb(
@@ -60,12 +57,12 @@ internal object RawSensorProcessingPipeline {
                 "$MAX_ESTIMATED_WORKING_SET_BYTES bytes."
         }
         val mosaic = RawSensorMosaicReader(frame)
-        val linearRgb = RawSensorDemosaicer(mosaic).demosaic()
-        // Apply white balance, the colour matrix, exposure and tone mapping
-        // directly while producing ARGB output. Avoid a second full-frame
-        // FloatArray: on a 4 MP frame that would otherwise cost another 48 MB.
+        val demosaicer = RawSensorDemosaicer(mosaic)
+        // Demosaic and colour-correct one row at a time. This removes the
+        // full-frame FloatArray intermediate and permits higher-resolution
+        // RAW still processing within the same bounded working-set budget.
         return RawSensorDisplayRenderer.renderArgb(
-            linearRgb,
+            demosaicer,
             exposureCompensationEv,
             frame.captureMetadata
         )
