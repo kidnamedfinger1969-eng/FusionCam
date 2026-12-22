@@ -60,7 +60,7 @@ internal class RawSensorMosaicReader(
         for (position in 0 until 4) {
             val x = position and 1
             val y = position shr 1
-            val channel = when (colorAt(x, y)) {
+            val channel = when (siteColorAtParity(x, y)) {
                 SiteColor.RED -> 0
                 SiteColor.GREEN -> if (y == 0) 1 else 2
                 SiteColor.BLUE -> 3
@@ -156,6 +156,11 @@ internal class RawSensorMosaicReader(
         require(x in 0 until frame.width && y in 0 until frame.height) {
             "RAW pixel coordinate is outside the frame."
         }
+        return siteColorAtParity(x, y)
+    }
+
+    /** Resolves a CFA site from parity alone, including positions outside tiny test frames. */
+    private fun siteColorAtParity(x: Int, y: Int): SiteColor {
         val arrangement = frame.sensorFormat!!.colorFilterArrangement
         val evenX = x and 1 == 0
         val evenY = y and 1 == 0
