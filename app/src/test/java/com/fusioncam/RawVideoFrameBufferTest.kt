@@ -247,6 +247,24 @@ class RawVideoFrameBufferTest {
     }
 
     @Test
+    fun rejectsOneBytePixelStrideForRawSensorFrames() {
+        val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 16)
+        assertFalse(
+            buffer.offerOwned(
+                timestampNs = 11L,
+                ownedBytes = ByteArray(4),
+                width = 2,
+                height = 2,
+                rowStride = 2,
+                pixelStride = 1
+            )
+        )
+        assertEquals(1L, buffer.stats().rejectedFrames)
+        assertEquals(0, buffer.stats().queuedFrames)
+        buffer.close()
+    }
+
+    @Test
     fun acceptsMetadataFreeFramesForGenericBufferUsers() {
         val buffer = RawVideoFrameBuffer(maxFrames = 1, maxBytes = 8)
         assertTrue(buffer.offer(1L, byteArrayOf(1, 2, 3)))
