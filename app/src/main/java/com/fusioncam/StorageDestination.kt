@@ -252,7 +252,8 @@ internal fun isVerifiedCaptureCopy(
 ): Boolean {
     if (copiedBytes <= 0L) return false
     if (expectedBytes >= 0L && copiedBytes != expectedBytes) return false
-    return reportedDestinationBytes <= 0L || reportedDestinationBytes == copiedBytes
+    if (reportedDestinationBytes == 0L) return false
+    return reportedDestinationBytes < 0L || reportedDestinationBytes == copiedBytes
 }
 
 
