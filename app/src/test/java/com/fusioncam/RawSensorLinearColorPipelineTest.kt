@@ -102,4 +102,37 @@ class RawSensorLinearColorPipelineTest {
         )
         assertSame(source, result)
     }
+
+    @Test
+    fun singularHalMatrixIsIgnoredInsteadOfCollapsingColourChannels() {
+        val source = image()
+        val singular = listOf(
+            1f, 2f, 3f,
+            2f, 4f, 6f,
+            0f, 0f, 0f
+        )
+        val result = RawSensorLinearColorPipeline.applyIfAvailable(
+            source,
+            metadata(gains = listOf(1f, 1f, 1f, 1f), transform = singular)
+        )
+        assertSame(source, result)
+    }
+
+    @Test
+    fun validMatrixWithLargeFiniteCoefficientsIsValidatedWithoutOverflow() {
+        val source = image()
+        val largeInvertible = listOf(
+            1e30f, 0f, 0f,
+            0f, 2e30f, 0f,
+            0f, 0f, 3e30f
+        )
+        val result = RawSensorLinearColorPipeline.applyIfAvailable(
+            source,
+            metadata(gains = null, transform = largeInvertible)
+        )
+        // The matrix remains usable; the transform must not be discarded
+        // merely because an unscaled determinant would overflow Float.
+        assertArrayEquals(FloatArray(source.pixels.size), result.pixels, 0f)
+    }
+
 }
