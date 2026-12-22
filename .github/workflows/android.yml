@@ -9,7 +9,7 @@ permissions:
 # not leave several identical Android test jobs competing for GitHub runners.
 concurrency:
   group: fusioncam-android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
