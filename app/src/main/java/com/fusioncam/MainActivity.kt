@@ -2224,22 +2224,29 @@ class MainActivity : ComponentActivity() {
             val manager = getSystemService(CAMERA_SERVICE) as CameraManager
             // Camera ID order is vendor-defined. Prefer the rear RAW sensor with
             // the largest advertised output rather than blindly taking the first.
-            val candidates = manager.cameraIdList.map { id ->
-                val chars = manager.getCameraCharacteristics(id)
-                val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
-                    CameraCharacteristics.LENS_FACING_BACK
-                val hasRawCapability = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
-                    ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
-                val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                    ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
-                    ?.toList()
-                    .orEmpty()
-                RearRawCameraCandidate(
-                    cameraId = id,
-                    isRearCamera = isRear,
-                    rawCapabilityAdvertised = hasRawCapability,
-                    rawSizes = sizes.map { RawCameraOutputSize(it.width, it.height) }
-                )
+            var cameraQueryFailures = 0
+            val candidates = manager.cameraIdList.mapNotNull { id ->
+                try {
+                    val chars = manager.getCameraCharacteristics(id)
+                    val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
+                        CameraCharacteristics.LENS_FACING_BACK
+                    val hasRawCapability = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                        ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
+                    val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                        ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                        ?.toList()
+                        .orEmpty()
+                    RearRawCameraCandidate(
+                        cameraId = id,
+                        isRearCamera = isRear,
+                        rawCapabilityAdvertised = hasRawCapability,
+                        rawSizes = sizes.map { RawCameraOutputSize(it.width, it.height) }
+                    )
+                } catch (_: Exception) {
+                    // One inaccessible camera ID must not hide a usable rear RAW camera.
+                    cameraQueryFailures++
+                    null
+                }
             }
             val selectedCamera = CameraRawSupport.selectBestRearRawCamera(candidates)
 
@@ -2251,14 +2258,19 @@ class MainActivity : ComponentActivity() {
                     }.getOrNull()
                 }.orEmpty()
                 val report = buildRearCameraCapabilityReport(manager, activeCameraId)
+                val availabilityMessage = if (cameraQueryFailures > 0) {
+                    "FusionCam could not inspect every Camera2 ID ($cameraQueryFailures query failure(s)), so RAW availability is unconfirmed. No usable rear RAW_SENSOR path was found among the cameras that could be inspected."
+                } else {
+                    "Android does not currently advertise a rear camera with usable RAW_SENSOR output sizes."
+                }
                 val reportView = TextView(this).apply {
-                    text = "Android does not currently advertise a rear camera with usable RAW_SENSOR output sizes. FusionCam cannot create genuine DNG files from processed JPEG images.\n\n$report"
+                    text = "$availabilityMessage\n\nFusionCam cannot create genuine DNG files from processed JPEG images.\n\n$report"
                     textSize = 12f
                     setTextColor(Color.WHITE)
                     setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
                 }
                 AlertDialog.Builder(this)
-                    .setTitle("RAW / DNG unavailable · diagnostics")
+                    .setTitle(if (cameraQueryFailures > 0) "RAW / DNG · check required" else "RAW / DNG unavailable · diagnostics")
                     .setView(ScrollView(this).apply { addView(reportView) })
                     .setNeutralButton("COPY REPORT", null)
                     .setPositiveButton("CLOSE", null)
@@ -2530,57 +2542,85 @@ class MainActivity : ComponentActivity() {
                 appendLine("Each entry is a separate Camera2 camera ID.")
                 appendLine()
 
-                var rawCameraCount = 0
-                var rawSizeCount = 0
+                var rearRawCameraCount = 0
+                var rearRawSizeCount = 0
+                var frontRawCameraCount = 0
+                var frontRawSizeCount = 0
+                var queryFailureCount = 0
+                var inspectedCameraCount = 0
 
                 manager.cameraIdList.forEach { cameraId ->
-                    val chars = manager.getCameraCharacteristics(cameraId)
-                    val facing = when (chars.get(CameraCharacteristics.LENS_FACING)) {
-                        CameraCharacteristics.LENS_FACING_BACK -> "Rear"
-                        CameraCharacteristics.LENS_FACING_FRONT -> "Front"
-                        CameraCharacteristics.LENS_FACING_EXTERNAL -> "External"
-                        else -> "Unknown"
-                    }
-                    val capabilities = chars.get(
-                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
-                    )?.toSet().orEmpty()
-                    val advertisesRaw = capabilities.contains(
-                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW
-                    )
-                    val streamMap = chars.get(
-                        CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
-                    )
-                    val rawSizes = if (advertisesRaw && streamMap != null) {
-                        streamMap.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
-                            ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
-                            .orEmpty()
-                    } else {
-                        emptyList()
-                    }
-                    val maxRawStreams = chars.get(
-                        CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_RAW
-                    )
-                    val pixelArray = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+                    try {
+                        val chars = manager.getCameraCharacteristics(cameraId)
+                        inspectedCameraCount++
+                        val lensFacing = chars.get(CameraCharacteristics.LENS_FACING)
+                        val facing = when (lensFacing) {
+                            CameraCharacteristics.LENS_FACING_BACK -> "Rear"
+                            CameraCharacteristics.LENS_FACING_FRONT -> "Front"
+                            CameraCharacteristics.LENS_FACING_EXTERNAL -> "External"
+                            else -> "Unknown"
+                        }
+                        val capabilities = chars.get(
+                            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                        )?.toSet().orEmpty()
+                        val advertisesRaw = capabilities.contains(
+                            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW
+                        )
+                        val streamMap = chars.get(
+                            CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
+                        )
+                        val rawSizes = if (advertisesRaw && streamMap != null) {
+                            streamMap.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                                ?.filter { it.width > 0 && it.height > 0 }
+                                ?.distinctBy { it.width to it.height }
+                                ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
+                                .orEmpty()
+                        } else {
+                            emptyList()
+                        }
+                        val maxRawStreams = chars.get(
+                            CameraCharacteristics.REQUEST_MAX_NUM_OUTPUT_RAW
+                        )
+                        val pixelArray = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
 
-                    if (advertisesRaw && rawSizes.isNotEmpty()) rawCameraCount++
-                    rawSizeCount += rawSizes.size
+                        if (advertisesRaw && rawSizes.isNotEmpty()) {
+                            when (lensFacing) {
+                                CameraCharacteristics.LENS_FACING_BACK -> {
+                                    rearRawCameraCount++
+                                    rearRawSizeCount += rawSizes.size
+                                }
+                                CameraCharacteristics.LENS_FACING_FRONT -> {
+                                    frontRawCameraCount++
+                                    frontRawSizeCount += rawSizes.size
+                                }
+                            }
+                        }
 
-                    appendLine("$facing camera · ID $cameraId")
-                    appendLine("RAW capability: " + if (advertisesRaw) "Advertised" else "Not advertised")
-                    appendLine("RAW output sizes: " + if (rawSizes.isEmpty()) {
-                        "None reported"
-                    } else {
-                        rawSizes.joinToString { "${it.width}×${it.height}" }
-                    })
-                    appendLine("Maximum simultaneous RAW streams: ${maxRawStreams ?: "Not reported"}")
-                    appendLine("Sensor pixel array: " + (pixelArray?.let { "${it.width}×${it.height}" } ?: "Not reported"))
-                    appendLine()
+                        appendLine("$facing camera · ID $cameraId")
+                        appendLine("RAW capability: " + if (advertisesRaw) "Advertised" else "Not advertised")
+                        appendLine("RAW output sizes: " + if (rawSizes.isEmpty()) {
+                            "None reported"
+                        } else {
+                            rawSizes.joinToString { "${it.width}×${it.height}" }
+                        })
+                        appendLine("Maximum simultaneous RAW streams: ${maxRawStreams ?: "Not reported"}")
+                        appendLine("Sensor pixel array: " + (pixelArray?.let { "${it.width}×${it.height}" } ?: "Not reported"))
+                        appendLine()
+                    } catch (error: Exception) {
+                        queryFailureCount++
+                        appendLine("Camera ID $cameraId: inspection failed (${error.javaClass.simpleName})")
+                        appendLine()
+                    }
                 }
 
                 appendLine("SUMMARY")
-                appendLine("Camera IDs inspected: ${manager.cameraIdList.size}")
-                appendLine("Cameras advertising RAW with at least one RAW_SENSOR size: $rawCameraCount")
-                appendLine("RAW_SENSOR size entries found: $rawSizeCount")
+                appendLine("Camera IDs reported by Android: ${manager.cameraIdList.size}")
+                appendLine("Camera IDs inspected successfully: $inspectedCameraCount")
+                appendLine("Rear cameras advertising usable RAW_SENSOR output: $rearRawCameraCount")
+                appendLine("Rear RAW_SENSOR size entries: $rearRawSizeCount")
+                appendLine("Front cameras advertising RAW_SENSOR output (not used by FusionCam): $frontRawCameraCount")
+                appendLine("Front RAW_SENSOR size entries: $frontRawSizeCount")
+                appendLine("Camera inspection failures: $queryFailureCount")
                 appendLine()
                 appendLine("This is a capability inventory, not a successful capture test.")
                 append("FusionCam includes a Camera2 RAW_SENSOR capture path with timestamp-matched DNG writing, selectable advertised RAW sizes, and automatic-exposure compensation. Hardware capture and DNG output still require physical-device validation. ProRes RAW is a separate video format and is not created by this still-photo pipeline.")
