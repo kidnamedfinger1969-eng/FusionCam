@@ -51,6 +51,14 @@ class RawSensorFormatTest {
     }
 
     @Test
+    fun rejectsRawOutputLargerThanPhysicalPixelArray() {
+        assertFalse(validFormat().copy(rawOutputWidth = 4_033).isStructurallyValid())
+        assertFalse(validFormat().copy(rawOutputHeight = 3_025).isStructurallyValid())
+        // Smaller RAW stream sizes are valid for binned/cropped modes.
+        assertTrue(validFormat().copy(rawOutputWidth = 2_016, rawOutputHeight = 1_512).isStructurallyValid())
+    }
+
+    @Test
     fun rejectsPartialOrOutOfBoundsActiveArray() {
         assertFalse(validFormat().copy(activeArrayRight = null).isStructurallyValid())
         assertFalse(validFormat().copy(activeArrayRight = 4_100).isStructurallyValid())
