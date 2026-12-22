@@ -43,7 +43,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - Pro Camera manual controls and RAW/DNG are separate features. The new metadata join is groundwork only; ProRes/ProRes RAW video is not implemented or claimed.
 
 ## Build
-Pushes to `main` trigger the GitHub Actions Android build workflow. The debug APK is uploaded as a workflow artifact.
+Pushes to `main` trigger the GitHub Actions Android build workflow. The workflow runs the JVM unit tests first, then builds the debug APK. It uploads the test reports and APK as separate workflow artifacts and publishes the APK as the `app-debug.apk` asset on the `dev-build` prerelease. This is a development/debug build, not a signed production release. A successful CI build verifies compilation and unit tests only; it does not verify camera HAL behavior, sustained performance, or image quality on a physical phone.
 
 ## Device
 Target testing device: Samsung Galaxy A54. Camera capabilities are queried at runtime; actual resolutions, frame rates, RAW formats, and vendor extensions depend on the device firmware and active camera.
