@@ -49,4 +49,42 @@ class RawSensorImageAdapterTest {
         assertNull(RawSensorImageAdapter.matchMetadata(200L, earlier))
         assertEquals(200L, RawSensorImageAdapter.matchMetadata(200L, later)?.sensorTimestampNs)
     }
+    @Test
+    fun acceptsPaddedRowsWithoutRequiringPaddingAfterFinalRow() {
+        assertEquals(true, isValidRawPlaneLayout(
+            width = 4, height = 3, rowStride = 12, pixelStride = 2,
+            bufferBytes = 12 * 2 + 8
+        ))
+    }
+
+    @Test
+    fun rejectsBufferMissingFinalRawSample() {
+        assertEquals(false, isValidRawPlaneLayout(
+            width = 4, height = 3, rowStride = 12, pixelStride = 2,
+            bufferBytes = 12 * 2 + 7
+        ))
+    }
+
+    @Test
+    fun rejectsRowsTooShortForPixelStride() {
+        assertEquals(false, isValidRawPlaneLayout(
+            width = 4, height = 2, rowStride = 7, pixelStride = 2,
+            bufferBytes = 32
+        ))
+    }
+
+    @Test
+    fun rejectsInvalidDimensionsAndPixelStrides() {
+        assertEquals(false, isValidRawPlaneLayout(0, 2, 8, 2, 16))
+        assertEquals(false, isValidRawPlaneLayout(2, -1, 8, 2, 16))
+        assertEquals(false, isValidRawPlaneLayout(2, 2, 8, 1, 16))
+    }
+
+    @Test
+    fun usesWideArithmeticForLargePlaneDimensions() {
+        assertEquals(false, isValidRawPlaneLayout(
+            Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE, 2, Int.MAX_VALUE
+        ))
+    }
+
 }
