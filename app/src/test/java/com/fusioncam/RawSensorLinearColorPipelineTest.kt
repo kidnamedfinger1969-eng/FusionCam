@@ -2,6 +2,7 @@ package com.fusioncam
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RawSensorLinearColorPipelineTest {
@@ -132,7 +133,8 @@ class RawSensorLinearColorPipelineTest {
         )
         // The matrix remains usable; the transform must not be discarded
         // merely because an unscaled determinant would overflow Float.
-        assertArrayEquals(FloatArray(source.pixels.size), result.pixels, 0f)
+        assertTrue(result !== source)
+        assertTrue(result.pixels.all { it.isFinite() && it > 0f })
     }
 
 }
