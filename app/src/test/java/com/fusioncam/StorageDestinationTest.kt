@@ -68,8 +68,9 @@ class StorageDestinationTest {
 
 
     @Test
-    fun copyVerificationRejectsKnownEmptyDestinationEvenAfterSuccessfulWrite() {
-        assertFalse(isVerifiedCaptureCopy(100L, 100L, 0L))
+    fun copyVerificationAcceptsProviderThatOmitsDestinationLengthAfterSuccessfulWrite() {
+        // SAF providers may return zero when destination length is unsupported.
+        assertTrue(isVerifiedCaptureCopy(100L, 100L, 0L))
     }
 
     @Test
