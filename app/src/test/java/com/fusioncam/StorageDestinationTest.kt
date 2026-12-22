@@ -66,6 +66,12 @@ class StorageDestinationTest {
         assertFalse(isVerifiedCaptureCopy(100L, 100L, 99L))
     }
 
+
+    @Test
+    fun copyVerificationRejectsKnownEmptyDestinationEvenAfterSuccessfulWrite() {
+        assertFalse(isVerifiedCaptureCopy(100L, 100L, 0L))
+    }
+
     @Test
     fun copyVerificationAcceptsExactTransfer() {
         assertTrue(isVerifiedCaptureCopy(100L, 100L, 100L))
