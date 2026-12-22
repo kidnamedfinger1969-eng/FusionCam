@@ -201,6 +201,7 @@ class MainActivity : ComponentActivity() {
         zoomRatio = prefs.getFloat("zoom_ratio", 1f).coerceIn(0.5f, 20f)
 
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
+        modeButton.contentDescription = if (videoMode) "Video mode. Double tap to switch to photo mode." else "Photo mode. Double tap to switch to video mode."
         setRecordingVisual(false)
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
@@ -327,8 +328,10 @@ class MainActivity : ComponentActivity() {
         panel.addView(zoomScroll, LinearLayout.LayoutParams(-1, dp(38)))
         zoomLabel = text("1.0×", 12f, Color.WHITE)
         zoomLabel.alpha = 0.9f
+        zoomLabel.contentDescription = "Current camera zoom: 1 times"
         panel.addView(zoomLabel)
         zoomSeekBar = SeekBar(this).apply {
+            contentDescription = "Camera zoom control. Swipe to adjust zoom."
             max = 1000
             progress = 0
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -346,8 +349,10 @@ class MainActivity : ComponentActivity() {
         panel.addView(zoomSeekBar, LinearLayout.LayoutParams(-1, dp(26)))
 
         exposureLabel = text("EXPOSURE  0.0 EV", 11f, Color.LTGRAY)
+        exposureLabel.contentDescription = "Exposure compensation: zero EV"
         panel.addView(exposureLabel)
         exposureSeekBar = SeekBar(this).apply {
+            contentDescription = "Exposure compensation control. Swipe to adjust exposure."
             max = 12
             progress = 6
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -452,6 +457,7 @@ class MainActivity : ComponentActivity() {
         }.let { view ->
             // Keep the existing Button reference used by mode switching.
             button("PHOTO") { toggleMode() }.apply {
+                contentDescription = "Photo mode. Double tap to switch to video mode."
                 textSize = 13f
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = dp(22).toFloat()
@@ -1004,6 +1010,7 @@ class MainActivity : ComponentActivity() {
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
         flashButton.text = if (videoMode) { if (flashOn) "TORCH ON" else "TORCH OFF" } else { if (flashOn) "FLASH ON" else "FLASH OFF" }
         modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
+        modeButton.contentDescription = if (videoMode) "Video mode. Double tap to switch to photo mode." else "Photo mode. Double tap to switch to video mode."
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
         videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
@@ -1291,6 +1298,8 @@ class MainActivity : ComponentActivity() {
         camera?.cameraControl?.setZoomRatio(zoomRatio)
         zoomSeekBar.progress = zoomRange.progressFor(zoomRatio)
         zoomLabel.text = String.format(Locale.US, "%.1f×", zoomRatio)
+        zoomLabel.contentDescription = "Current camera zoom: " + String.format(Locale.US, "%.1f", zoomRatio) + " times"
+        zoomSeekBar.contentDescription = "Camera zoom control. Current zoom " + String.format(Locale.US, "%.1f", zoomRatio) + " times. Swipe to adjust."
         updateZoomPresetSelection()
     }
 
@@ -1326,6 +1335,8 @@ class MainActivity : ComponentActivity() {
         val ev = exposureIndex * exposureStepEv
         val formatted = if (ev > 0f) "+%.1f".format(Locale.US, ev) else "%.1f".format(Locale.US, ev)
         exposureLabel.text = "EXPOSURE  $formatted EV"
+        exposureLabel.contentDescription = "Exposure compensation: $formatted EV"
+        exposureSeekBar.contentDescription = "Exposure compensation control. Current value $formatted EV. Swipe to adjust."
     }
 
     /**
