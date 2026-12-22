@@ -1198,13 +1198,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         flashOn = !flashOn
-        flashButton.text = if (videoMode) { if (flashOn) "TORCH ON" else "TORCH OFF" } else { if (flashOn) "FLASH ON" else "FLASH OFF" }
-        flashButton.contentDescription = when {
-            videoMode && flashOn -> "Turn torch off"
-            videoMode -> "Turn torch on"
-            flashOn -> "Turn flash off"
-            else -> "Turn flash on"
-        }
+        updateFlashButtonState(hasFlashOverride = true)
         imageCapture?.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
     }
