@@ -112,8 +112,14 @@ internal object GeneralPhotoProcessor {
             if (!renderEnhancedJpeg(original, rendered, normalizeJpegQuality(outputQuality))) return false
             original.copyTo(backup, overwrite = true)
             try {
-                val output = resolver.openOutputStream(uri, "wt") ?: return false
-                output.use { stream -> rendered.inputStream().use { it.copyTo(stream) } }
+                val copiedBytes = resolver.openOutputStream(uri, "wt")?.use { destination ->
+                    rendered.inputStream().use { source -> source.copyTo(destination) }
+                } ?: throw java.io.IOException("Could not open the photo replacement stream.")
+                val reportedBytes = resolver.openAssetFileDescriptor(uri, "r")
+                    ?.use { descriptor -> descriptor.length } ?: -1L
+                if (!isVerifiedCaptureCopy(copiedBytes, rendered.length(), reportedBytes)) {
+                    throw java.io.IOException("The enhanced photo replacement was incomplete.")
+                }
                 true
             } catch (_: Exception) {
                 // Best-effort rollback protects the captured JPEG on provider errors.
