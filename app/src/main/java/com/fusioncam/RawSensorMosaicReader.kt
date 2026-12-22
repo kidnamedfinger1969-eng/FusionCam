@@ -33,6 +33,60 @@ internal class RawSensorMosaicReader(
     val width: Int get() = frame.width
     val height: Int get() = frame.height
 
+    private data class Calibration(
+        val blackByPosition: FloatArray,
+        val whiteByPosition: FloatArray
+    )
+
+    // Calibration is constant for one captured frame. Resolve it once rather
+    // than re-reading metadata lists and branching on CFA colour for every
+    // sensor sample in the multi-megapixel demosaicing loop.
+    private val cachedCalibration: Calibration? = buildCalibration()
+
+    private fun buildCalibration(): Calibration? {
+        val arrangement = frame.sensorFormat?.colorFilterArrangement ?: return null
+        if (arrangement !in setOf(
+                CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB,
+                CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG,
+                CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG,
+                CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR
+            )
+        ) return null
+
+        val metadata = frame.captureMetadata
+        val format = frame.sensorFormat ?: return null
+        val blackLevels = FloatArray(4)
+        val whiteLevels = FloatArray(4)
+        for (position in 0 until 4) {
+            val x = position and 1
+            val y = position shr 1
+            val channel = when (colorAt(x, y)) {
+                SiteColor.RED -> 0
+                SiteColor.GREEN -> if (y == 0) 1 else 2
+                SiteColor.BLUE -> 3
+            }
+            val dynamicBlack = metadata?.dynamicBlackLevel
+                ?.takeIf { it.size == 4 }
+                ?.get(channel)
+                ?.takeIf { it.isFinite() && it >= 0f }
+            val staticBlack = format.blackLevelOffsets
+                .takeIf { it.size == 4 }
+                ?.get(position)
+                ?.toFloat()
+                ?.takeIf { it.isFinite() && it >= 0f }
+            val black = dynamicBlack ?: staticBlack ?: return null
+
+            val dynamicWhite = metadata?.dynamicWhiteLevel?.toFloat()
+                ?.takeIf { it.isFinite() && it > 0f && it > black }
+            val staticWhite = format.whiteLevel.toFloat()
+                .takeIf { it.isFinite() && it > 0f && it > black }
+            val white = dynamicWhite ?: staticWhite ?: return null
+            blackLevels[position] = black
+            whiteLevels[position] = white
+        }
+        return Calibration(blackLevels, whiteLevels)
+    }
+
     /** Returns the unsigned 16-bit sensor code at the requested pixel. */
     fun sampleAt(x: Int, y: Int): Int {
         require(x in 0 until frame.width && y in 0 until frame.height) {
@@ -54,6 +108,12 @@ internal class RawSensorMosaicReader(
      */
     fun normalizedSampleAt(x: Int, y: Int): Float {
         val sample = sampleAt(x, y).toFloat()
+        val position = (y and 1) * 2 + (x and 1)
+        cachedCalibration?.let { calibration ->
+            return ((sample - calibration.blackByPosition[position]) /
+                (calibration.whiteByPosition[position] - calibration.blackByPosition[position]))
+                .coerceIn(0f, 1f)
+        }
         val channel = dynamicBlackLevelChannelAt(x, y)
         val metadata = frame.captureMetadata
         // SENSOR_BLACK_LEVEL_PATTERN is a 2x2 positional pattern, not the
