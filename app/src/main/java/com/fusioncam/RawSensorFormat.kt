@@ -25,6 +25,41 @@ internal data class RawSensorFormat(
     val rawOutputWidth: Int,
     val rawOutputHeight: Int
 ) {
+    /**
+     * Checks the static descriptor before a RAW consumer uses it for mosaic
+     * addressing. Optional HAL fields may be absent, but supplied geometry
+     * and calibration values must be internally consistent.
+     */
+    fun isStructurallyValid(): Boolean {
+        if (rawOutputWidth <= 0 || rawOutputHeight <= 0) return false
+
+        if ((pixelArrayWidth == null) != (pixelArrayHeight == null)) return false
+        if (pixelArrayWidth != null && (pixelArrayWidth <= 0 || pixelArrayHeight!! <= 0)) {
+            return false
+        }
+
+        val activeValues = listOf(
+            activeArrayLeft, activeArrayTop, activeArrayRight, activeArrayBottom
+        )
+        if (activeValues.any { it != null } && activeValues.any { it == null }) return false
+        if (activeArrayLeft != null) {
+            val left = activeArrayLeft!!
+            val top = activeArrayTop!!
+            val right = activeArrayRight!!
+            val bottom = activeArrayBottom!!
+            if (left < 0 || top < 0 || right <= left || bottom <= top) return false
+            if (pixelArrayWidth != null &&
+                (right > pixelArrayWidth || bottom > pixelArrayHeight!!)
+            ) return false
+        }
+
+        if (blackLevelOffsets != null &&
+            (blackLevelOffsets.size != 4 || blackLevelOffsets.any { it < 0 })
+        ) return false
+        if (whiteLevel != null && whiteLevel <= 0) return false
+        return true
+    }
+
     companion object {
         fun from(characteristics: CameraCharacteristics, rawOutputSize: Size): RawSensorFormat {
             val pixelArray = characteristics.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
