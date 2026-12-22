@@ -258,6 +258,19 @@ class RawSensorProcessingPipelineTest {
         val correctedRed = (corrected[0] ushr 16) and 0xFF
         val correctedGreen = (corrected[0] ushr 8) and 0xFF
         assertTrue("The frame's red/green transform should swap the brighter channels.", correctedGreen > correctedRed)
+
+        // Exercise the row-streamed production path with the same per-frame
+        // metadata and exposure as the full-frame reference implementation.
+        // This catches differences in white balance, colour correction, and
+        // exposure handling without requiring a full-resolution test fixture.
+        val demosaicer = RawSensorDemosaicer(RawSensorMosaicReader(correctedFrame))
+        val reference = RawSensorDisplayRenderer.renderArgb(
+            demosaicer.demosaic(), exposureCompensationEv = 1.25f, metadata = metadata
+        )
+        val streamed = RawSensorDisplayRenderer.renderArgb(
+            demosaicer, exposureCompensationEv = 1.25f, metadata = metadata
+        )
+        assertArrayEquals(reference, streamed)
     }
 
     @Test
