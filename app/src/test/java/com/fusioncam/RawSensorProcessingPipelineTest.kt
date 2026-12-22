@@ -392,7 +392,7 @@ class RawSensorProcessingPipelineTest {
     fun thumbnailBudgetCountsBoundedOutputInsteadOfFullResolutionArgb() {
         // A padded 12 MP RAW input can exceed the full-frame render budget
         // even though its 2048px thumbnail remains within the same limit.
-        val inputBytes = 50_000_000
+        val inputBytes = 60_000_000
         val fullResolutionEstimate =
             RawSensorProcessingPipeline.estimatePeakWorkingSetBytes(
                 width = 4_000,
