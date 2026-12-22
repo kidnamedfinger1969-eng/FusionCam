@@ -1496,10 +1496,10 @@ class MainActivity : ComponentActivity() {
      */
     private fun buildRearCameraCapabilityReport(manager: CameraManager, activeCameraId: String): String {
         val output = StringBuilder()
-        output.append("FusionCam Camera2 capability report\\n")
-        output.append("Active preview camera: ").append(activeCameraId).append("\\n")
-        output.append("Android API: ").append(Build.VERSION.SDK_INT).append("\\n")
-        output.append("This report includes logical cameras and their advertised physical sensors.\\n\\n")
+        output.append("FusionCam Camera2 capability report\n")
+        output.append("Active preview camera: ").append(activeCameraId).append("\n")
+        output.append("Android API: ").append(Build.VERSION.SDK_INT).append("\n")
+        output.append("This report includes logical cameras and their advertised physical sensors.\n\n")
 
         fun appendCameraDetails(id: String, label: String, chars: CameraCharacteristics) {
             val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
@@ -1517,16 +1517,16 @@ class MainActivity : ComponentActivity() {
                 ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
                 ?.joinToString { "${it.width}x${it.height}" }.orEmpty().ifEmpty { "none" }
             output.append(label).append(": ").append(id)
-                .append(if (id == activeCameraId) " [ACTIVE PREVIEW]" else "").append("\\n")
-            output.append("Hardware level: ").append(level).append("\\n")
+                .append(if (id == activeCameraId) " [ACTIVE PREVIEW]" else "").append("\n")
+            output.append("Hardware level: ").append(level).append("\n")
             output.append("MANUAL_SENSOR: ").append(caps.contains(
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)).append("\\n")
+                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)).append("\n")
             output.append("RAW capability: ").append(caps.contains(
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)).append("\\n")
-            output.append("ISO range: ").append(iso?.let { "${it.lower}–${it.upper}" } ?: "not advertised").append("\\n")
+                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)).append("\n")
+            output.append("ISO range: ").append(iso?.let { "${it.lower}–${it.upper}" } ?: "not advertised").append("\n")
             output.append("Exposure range (ns): ").append(
-                exposure?.let { "${it.lower}–${it.upper}" } ?: "not advertised").append("\\n")
-            output.append("RAW_SENSOR sizes: ").append(rawSizes).append("\\n")
+                exposure?.let { "${it.lower}–${it.upper}" } ?: "not advertised").append("\n")
+            output.append("RAW_SENSOR sizes: ").append(rawSizes).append("\n")
         }
 
         for (id in manager.cameraIdList) {
@@ -1538,27 +1538,27 @@ class MainActivity : ComponentActivity() {
                     ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA) == true
                 val physicalIds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isLogicalMultiCamera) chars.physicalCameraIds else emptySet()
                 if (physicalIds.isNotEmpty()) {
-                    output.append("Physical sensors exposed by this logical camera:\\n")
+                    output.append("Physical sensors exposed by this logical camera:\n")
                     for (physicalId in physicalIds.sorted()) {
                         try {
                             val physical = manager.getCameraCharacteristics(physicalId)
                             appendCameraDetails(physicalId, "  Physical sensor", physical)
                         } catch (error: Exception) {
                             output.append("  Physical sensor ").append(physicalId)
-                                .append(": inspection failed (").append(error.javaClass.simpleName).append(")\\n")
+                                .append(": inspection failed (").append(error.javaClass.simpleName).append(")\n")
                         }
                     }
                 } else {
-                    output.append("Physical sensor IDs: not exposed through logical multi-camera metadata\\n")
+                    output.append("Physical sensor IDs: not exposed through logical multi-camera metadata\n")
                 }
-                output.append("\\n")
+                output.append("\n")
             } catch (error: Exception) {
                 output.append("Camera ID ").append(id).append(": inspection failed (")
-                    .append(error.javaClass.simpleName).append(")\\n\\n")
+                    .append(error.javaClass.simpleName).append(")\n\n")
             }
         }
-        output.append("Physical sensors are listed only when Android exposes their IDs to apps.\\n")
-        output.append("MANUAL_SENSOR and RAW_SENSOR output must be explicitly advertised; ISO/exposure ranges alone do not enable manual exposure.\\n")
+        output.append("Physical sensors are listed only when Android exposes their IDs to apps.\n")
+        output.append("MANUAL_SENSOR and RAW_SENSOR output must be explicitly advertised; ISO/exposure ranges alone do not enable manual exposure.\n")
         output.append("Advertised capabilities do not guarantee every capture combination will work.")
         return output.toString()
     }
