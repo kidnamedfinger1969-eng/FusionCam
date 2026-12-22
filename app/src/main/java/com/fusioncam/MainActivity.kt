@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AlertDialog
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureResult
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -1540,6 +1541,8 @@ class MainActivity : ComponentActivity() {
 
         fun appendCameraDetails(id: String, label: String, chars: CameraCharacteristics) {
             val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
+            val requestKeys = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_REQUEST_KEYS)?.toSet()
+            val resultKeys = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_RESULT_KEYS)?.toSet()
             val level = when (chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
                 CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
                 CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "LIMITED"
@@ -1550,6 +1553,22 @@ class MainActivity : ComponentActivity() {
             }
             val iso = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
             val exposure = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            val manualExposureRequestKeys = listOf(
+                "CONTROL_AE_MODE" to CaptureRequest.CONTROL_AE_MODE,
+                "SENSOR_SENSITIVITY" to CaptureRequest.SENSOR_SENSITIVITY,
+                "SENSOR_EXPOSURE_TIME" to CaptureRequest.SENSOR_EXPOSURE_TIME
+            )
+            val availableManualExposureRequests = manualExposureRequestKeys
+                .filter { (_, key) -> requestKeys?.contains(key) == true }
+                .map { it.first }
+            val sensorResultKeys = listOf(
+                "SENSOR_SENSITIVITY" to CaptureResult.SENSOR_SENSITIVITY,
+                "SENSOR_EXPOSURE_TIME" to CaptureResult.SENSOR_EXPOSURE_TIME,
+                "SENSOR_FRAME_DURATION" to CaptureResult.SENSOR_FRAME_DURATION
+            )
+            val availableSensorResults = sensorResultKeys
+                .filter { (_, key) -> resultKeys?.contains(key) == true }
+                .map { it.first }
             val rawSizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
                 ?.joinToString { "${it.width}x${it.height}" }.orEmpty().ifEmpty { "none" }
@@ -1558,6 +1577,17 @@ class MainActivity : ComponentActivity() {
             output.append("Hardware level: ").append(level).append("\n")
             output.append("MANUAL_SENSOR: ").append(caps.contains(
                 CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)).append("\n")
+            output.append("READ_SENSOR_SETTINGS: ").append(caps.contains(
+                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_READ_SENSOR_SETTINGS)).append("\n")
+            output.append("Manual exposure request keys: ").append(
+                if (requestKeys == null) "not reported" else availableManualExposureRequests.ifEmpty { listOf("none") }.joinToString()
+            ).append("\n")
+            output.append("Manual exposure request key set complete: ").append(
+                availableManualExposureRequests.size == manualExposureRequestKeys.size
+            ).append("\n")
+            output.append("Sensor result readback keys: ").append(
+                if (resultKeys == null) "not reported" else availableSensorResults.ifEmpty { listOf("none") }.joinToString()
+            ).append("\n")
             output.append("RAW capability: ").append(caps.contains(
                 CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)).append("\n")
             output.append("ISO range: ").append(iso?.let { "${it.lower}–${it.upper}" } ?: "not advertised").append("\n")
@@ -1596,6 +1626,7 @@ class MainActivity : ComponentActivity() {
         }
         output.append("Physical sensors are listed only when Android exposes their IDs to apps.\n")
         output.append("MANUAL_SENSOR and RAW_SENSOR output must be explicitly advertised; ISO/exposure ranges alone do not enable manual exposure.\n")
+        output.append("Individual request/result keys are listed because some cameras may expose a limited subset even without MANUAL_SENSOR. A complete key set is diagnostic evidence only; FusionCam must still validate the actual request on this device.\\n")
         output.append("Advertised capabilities do not guarantee every capture combination will work.")
         return output.toString()
     }
