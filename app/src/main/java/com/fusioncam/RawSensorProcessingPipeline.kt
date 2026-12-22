@@ -49,6 +49,35 @@ internal object RawSensorProcessingPipeline {
         }
     }
 
+    /**
+     * Develops a bounded-size display image from a staged RAW frame.
+     *
+     * Uses the same calibration and colour pipeline as full-resolution output,
+     * but writes only the requested thumbnail pixels. This is intended for
+     * gallery/preview use and never replaces the original DNG capture.
+     */
+    fun renderThumbnailArgb(
+        frame: RawVideoFrameBuffer.Frame,
+        maxDimension: Int = 2048,
+        exposureCompensationEv: Float = 0f
+    ): RawSensorDisplayRenderer.RenderedImage {
+        require(frame.width > 0 && frame.height > 0) {
+            "RAW frame dimensions are missing."
+        }
+        val pixelCount = frame.width.toLong() * frame.height.toLong()
+        require(pixelCount <= MAX_PROCESSING_PIXELS) {
+            "RAW frame exceeds the safe still-processing limit of $MAX_PROCESSING_PIXELS pixels."
+        }
+        requireFrameWithinProcessingBudget(frame.width, frame.height, frame.data.size)
+        val demosaicer = RawSensorDemosaicer(RawSensorMosaicReader(frame))
+        return RawSensorDisplayRenderer.renderThumbnail(
+            demosaicer,
+            maxDimension,
+            exposureCompensationEv,
+            frame.captureMetadata
+        )
+    }
+
     fun renderDisplayArgb(
         frame: RawVideoFrameBuffer.Frame,
         exposureCompensationEv: Float = 0f
