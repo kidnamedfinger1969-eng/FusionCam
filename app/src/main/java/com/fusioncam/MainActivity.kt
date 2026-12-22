@@ -1042,7 +1042,7 @@ class MainActivity : ComponentActivity() {
         setRecordingVisual(false)
     }
 
-    private fun cancelPendingTimer() {
+    private fun cancelPendingTimer(notifyUser: Boolean = true) {
         timerRunnable?.let { mainHandler.removeCallbacks(it) }
         if (timerRunnable != null) {
             timerRunnable = null
@@ -1051,7 +1051,7 @@ class MainActivity : ComponentActivity() {
             shutterButton.isEnabled = true
             shutterButton.text = ""
             setRecordingVisual(false)
-            toast("Countdown cancelled")
+            if (notifyUser) toast("Countdown cancelled")
         }
     }
 
@@ -2606,7 +2606,9 @@ class MainActivity : ComponentActivity() {
         // after the camera screen has left the foreground.
         pendingVideoStart = false
         pendingVideoStartAfterCameraReady = false
-        cancelPendingTimer()
+        // Leaving the camera screen cancels its countdown silently; a toast
+        // here would be confusing when the user intentionally switches apps.
+        cancelPendingTimer(notifyUser = false)
         // Finish an active recording cleanly when the camera screen leaves foreground.
         recording?.stop()
         // Release an in-flight exclusive Camera2 RAW session when leaving the screen.
