@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.Gravity
+import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -485,11 +486,27 @@ class MainActivity : ComponentActivity() {
             }
         })
         var scalingGesture = false
+        var doubleTapDetected = false
+        val previewGestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(event: MotionEvent): Boolean {
+                val state = camera?.cameraInfo?.zoomState?.value ?: return false
+                val target = if (state.zoomRatio < 1.5f) {
+                    2f.coerceIn(state.minZoomRatio, state.maxZoomRatio)
+                } else {
+                    1f.coerceIn(state.minZoomRatio, state.maxZoomRatio)
+                }
+                doubleTapDetected = true
+                setZoom(target)
+                previewView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                return true
+            }
+        })
         previewView.setOnTouchListener { _, event ->
+            previewGestures.onTouchEvent(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_POINTER_DOWN -> scalingGesture = true
                 MotionEvent.ACTION_UP -> {
-                    if (!scalingGesture && event.pointerCount == 1) {
+                    if (!scalingGesture && !doubleTapDetected && event.pointerCount == 1) {
                         val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
                         val indicatorSize = focusIndicator.layoutParams.width
                         focusIndicator.x = (event.x - indicatorSize / 2f).coerceIn(
@@ -526,8 +543,12 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     scalingGesture = false
+                    doubleTapDetected = false
                 }
-                MotionEvent.ACTION_CANCEL -> scalingGesture = false
+                MotionEvent.ACTION_CANCEL -> {
+                    scalingGesture = false
+                    doubleTapDetected = false
+                }
             }
             scaleDetector.onTouchEvent(event)
             true
