@@ -1311,6 +1311,7 @@ class MainActivity : ComponentActivity() {
         cancelPendingTimer()
         if (recording != null) { toast("Stop recording before switching cameras"); return }
         frontCamera = !frontCamera
+        refreshRawCaptureButton()
         startCamera()
     }
 
@@ -2206,6 +2207,10 @@ class MainActivity : ComponentActivity() {
             toast("Camera permission is required for RAW capture.")
             return
         }
+        if (frontCamera) {
+            toast("RAW / DNG capture is available only from the rear camera. Switch to the rear camera first.")
+            return
+        }
         if (videoMode || recording != null) {
             toast("Stop video recording and switch to photo mode before RAW capture.")
             return
@@ -2459,6 +2464,13 @@ class MainActivity : ComponentActivity() {
      */
     private fun refreshRawCaptureButton() {
         if (!::rawCaptureButton.isInitialized) return
+        if (frontCamera) {
+            rawCaptureButton.text = "RAW · BACK ONLY"
+            rawCaptureButton.alpha = 0.78f
+            rawCaptureButton.contentDescription =
+                "RAW and DNG capture are available only from the rear camera. Switch to the rear camera to inspect RAW support."
+            return
+        }
         val availability = runCatching {
             val manager = getSystemService(CAMERA_SERVICE) as CameraManager
             val probes = manager.cameraIdList.map { id ->
