@@ -17,6 +17,8 @@ This checklist separates automated build verification from tests that require th
 - [ ] Test rear/front switching and confirm controls reflect the active lens.
 - [ ] Test flash in photo mode and torch in video mode.
 - [ ] Test pinch zoom, zoom presets, tap-to-focus, and exposure compensation.
+- [ ] Toggle the 3×3 composition grid on and off; verify it stays aligned over the preview and does not appear in saved photos or videos.
+- [ ] Restart the app and verify the grid on/off preference is restored.
 - [ ] Test 3, 5, and 10 second timers, including cancelling a countdown.
 - [ ] Test capture while rotating the device and after returning from the background.
 - [ ] Check that rapid shutter taps do not create overlapping captures or leave the shutter disabled.

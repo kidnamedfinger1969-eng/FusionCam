@@ -63,6 +63,9 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
+    private lateinit var gridOverlay: CameraGridOverlay
+    private lateinit var gridButton: Button
+    private var gridEnabled = false
     private lateinit var focusIndicator: View
     private var focusIndicatorHideRunnable: Runnable? = null
     private var focusRequestId = 0
@@ -189,6 +192,7 @@ class MainActivity : ComponentActivity() {
         videoMode = prefs.getBoolean("video_mode", false)
         frontCamera = prefs.getBoolean("front_camera", false)
         flashOn = prefs.getBoolean("flash_on", false)
+        gridEnabled = prefs.getBoolean("grid_enabled", false)
         selectedTimerSeconds = prefs.getInt("timer_seconds", 0).let {
             if (it in listOf(0, 3, 5, 10)) it else 0
         }
@@ -227,6 +231,7 @@ class MainActivity : ComponentActivity() {
         }
         updateFlashButtonState()
         updateTimerButtonLabel()
+        updateGridState()
         updateVideoBitrateLabel()
         updateVideoQualityLabel()
     }
@@ -236,6 +241,7 @@ class MainActivity : ComponentActivity() {
             .putBoolean("video_mode", videoMode)
             .putBoolean("front_camera", frontCamera)
             .putBoolean("flash_on", flashOn)
+            .putBoolean("grid_enabled", gridEnabled)
             .putInt("timer_seconds", selectedTimerSeconds)
             .putInt("jpeg_quality", selectedJpegQuality)
             .putInt("video_bitrate_mode", selectedBitrateMode)
@@ -270,6 +276,12 @@ class MainActivity : ComponentActivity() {
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
         root.addView(previewView, FrameLayout.LayoutParams(-1, -1))
+
+        // A lightweight overlay draws composition guides without touching captured pixels.
+        gridOverlay = CameraGridOverlay(this).apply {
+            visibility = if (gridEnabled) View.VISIBLE else View.GONE
+        }
+        root.addView(gridOverlay, FrameLayout.LayoutParams(-1, -1))
 
         // A compact focus reticle gives immediate feedback for tap-to-focus.
         focusIndicator = View(this).apply {
@@ -408,11 +420,13 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
         }
         timerButton = pill("TIMER · OFF") { cyclePhotoTimer() }
+        gridButton = pill("GRID OFF") { toggleGrid() }
         photoQualityButton = pill("PHOTO · MAX") { cyclePhotoQuality() }
         videoQualityButton = pill("VIDEO · AUTO") { cycleVideoQuality() }.apply { visibility = View.GONE }
-        quickSettings.addView(timerButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(5) })
-        quickSettings.addView(photoQualityButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(5) })
-        quickSettings.addView(videoQualityButton, LinearLayout.LayoutParams(-1, dp(40)))
+        quickSettings.addView(timerButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(3) })
+        quickSettings.addView(gridButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        quickSettings.addView(photoQualityButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
+        quickSettings.addView(videoQualityButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
         panel.addView(quickSettings)
 
         videoToolsRow = LinearLayout(this).apply {
@@ -1080,6 +1094,25 @@ class MainActivity : ComponentActivity() {
             else -> 0
         }
         updateTimerButtonLabel()
+    }
+
+    private fun toggleGrid() {
+        gridEnabled = !gridEnabled
+        updateGridState()
+        persistUserSettings()
+        gridButton.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    private fun updateGridState() {
+        if (!::gridOverlay.isInitialized || !::gridButton.isInitialized) return
+        gridOverlay.visibility = if (gridEnabled) View.VISIBLE else View.GONE
+        gridButton.text = if (gridEnabled) "GRID ON" else "GRID OFF"
+        gridButton.contentDescription = if (gridEnabled) {
+            "Composition grid enabled. Double tap to hide the 3 by 3 grid."
+        } else {
+            "Composition grid disabled. Double tap to show the 3 by 3 grid."
+        }
+        gridButton.isSelected = gridEnabled
     }
 
     private fun updateTimerButtonLabel() {
