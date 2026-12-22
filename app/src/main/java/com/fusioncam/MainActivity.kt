@@ -1514,7 +1514,7 @@ class MainActivity : ComponentActivity() {
             if (whiteBalanceSupported) {
                 addSection("WHITE BALANCE")
                 whiteBalancePicker = addPicker(
-                    "COLOR TEMPERATURE PRESET",
+                    "WHITE BALANCE MODE",
                     0,
                     whiteBalanceOptions.lastIndex,
                     0
