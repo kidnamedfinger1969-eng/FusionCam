@@ -1079,12 +1079,34 @@ class MainActivity : ComponentActivity() {
             val choice = TextView(this).apply {
                 text = label
                 textSize = 13f
-                setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
+                tag = ratio
                 setPadding((15 * density).toInt(), (8 * density).toInt(), (15 * density).toInt(), (8 * density).toInt())
                 setOnClickListener { setZoom(ratio) }
             }
             zoomChoices.addView(choice)
+        }
+        updateZoomPresetSelection()
+    }
+
+    /**
+     * Highlights the closest advertised zoom preset, matching the selected
+     * lens/zoom state without rebuilding the row during pinch or slider input.
+     */
+    private fun updateZoomPresetSelection() {
+        if (!::zoomChoices.isInitialized) return
+        val density = resources.displayMetrics.density
+        for (index in 0 until zoomChoices.childCount) {
+            val choice = zoomChoices.getChildAt(index) as? TextView ?: continue
+            val preset = choice.tag as? Float ?: continue
+            val selected = kotlin.math.abs(preset - zoomRatio) <= maxOf(0.04f, preset * 0.025f)
+            choice.setTextColor(if (selected) Color.BLACK else Color.WHITE)
+            choice.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 18f * density
+                setColor(if (selected) 0xFFF5F5F5.toInt() else 0x33202020)
+                if (!selected) setStroke((1f * density).toInt().coerceAtLeast(1), 0x55FFFFFF)
+            }
+            choice.alpha = if (selected) 1f else 0.82f
         }
     }
 
@@ -1095,6 +1117,7 @@ class MainActivity : ComponentActivity() {
         val span = (state.maxZoomRatio - state.minZoomRatio).coerceAtLeast(0.001f)
         zoomSeekBar.progress = (((zoomRatio - state.minZoomRatio) / span) * 1000f).toInt().coerceIn(0, 1000)
         zoomLabel.text = String.format(Locale.US, "%.1f×", zoomRatio)
+        updateZoomPresetSelection()
     }
 
     private fun setExposure(index: Int) {
