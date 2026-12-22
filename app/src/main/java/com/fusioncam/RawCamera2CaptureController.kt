@@ -347,7 +347,7 @@ internal class RawCamera2CaptureController(
         val image = receivedImage ?: return
         val jpeg = receivedJpeg ?: return
         val resultTimestamp = result.get(CaptureResult.SENSOR_TIMESTAMP)
-        if (resultTimestamp == null || resultTimestamp != image.timestamp || resultTimestamp != jpeg.timestamp) {
+        if (!hasMatchingRawPairTimestamps(image.timestamp, jpeg.timestamp, resultTimestamp)) {
             receivedImage = null
             receivedJpeg = null
             image.close()
