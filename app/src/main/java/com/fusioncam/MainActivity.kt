@@ -834,6 +834,12 @@ class MainActivity : ComponentActivity() {
                     recording = null
                     recordingPaused = false
                     recordedDurationNanos = 0L
+                    // CameraX may deliver Finalize after Activity destruction.
+                    // Complete recording/file cleanup above, but never touch stale views.
+                    if (isFinishing || isDestroyed) {
+                        if (event.hasError()) externalVideoFile?.delete()
+                        return@start
+                    }
                     videoPauseButton.isEnabled = false
                     videoPauseButton.alpha = 0.45f
                     videoPauseButton.text = "Ⅱ  PAUSE"
