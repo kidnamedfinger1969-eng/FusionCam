@@ -80,7 +80,7 @@ class RawSensorFormatTest {
         assertEquals(1L, estimateRawSampleMemoryMiB(1, 1))
         assertEquals(24L, estimateRawSampleMemoryMiB(4_032, 3_024))
         assertEquals(1L, estimateRawSampleMemoryMiB(512, 512))
-        assertEquals(2L, estimateRawSampleMemoryMiB(512, 512 + 1))
+        assertEquals(2L, estimateRawSampleMemoryMiB(1_024, 513))
     }
 
     @Test
