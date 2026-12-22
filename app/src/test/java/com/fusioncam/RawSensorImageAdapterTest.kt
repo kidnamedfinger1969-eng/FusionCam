@@ -1,9 +1,13 @@
 package com.fusioncam
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 
 class RawSensorImageAdapterTest {
 
@@ -87,4 +91,24 @@ class RawSensorImageAdapterTest {
         ))
     }
 
+    @Test
+    fun writesByteBufferInChunksWithoutChangingSourcePosition() {
+        val bytes = ByteArray(150_000) { (it % 251).toByte() }
+        val source = ByteBuffer.wrap(bytes)
+        source.position(17)
+        val originalPosition = source.position()
+        val output = ByteArrayOutputStream()
+
+        writeBufferInChunks(output, source, chunkSize = 4_096)
+
+        assertArrayEquals(bytes.copyOfRange(17, bytes.size), output.toByteArray())
+        assertEquals(originalPosition, source.position())
+    }
+
+    @Test
+    fun rejectsNonPositiveJpegWriteChunkSize() {
+        assertThrows(IllegalArgumentException::class.java) {
+            writeBufferInChunks(ByteArrayOutputStream(), ByteBuffer.wrap(byteArrayOf(1)), 0)
+        }
+    }
 }
