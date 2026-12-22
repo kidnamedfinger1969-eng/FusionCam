@@ -2077,9 +2077,24 @@ class MainActivity : ComponentActivity() {
             else -> "Take photo"
         }
     }
+    /**
+     * Invalidates pending focus callbacks and removes the transient reticle.
+     * A focus future can complete after this Activity has left the foreground;
+     * it must not update stale UI or leave a delayed callback attached to it.
+     */
+    private fun clearFocusFeedback() {
+        focusRequestId++
+        focusIndicatorHideRunnable?.let { runnable ->
+            if (::focusIndicator.isInitialized) focusIndicator.removeCallbacks(runnable)
+        }
+        focusIndicatorHideRunnable = null
+        if (::focusIndicator.isInitialized) focusIndicator.visibility = View.GONE
+    }
+
     override fun onStop() {
         // Invalidate any asynchronous camera bind still waiting for CameraX.
         cameraStartRequestId++
+        clearFocusFeedback()
         cancelPendingTimer()
         // Finish an active recording cleanly when the camera screen leaves foreground.
         recording?.stop()
