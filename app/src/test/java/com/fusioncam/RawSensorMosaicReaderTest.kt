@@ -448,4 +448,70 @@ class RawSensorMosaicReaderTest {
         }
     }
 
+    @Test
+    fun normalizedRowsUseCorrectDynamicCalibrationForEveryBayerArrangement() {
+        val cases = listOf(
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB to
+                arrayOf(intArrayOf(0, 1), intArrayOf(2, 3)),
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG to
+                arrayOf(intArrayOf(1, 0), intArrayOf(3, 2)),
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG to
+                arrayOf(intArrayOf(1, 3), intArrayOf(0, 2)),
+            CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR to
+                arrayOf(intArrayOf(3, 1), intArrayOf(2, 0))
+        )
+        val blackLevels = intArrayOf(100, 200, 300, 400)
+        val whiteLevel = 1100
+
+        cases.forEach { (arrangement, channels) ->
+            val width = 4
+            val height = 4
+            val bytes = ByteArray(width * height * 2)
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    val channel = channels[y and 1][x and 1]
+                    val black = blackLevels[channel]
+                    val sample = black + (whiteLevel - black) / 2
+                    val offset = (y * width + x) * 2
+                    bytes[offset] = (sample and 0xff).toByte()
+                    bytes[offset + 1] = (sample shr 8).toByte()
+                }
+            }
+            val base = frame(
+                arrangement,
+                bytes,
+                width = width,
+                height = height,
+                rowStride = width * 2
+            )
+            val metadata = RawCaptureMetadata(
+                sensorTimestampNs = 1L,
+                exposureTimeNs = null,
+                sensitivityIso = null,
+                frameDurationNs = null,
+                rollingShutterSkewNs = null,
+                aperture = null,
+                focalLengthMm = null,
+                aeState = null,
+                afState = null,
+                awbState = null,
+                dynamicBlackLevel = blackLevels.map { it.toFloat() },
+                dynamicWhiteLevel = whiteLevel
+            )
+            val reader = RawSensorMosaicReader(base.copy(captureMetadata = metadata))
+            val row = FloatArray(width)
+            for (y in 0 until height) {
+                reader.normalizedRowInto(y, row)
+                row.forEachIndexed { x, value ->
+                    assertEquals(
+                        "arrangement=$arrangement x=$x y=$y",
+                        0.5f,
+                        value,
+                        0.0001f
+                    )
+                }
+            }
+        }
+    }
+
 }
