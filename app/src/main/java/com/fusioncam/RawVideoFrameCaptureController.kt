@@ -281,7 +281,10 @@ internal class RawVideoFrameCaptureController(
                 releaseResources()
                 thread.quitSafely()
             }) {
-            // The handler is already shutting down; still close the thread.
+            // The looper can reject cleanup if it has already begun shutting
+            // down. In that exceptional case, make a best-effort release on
+            // the caller thread rather than abandoning the camera resources.
+            releaseResources()
             thread.quitSafely()
         }
     }
