@@ -61,6 +61,14 @@ class RawSensorDisplayRendererTest {
     }
 
     @Test
+    fun nonFiniteSensorSamplesAreHandledWithoutProducingInvalidArgb() {
+        val image = RawSensorDemosaicer.RgbImage(
+            1, 1, floatArrayOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)
+        )
+        assertEquals(0xFF00FF00.toInt(), RawSensorDisplayRenderer.renderArgb(image)[0])
+    }
+
+    @Test
     fun rejectsNonFiniteExposure() {
         val image = RawSensorDemosaicer.RgbImage(1, 1, floatArrayOf(0.2f, 0.2f, 0.2f))
         try {
