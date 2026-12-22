@@ -22,11 +22,21 @@ class CameraManualControlOptionsTest {
     }
 
     @Test
-    fun unusualRangesRetainExactAdvertisedEndpointsWhenNoPresetFits() {
-        assertArrayEquals(intArrayOf(73, 79), CameraManualControlOptions.isoValues(73, 79))
+    fun unusualIsoRangesRetainExactEndpointsAlongsideAvailablePresets() {
         assertArrayEquals(
-            longArrayOf(700_000L, 900_000L),
-            CameraManualControlOptions.exposureTimesNs(700_000L, 900_000L)
+            intArrayOf(73, 80, 100, 125, 160, 200, 250, 320, 400, 450),
+            CameraManualControlOptions.isoValues(73, 450)
+        )
+    }
+
+    @Test
+    fun unusualShutterRangesRetainExactEndpointsAlongsideAvailablePresets() {
+        assertArrayEquals(
+            longArrayOf(
+                700_000L, 1_000_000L, 2_000_000L, 4_000_000L,
+                8_000_000L, 16_666_667L, 33_333_333L, 40_000_000L
+            ),
+            CameraManualControlOptions.exposureTimesNs(700_000L, 40_000_000L)
         )
     }
 
