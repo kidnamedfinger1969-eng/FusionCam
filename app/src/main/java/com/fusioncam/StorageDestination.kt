@@ -242,8 +242,9 @@ internal fun nextAvailableCaptureName(
 
 /**
  * A successful stream open is not proof that a media file was copied.
- * Reject empty transfers, enforce the source length when the provider reports
- * it, and compare the destination length whenever the provider exposes it.
+ * Reject empty transfers and enforce the source length when known. SAF
+ * providers commonly report zero when destination length is unsupported,
+ * so only a positive reported destination length can be compared reliably.
  */
 internal fun isVerifiedCaptureCopy(
     copiedBytes: Long,
@@ -252,8 +253,7 @@ internal fun isVerifiedCaptureCopy(
 ): Boolean {
     if (copiedBytes <= 0L) return false
     if (expectedBytes >= 0L && copiedBytes != expectedBytes) return false
-    if (reportedDestinationBytes == 0L) return false
-    return reportedDestinationBytes < 0L || reportedDestinationBytes == copiedBytes
+    return reportedDestinationBytes <= 0L || reportedDestinationBytes == copiedBytes
 }
 
 
