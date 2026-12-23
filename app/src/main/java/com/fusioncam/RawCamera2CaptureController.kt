@@ -12,6 +12,9 @@ import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
+import android.os.Build
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
@@ -20,6 +23,7 @@ import android.util.Size
 import android.view.Surface
 import androidx.core.content.ContextCompat
 import java.io.Closeable
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -38,7 +42,9 @@ internal class RawCamera2CaptureController(
     private val cameraId: String,
     private val listener: Listener,
     private val requestedRawSize: Size? = null,
-    private val exposureCompensation: Int = 0
+    private val exposureCompensation: Int = 0,
+    /** Physical sensor routed by opening [cameraId] as a logical camera. */
+    private val physicalCameraId: String? = null
 ) : Closeable {
 
     interface Listener {
@@ -82,7 +88,22 @@ internal class RawCamera2CaptureController(
                     return@post
                 }
 
-                val chars = manager.getCameraCharacteristics(cameraId)
+                val logicalCharacteristics = manager.getCameraCharacteristics(cameraId)
+                val chars = if (physicalCameraId != null) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        fail("Physical camera RAW routing requires Android 10 or newer.")
+                        return@post
+                    }
+                    if (physicalCameraId !in logicalCharacteristics.physicalCameraIds) {
+                        fail("The selected physical sensor is not exposed by the logical camera.")
+                        return@post
+                    }
+                    // API 29+ exposes static characteristics for physical-only
+                    // IDs. The logical camera is still the device we open.
+                    manager.getCameraCharacteristics(physicalCameraId)
+                } else {
+                    logicalCharacteristics
+                }
                 characteristics = chars
                 val capabilities = chars.get(
                     CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
@@ -156,33 +177,75 @@ internal class RawCamera2CaptureController(
     }
 
     private fun createRawSession(camera: CameraDevice, rawSize: Size) {
-        val surface = reader?.surface ?: run {
+        val rawSurface = reader?.surface ?: run {
             fail("RAW image reader is unavailable.")
             return
         }
+        val jpegSurface = jpegReader?.surface ?: run {
+            fail("JPEG image reader is unavailable.")
+            return
+        }
         try {
-            camera.createCaptureSession(
-                listOf(surface, jpegReader?.surface ?: run {
-                    fail("JPEG image reader is unavailable.")
-                    return
-                }),
-                object : CameraCaptureSession.StateCallback() {
-                    override fun onConfigured(configured: CameraCaptureSession) {
-                        if (closed.get()) {
-                            configured.close()
-                            return
-                        }
-                        session = configured
-                        listener.onReady(rawSize)
+            val callback = object : CameraCaptureSession.StateCallback() {
+                override fun onConfigured(configured: CameraCaptureSession) {
+                    if (closed.get()) {
+                        configured.close()
+                        return
                     }
+                    session = configured
+                    listener.onReady(rawSize)
+                }
 
-                    override fun onConfigureFailed(failed: CameraCaptureSession) {
-                        failed.close()
-                        fail("The A54 camera HAL rejected the RAW output session.")
+                override fun onConfigureFailed(failed: CameraCaptureSession) {
+                    failed.close()
+                    fail(
+                        if (physicalCameraId != null) {
+                            "The camera HAL rejected a RAW + JPEG session routed to physical sensor $physicalCameraId."
+                        } else {
+                            "The A54 camera HAL rejected the RAW output session."
+                        }
+                    )
+                }
+            }
+
+            if (physicalCameraId == null) {
+                camera.createCaptureSession(
+                    listOf(rawSurface, jpegSurface),
+                    callback,
+                    handler
+                )
+            } else {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                    fail("Physical camera output routing requires Android 9 or newer.")
+                    return
+                }
+                // Both outputs are pinned to the same Bayer sensor so that the
+                // RAW image, JPEG companion and physical capture result share
+                // one sensor timestamp. The logical camera itself is opened.
+                val outputs = listOf(
+                    OutputConfiguration(rawSurface).apply {
+                        setPhysicalCameraId(physicalCameraId)
+                    },
+                    OutputConfiguration(jpegSurface).apply {
+                        setPhysicalCameraId(physicalCameraId)
                     }
-                },
-                handler
-            )
+                )
+                val executor = Executor { command ->
+                    if (!handler.post(command)) {
+                        throw java.util.concurrent.RejectedExecutionException(
+                            "RAW camera handler is no longer accepting session callbacks."
+                        )
+                    }
+                }
+                camera.createCaptureSession(
+                    SessionConfiguration(
+                        SessionConfiguration.SESSION_REGULAR,
+                        outputs,
+                        executor,
+                        callback
+                    )
+                )
+            }
         } catch (error: Exception) {
             fail("Could not configure RAW output: ${error.message ?: error.javaClass.simpleName}")
         }
@@ -242,7 +305,20 @@ internal class RawCamera2CaptureController(
                             result: TotalCaptureResult
                         ) {
                             if (!captureInProgress || closed.get()) return
-                            completedResult = result
+                            val frameResult: CaptureResult = if (physicalCameraId == null) {
+                                result
+                            } else {
+                                val physicalResult = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    result.physicalCameraTotalResults[physicalCameraId]
+                                } else {
+                                    result.physicalCameraResults[physicalCameraId]
+                                }
+                                physicalResult ?: run {
+                                    fail("The logical camera did not return capture metadata for physical sensor $physicalCameraId.")
+                                    return
+                                }
+                            }
+                            completedResult = frameResult
                             writeWhenPairReady(chars)
                         }
 
