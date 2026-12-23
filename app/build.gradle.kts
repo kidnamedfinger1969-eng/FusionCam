@@ -56,11 +56,8 @@ val verifyOfflineManifest by tasks.registering {
             "Could not find the merged debug AndroidManifest.xml. Offline verification cannot be skipped."
         }
 
-        val internetPermission = Regex(
-            """<uses-permission(?:-sdk-23)?\\b[^>]*android:name\\s*=\\s*["']android\\.permission\\.INTERNET["']"""
-        )
         val offenders = manifests.filter { manifest ->
-            internetPermission.containsMatchIn(manifest.readText())
+            manifest.readText().contains("android.permission.INTERNET")
         }
 
         check(offenders.isEmpty()) {
