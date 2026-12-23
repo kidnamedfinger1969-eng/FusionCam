@@ -2412,6 +2412,15 @@ class MainActivity : ComponentActivity() {
                     else -> null
                 }
             }.getOrNull()
+            val encodedStats = runCatching {
+                when {
+                    externalVideoFile != null ->
+                        VideoOutputMetadataInspector.readFromFile(externalVideoFile)
+                    outputUri != Uri.EMPTY ->
+                        VideoOutputMetadataInspector.readFromUri(applicationContext, outputUri)
+                    else -> null
+                }
+            }.getOrNull()
 
             val qualityLabel = when (requestedQuality) {
                 Quality.UHD -> "4K UHD"
@@ -2422,13 +2431,17 @@ class MainActivity : ComponentActivity() {
             }
             val matches = actualResolution != null && requestedResolution != null &&
                 VideoOutputResolutionInspector.matches(requestedResolution, actualResolution)
-            val report = when {
+            val resolutionReport = when {
                 actualResolution == null -> "Video saved · actual resolution could not be verified"
                 requestedResolution == null -> "Video saved · " + actualResolution.describe()
                 matches -> qualityLabel + " video saved · " + actualResolution.describe()
                 else -> "RESOLUTION MISMATCH · requested " + requestedResolution.describe() +
                     ", encoded " + actualResolution.describe()
             }
+            val measuredDetails = encodedStats?.let {
+                " · " + it.describe()
+            }.orEmpty()
+            val report = resolutionReport + measuredDetails
 
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
