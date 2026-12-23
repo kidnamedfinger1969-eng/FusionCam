@@ -1331,6 +1331,7 @@ class MainActivity : ComponentActivity() {
                 }
                 updateAiDirectorUi()
                 if (selectedAdvancedPhotoMode == null || videoMode) restoreSavedWhiteBalance(camera)
+                restoreSavedProCaptureOptions(camera)
                 refreshVideoFrameRateSupport()
                 if (videoMode) applyVideoFrameRateRequest()
                 refreshRawCaptureButton()
@@ -1887,6 +1888,135 @@ class MainActivity : ComponentActivity() {
             }, ContextCompat.getMainExecutor(this))
         } catch (_: Exception) {
             // A capability read failure must never prevent normal preview startup.
+        }
+    }
+
+    /**
+     * Re-applies the last accepted Pro settings after CameraX rebuilds its
+     * session. Only settings still advertised by the active rear camera are
+     * sent; unsupported values are never guessed or silently substituted.
+     */
+    private fun restoreSavedProCaptureOptions(activeCamera: Camera?) {
+        if (!proCameraActive || videoMode || frontCamera || activeCamera == null) return
+        val requestId = cameraStartRequestId
+        try {
+            val cameraId = Camera2CameraInfo.from(activeCamera.cameraInfo).cameraId
+            val manager = getSystemService(CAMERA_SERVICE) as CameraManager
+            val chars = manager.getCameraCharacteristics(cameraId)
+            if (chars.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) return
+
+            val capabilities = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
+            val requestKeys = chars.availableCaptureRequestKeys.toSet()
+            val isoRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            val exposureRange = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            val manualSensor = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in capabilities &&
+                CaptureRequest.CONTROL_AE_MODE in requestKeys &&
+                CaptureRequest.SENSOR_SENSITIVITY in requestKeys &&
+                CaptureRequest.SENSOR_EXPOSURE_TIME in requestKeys
+            val afModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)?.toSet().orEmpty()
+            val minFocusDistance = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            val builder = CaptureRequestOptions.Builder()
+            var optionCount = 0
+
+            if (manualSensor && isoRange != null && exposureRange != null &&
+                selectedProIso?.let { it in isoRange } == true &&
+                selectedProExposureTimeNs?.let { it in exposureRange } == true
+            ) {
+                builder
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+                    .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, selectedProIso!!)
+                    .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, selectedProExposureTimeNs!!)
+                optionCount += 3
+            }
+
+            if (CaptureRequest.CONTROL_AWB_MODE in requestKeys) {
+                val modes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)?.toSet().orEmpty()
+                val wbMode = CameraManualControlSupport.supportedWhiteBalanceMode(
+                    selectedWhiteBalanceMode, modes, true
+                )
+                if (wbMode != null) {
+                    builder.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, wbMode)
+                    optionCount++
+                }
+            }
+
+            if (CaptureRequest.CONTROL_AF_MODE in requestKeys) {
+                if (selectedProFocusPercent == 0) {
+                    val autoMode = when {
+                        CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE in afModes ->
+                            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                        CaptureRequest.CONTROL_AF_MODE_AUTO in afModes ->
+                            CaptureRequest.CONTROL_AF_MODE_AUTO
+                        else -> null
+                    }
+                    if (autoMode != null) {
+                        builder.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, autoMode)
+                        optionCount++
+                    }
+                } else if (
+                    minFocusDistance != null && minFocusDistance > 0f &&
+                    CaptureRequest.CONTROL_AF_MODE_OFF in afModes &&
+                    CaptureRequest.LENS_FOCUS_DISTANCE in requestKeys
+                ) {
+                    builder
+                        .setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+                        .setCaptureRequestOption(
+                            CaptureRequest.LENS_FOCUS_DISTANCE,
+                            minFocusDistance * selectedProFocusPercent.coerceIn(1, 100) / 100f
+                        )
+                    optionCount += 2
+                }
+            }
+
+            if (aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF &&
+                CaptureRequest.STATISTICS_FACE_DETECT_MODE in requestKeys
+            ) {
+                builder.setCaptureRequestOption(
+                    CaptureRequest.STATISTICS_FACE_DETECT_MODE,
+                    CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
+                )
+                optionCount++
+            }
+            if (CaptureRequest.CONTROL_AE_REGIONS in requestKeys &&
+                (chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0) > 0
+            ) {
+                builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_REGIONS, emptyArray<MeteringRectangle>())
+                optionCount++
+            }
+            if (CaptureRequest.CONTROL_AF_REGIONS in requestKeys &&
+                (chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0) > 0
+            ) {
+                builder.setCaptureRequestOption(CaptureRequest.CONTROL_AF_REGIONS, emptyArray<MeteringRectangle>())
+                optionCount++
+            }
+            if (optionCount == 0) {
+                toast("Saved Pro settings are no longer supported by this rear camera.")
+                proCameraActive = false
+                updateAiDirectorUi()
+                updateModeButtonLabel()
+                return
+            }
+
+            val future = Camera2CameraControl.from(activeCamera.cameraControl)
+                .setCaptureRequestOptions(builder.build())
+            future.addListener({
+                try {
+                    future.get()
+                } catch (error: Exception) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && requestId == cameraStartRequestId &&
+                            camera === activeCamera && proCameraActive
+                        ) {
+                            toast("Pro settings could not be restored after camera restart: " +
+                                (error.cause?.message ?: error.message ?: "camera rejected the request"))
+                        }
+                    }
+                }
+            }, ContextCompat.getMainExecutor(this))
+        } catch (error: Exception) {
+            if (!isFinishing && !isDestroyed && requestId == cameraStartRequestId) {
+                toast("Could not restore Pro settings: " + (error.message ?: "camera unavailable"))
+            }
         }
     }
 
@@ -4329,7 +4459,7 @@ class MainActivity : ComponentActivity() {
                     "ISO · lower is cleaner, higher is brighter",
                     0,
                     isoValues.lastIndex,
-                    isoValues.indexOf(selectedProIso).takeIf { it >= 0 }
+                    (selectedProIso?.let { isoValues.indexOf(it) } ?: -1).takeIf { it >= 0 }
                         ?: isoValues.indexOfFirst { it >= 400 }.let {
                             if (it >= 0) it else isoValues.lastIndex
                         }
@@ -4351,7 +4481,7 @@ class MainActivity : ComponentActivity() {
                     "SHUTTER · photographic exposure time",
                     0,
                     shutterValues.lastIndex,
-                    shutterValues.indexOf(selectedProExposureTimeNs).takeIf { it >= 0 }
+                    (selectedProExposureTimeNs?.let { shutterValues.indexOf(it) } ?: -1).takeIf { it >= 0 }
                         ?: shutterValues.indexOfFirst { it >= 16_666_667L }.let {
                             if (it >= 0) it else shutterValues.lastIndex
                         }
