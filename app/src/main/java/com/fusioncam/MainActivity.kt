@@ -1383,7 +1383,9 @@ class MainActivity : ComponentActivity() {
         ) return
 
         latestAiSceneReading = reading
-        if (!aiExposureManualOverride) {
+        if (!aiExposureManualOverride &&
+            SystemClock.elapsedRealtime() >= aiUserFocusOverrideUntilMs
+        ) {
             val activeCamera = camera
             val state = activeCamera?.cameraInfo?.exposureState
             val stepEv = state?.exposureCompensationStep?.toFloat() ?: 0f
