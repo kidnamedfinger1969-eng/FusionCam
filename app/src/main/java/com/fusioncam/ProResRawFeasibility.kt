@@ -70,20 +70,63 @@ internal object ProResRawFeasibility {
      * miss a RAW-capable auxiliary lens because camera ID ordering is vendor-defined.
      */
     fun inspectAllRearCameras(context: Context): String {
-        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val rearIds = manager.cameraIdList.filter { id ->
-            manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
-                CameraCharacteristics.LENS_FACING_BACK
+        val manager = try {
+            context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        } catch (error: Exception) {
+            return "PRORES RAW · HARDWARE SURVEY\\nCamera service is unavailable: ${error.javaClass.simpleName}"
         }
-        if (rearIds.isEmpty()) return "PRORES RAW · HARDWARE SURVEY\nNo rear-facing Camera2 cameras are reported."
+
+        val cameraIds = try {
+            manager.cameraIdList.toList()
+        } catch (error: Exception) {
+            return "PRORES RAW · HARDWARE SURVEY\\nCamera enumeration failed: ${error.javaClass.simpleName}"
+        }
+        if (cameraIds.isEmpty()) {
+            return "PRORES RAW · HARDWARE SURVEY\\nAndroid reports no Camera2 camera IDs."
+        }
+
+        // Inspect each ID independently. A broken auxiliary-camera metadata
+        // query must not hide a different rear camera that might support RAW.
+        val rearIds = mutableListOf<String>()
+        val failedIds = mutableListOf<String>()
+        cameraIds.forEach { id ->
+            try {
+                if (manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
+                    CameraCharacteristics.LENS_FACING_BACK
+                ) {
+                    rearIds += id
+                }
+            } catch (_: Exception) {
+                failedIds += id
+            }
+        }
+
+        if (rearIds.isEmpty() && failedIds.isEmpty()) {
+            return "PRORES RAW · HARDWARE SURVEY\\nNo rear-facing Camera2 cameras are reported."
+        }
+
         return buildString {
             appendLine("PRORES RAW · ALL REAR CAMERA SURVEY")
-            appendLine("Rear camera IDs reported: ${rearIds.size}")
+            appendLine("Camera IDs reported: ${cameraIds.size}")
+            appendLine("Rear cameras identified: ${rearIds.size}")
+            appendLine("Camera IDs whose facing could not be inspected: ${failedIds.size}")
             appendLine("This is a hardware survey only; it does not record or encode ProRes RAW.")
             rearIds.forEachIndexed { index, id ->
                 appendLine()
-                appendLine("=== REAR CAMERA ${index + 1} ===")
-                append(inspect(context, id).toDisplayText())
+                appendLine("=== REAR CAMERA ${index + 1} · ID $id ===")
+                try {
+                    append(inspect(context, id).toDisplayText())
+                } catch (error: Exception) {
+                    appendLine("Inspection failed: ${error.javaClass.simpleName}: ${error.message ?: "no details"}")
+                    appendLine("This camera's RAW support is unknown; it is not counted as unsupported.")
+                }
+            }
+            if (failedIds.isNotEmpty()) {
+                appendLine()
+                appendLine("CAMERA METADATA ERRORS")
+                failedIds.forEach { id ->
+                    appendLine("Camera ID $id: facing/capability query failed; support is unknown.")
+                }
             }
         }
     }
