@@ -36,6 +36,7 @@ internal class HighSpeedVideoRecordingController(
     private val mode: HighSpeedVideoRecordingMode,
     private val previewSurface: Surface,
     private val outputFile: File,
+    private val orientationHintDegrees: Int,
     private val listener: Listener
 ) : Closeable {
 
@@ -111,6 +112,8 @@ internal class HighSpeedVideoRecordingController(
                 recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
                 recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 recorder.setVideoSize(mode.size.width, mode.size.height)
+                // Store the current device orientation in MP4 rotation metadata.
+                recorder.setOrientationHint(orientationHintDegrees)
                 recorder.setVideoFrameRate(mode.frameRate)
                 recorder.setVideoEncodingBitRate(mode.videoBitrate)
                 recorder.setAudioEncodingBitRate(128_000)
