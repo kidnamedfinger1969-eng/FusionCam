@@ -11,6 +11,37 @@ import org.junit.Test
  */
 class GalaxyA54CapabilityProfileTest {
     @Test
+    fun reportedRearCameraProfileDoesNotOfferGenuineRawDngCapture() {
+        // The SM-A546E Camera2 report collected for this project showed two
+        // rear logical cameras, neither advertising RAW nor RAW_SENSOR sizes.
+        assertFalse(
+            CameraRawSupport.availability(
+                listOf(
+                    CameraRawProbe(
+                        isRearCamera = true,
+                        querySucceeded = true,
+                        rawCapabilityAdvertised = false,
+                        rawOutputSizeCount = 0
+                    ),
+                    CameraRawProbe(
+                        isRearCamera = true,
+                        querySucceeded = true,
+                        rawCapabilityAdvertised = false,
+                        rawOutputSizeCount = 0
+                    )
+                ) == RearRawAvailability.AVAILABLE
+        )
+        assertTrue(
+            CameraRawSupport.availability(
+                listOf(
+                    CameraRawProbe(true, true, false, 0),
+                    CameraRawProbe(true, true, false, 0)
+                )
+            ) == RearRawAvailability.UNSUPPORTED
+        )
+    }
+
+    @Test
     fun mainRearCameraDoesNotExposeManualExposureOrManualFocus() {
         assertFalse(
             CameraManualControlSupport.supportsManualExposure(
