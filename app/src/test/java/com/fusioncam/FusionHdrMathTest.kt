@@ -9,6 +9,31 @@ import kotlin.math.abs
 
 class FusionHdrMathTest {
     @Test
+    fun widensHdrBracketForScenesWithBothDeepShadowsAndClippedHighlights() {
+        assertEquals(
+            1.33f,
+            FusionHdrMath.recommendedBracketOffsetEv(0.20, 0.06),
+            0.001f
+        )
+        assertEquals(
+            1.15f,
+            FusionHdrMath.recommendedBracketOffsetEv(0.30, 0.01),
+            0.001f
+        )
+        assertEquals(
+            1f,
+            FusionHdrMath.recommendedBracketOffsetEv(0.05, 0.01),
+            0.001f
+        )
+    }
+
+    @Test
+    fun invalidHdrSceneFractionsFallBackToConservativeBracket() {
+        assertEquals(1f, FusionHdrMath.recommendedBracketOffsetEv(Double.NaN, 0.5), 0f)
+        assertEquals(1f, FusionHdrMath.recommendedBracketOffsetEv(0.5, Double.POSITIVE_INFINITY), 0f)
+    }
+
+    @Test
     fun createsCentreUnderAndOverBracketFromAdvertisedRange() {
         val bracket = FusionHdrMath.createBracket(0, -6, 6, 1f / 3f)
         assertNotNull(bracket)
