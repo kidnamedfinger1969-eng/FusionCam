@@ -1021,12 +1021,7 @@ class MainActivity : ComponentActivity() {
                     it.targetRotation = displayRotation
                 }
                 // Detach the previous analysis stream before rebuilding the use cases.
-                sceneAnalysisUseCase?.clearAnalyzer()
-                sceneAnalysisUseCase = null
-                aiAnalysisAvailable = false
-                latestAiSceneReading = null
-                offlineSceneAnalyzer.reset()
-                lastAiAnalysisAtMs = 0L
+                suspendAiAnalysis()
                 provider.unbindAll()
 
                 val imageAnalysis = ImageAnalysis.Builder()
@@ -1170,6 +1165,16 @@ class MainActivity : ComponentActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+
+    private fun suspendAiAnalysis() {
+        sceneAnalysisUseCase?.clearAnalyzer()
+        sceneAnalysisUseCase = null
+        aiAnalysisAvailable = false
+        latestAiSceneReading = null
+        offlineSceneAnalyzer.reset()
+        lastAiAnalysisAtMs = 0L
+        updateAiDirectorUi()
+    }
 
     private fun attachAiSceneAnalyzer(imageAnalysis: ImageAnalysis, requestId: Int) {
         lastAiAnalysisAtMs = 0L
@@ -1459,6 +1464,7 @@ class MainActivity : ComponentActivity() {
         activeHighSpeedMode = mode
         highSpeedSensorFps = null
         cameraStartRequestId++
+        suspendAiAnalysis()
         runCatching { cameraProvider?.unbindAll() }
         camera = null
         previewUseCase = null
@@ -4447,6 +4453,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         cameraStartRequestId++
+        suspendAiAnalysis()
         cameraProvider?.unbindAll()
         camera = null
         imageCapture = null
@@ -5210,9 +5217,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Stop preview analysis as well as the camera when the Activity backgrounds.
-        sceneAnalysisUseCase?.clearAnalyzer()
-        sceneAnalysisUseCase = null
-        aiAnalysisAvailable = false
+        suspendAiAnalysis()
         cameraProvider?.unbindAll()
         camera = null
         previewUseCase = null
@@ -5237,9 +5242,7 @@ class MainActivity : ComponentActivity() {
         recordingStartReceived = false
         rawCaptureController?.close()
         rawCaptureController = null
-        sceneAnalysisUseCase?.clearAnalyzer()
-        sceneAnalysisUseCase = null
-        aiAnalysisAvailable = false
+        suspendAiAnalysis()
         cameraProvider?.unbindAll()
         camera = null
         previewUseCase = null
