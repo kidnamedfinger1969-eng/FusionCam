@@ -29,22 +29,6 @@ class FlashFocusPolicyTest {
         assertFalse(FlashFocusPolicy.shouldUseRecentTapFocus(5_000L, 0L))
     }
     @Test
-    fun torchAssistIsLimitedToRegularRearFlashPhotosWithFlashHardware() {
-        assertTrue(FlashFocusPolicy.shouldUseTorchAssist(true, true, true, false, true))
-        assertFalse(FlashFocusPolicy.shouldUseTorchAssist(false, true, true, false, true))
-        assertFalse(FlashFocusPolicy.shouldUseTorchAssist(true, false, true, false, true))
-        assertFalse(FlashFocusPolicy.shouldUseTorchAssist(true, true, false, false, true))
-        assertFalse(FlashFocusPolicy.shouldUseTorchAssist(true, true, true, true, true))
-        assertFalse(FlashFocusPolicy.shouldUseTorchAssist(true, true, true, false, false))
-    }
-
-    @Test
-    fun torchAssistHasWarmupAndReleaseWindows() {
-        assertEquals(400L, FlashFocusPolicy.FLASH_FOCUS_ASSIST_WARMUP_MS)
-        assertEquals(120L, FlashFocusPolicy.FLASH_FOCUS_ASSIST_RELEASE_MS)
-    }
-
-    @Test
     fun keepsAppliedFaceAutofocusUnlessTheUserRecentlyTappedToFocus() {
         assertTrue(FlashFocusPolicy.shouldUseAppliedFaceAf(true, true, true, false))
         assertFalse(FlashFocusPolicy.shouldUseAppliedFaceAf(true, true, true, true))

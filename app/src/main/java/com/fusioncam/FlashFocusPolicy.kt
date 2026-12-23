@@ -10,8 +10,6 @@ internal object FlashFocusPolicy {
     const val FOCUS_TIMEOUT_MS = 2_200L
     const val POST_FOCUS_SETTLE_MS = 200L
     const val AF_STATE_POLL_INTERVAL_MS = 50L
-    const val FLASH_FOCUS_ASSIST_WARMUP_MS = 400L
-    const val FLASH_FOCUS_ASSIST_RELEASE_MS = 120L
     private const val RECENT_TAP_FOCUS_MAX_AGE_MS = 5_000L
 
     fun shouldRunPreCaptureFocus(
@@ -27,15 +25,6 @@ internal object FlashFocusPolicy {
     ): Boolean = lastTapElapsedMs > 0L &&
         nowElapsedMs >= lastTapElapsedMs &&
         nowElapsedMs - lastTapElapsedMs <= RECENT_TAP_FOCUS_MAX_AGE_MS
-
-    fun shouldUseTorchAssist(
-        flashEnabled: Boolean,
-        rearCamera: Boolean,
-        photoMode: Boolean,
-        proCameraActive: Boolean,
-        hasFlashUnit: Boolean
-    ): Boolean = flashEnabled && rearCamera && photoMode &&
-        !proCameraActive && hasFlashUnit
 
     fun shouldUseAppliedFaceAf(
         faceRegionApplied: Boolean,
