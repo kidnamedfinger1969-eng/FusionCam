@@ -118,8 +118,12 @@ internal class OfflineSceneAnalyzer {
         // auto-exposure for a large positive compensation in that situation.
         if (motionScore >= 0.22) targetEv = targetEv.coerceAtMost(0.35)
 
+        // Follow meaningful motion a little faster so the director does not
+        // keep applying a stale exposure recommendation as the subject moves.
+        // Static scenes retain the gentler filter to avoid visible exposure pumping.
+        val smoothingFactor = if (motionScore >= 0.22) 0.42 else 0.28
         val smoothed = smoothedExposureEv?.let { previousEv ->
-            previousEv + (targetEv - previousEv) * 0.28
+            previousEv + (targetEv - previousEv) * smoothingFactor
         } ?: targetEv
         smoothedExposureEv = smoothed
 
