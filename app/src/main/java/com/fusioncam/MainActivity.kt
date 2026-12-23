@@ -11,6 +11,8 @@ import android.content.ContentValues
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Rect
+import android.hardware.camera2.params.MeteringRectangle
 import android.media.MediaCodec
 import android.net.Uri
 import android.os.Build
@@ -108,6 +110,14 @@ class MainActivity : ComponentActivity() {
     private var aiAnalysisAvailable = false
     @Volatile private var latestAiFaceCount = 0
     @Volatile private var aiFaceDetectionMode = CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
+    @Volatile private var aiFaceMeteringSupported = false
+    private var aiFaceSensorBounds: FaceSensorBounds? = null
+    private var appliedAiFaceMeteringRegion: FaceMeteringRegion? = null
+    private var desiredAiFaceMeteringRegion: FaceMeteringRegion? = null
+    private var aiFaceMeteringInFlight = false
+    private var aiFaceMeteringGeneration = 0L
+    private var lastAiFaceMeteringRequestAtMs = 0L
+    private var aiFaceMeteringRetryRunnable: Runnable? = null
     private var sceneAnalysisUseCase: ImageAnalysis? = null
     private val storageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     // Camera characteristics are queried off the UI thread and cached for this Activity.
@@ -941,20 +951,39 @@ class MainActivity : ComponentActivity() {
                 liveSensorReadout = "SENSOR READOUT · WAITING"
                 updateSensorReadoutLabel()
                 val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                aiFaceDetectionMode = runCatching {
+                val faceDetectionCharacteristics = runCatching {
                     val cameraId = Camera2CameraInfo.from(provider.getCameraInfo(selector)).cameraId
-                    val characteristics = (getSystemService(CAMERA_SERVICE) as CameraManager)
+                    (getSystemService(CAMERA_SERVICE) as CameraManager)
                         .getCameraCharacteristics(cameraId)
+                }.getOrNull()
+                val faceRequestKeys = faceDetectionCharacteristics
+                    ?.availableCaptureRequestKeys.orEmpty().toSet()
+                val faceResultKeys = faceDetectionCharacteristics
+                    ?.availableCaptureResultKeys.orEmpty().toSet()
+                aiFaceDetectionMode = faceDetectionCharacteristics?.let { characteristics ->
                     OfflineFaceDetectionSupport.selectMode(
                         availableModes = characteristics.get(
                             CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES
                         ),
-                        hasRequestKey = CaptureRequest.STATISTICS_FACE_DETECT_MODE in
-                            characteristics.availableCaptureRequestKeys.orEmpty(),
-                        hasResultKey = CaptureResult.STATISTICS_FACES in
-                            characteristics.availableCaptureResultKeys.orEmpty()
+                        hasRequestKey = CaptureRequest.STATISTICS_FACE_DETECT_MODE in faceRequestKeys,
+                        hasResultKey = CaptureResult.STATISTICS_FACES in faceResultKeys
                     )
-                }.getOrDefault(CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF)
+                } ?: CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
+                val activeArray = faceDetectionCharacteristics?.get(
+                    CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE
+                )
+                aiFaceSensorBounds = activeArray?.let {
+                    FaceSensorBounds(it.left, it.top, it.right, it.bottom)
+                }
+                aiFaceMeteringSupported =
+                    aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF &&
+                    CaptureRequest.CONTROL_AE_REGIONS in faceRequestKeys &&
+                    (faceDetectionCharacteristics?.get(
+                        CameraCharacteristics.CONTROL_MAX_REGIONS_AE
+                    ) ?: 0) > 0 &&
+                    aiFaceSensorBounds != null
+                resetAiFaceMeteringTracking()
+                val faceMeteringSensorBounds = aiFaceSensorBounds
                 latestAiFaceCount = 0
                 val previewBuilder = Preview.Builder()
                 val previewInterop = Camera2Interop.Extender(previewBuilder)
@@ -970,6 +999,8 @@ class MainActivity : ComponentActivity() {
                     object : CameraCaptureSession.CaptureCallback() {
                         private var lastReadout = ""
                         private var lastFaceCount = -1
+                        private var lastFaceRegion: FaceMeteringRegion? = null
+                        private var noFaceResultCount = 0
                         private val frameRateMonitor = CameraFrameRateMonitor()
 
                         override fun onCaptureCompleted(
@@ -980,15 +1011,62 @@ class MainActivity : ComponentActivity() {
                             val captureCadenceFps = frameRateMonitor.addTimestamp(
                                 result.get(CaptureResult.SENSOR_TIMESTAMP)
                             )
-                            val faceCount = if (
+                            val detectedFaces = if (
                                 aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF &&
                                 aiDirectorEnabled && !proCameraActive
+                            ) result.get(CaptureResult.STATISTICS_FACES).orEmpty().toList()
+                              else emptyList()
+                            val faceCount = OfflineFaceDetectionSupport.countConfidentFaces(
+                                detectedFaces.map { it.score }
+                            )
+                            val candidateFaceRegion = if (
+                                aiFaceMeteringSupported && aiDirectorEnabled && !proCameraActive &&
+                                faceMeteringSensorBounds != null
                             ) {
-                                OfflineFaceDetectionSupport.countConfidentFaces(
-                                    result.get(CaptureResult.STATISTICS_FACES)
-                                        ?.map { it.score }.orEmpty()
+                                OfflineFaceMetering.selectRegion(
+                                    detectedFaces.map { face ->
+                                        FaceObservation(
+                                            face.bounds.left,
+                                            face.bounds.top,
+                                            face.bounds.right,
+                                            face.bounds.bottom,
+                                            face.score
+                                        )
+                                    },
+                                    faceMeteringSensorBounds
                                 )
-                            } else 0
+                            } else null
+                            if (candidateFaceRegion == null) {
+                                noFaceResultCount++
+                            } else {
+                                noFaceResultCount = 0
+                            }
+                            val stableFaceRegion = when {
+                                candidateFaceRegion != null -> candidateFaceRegion
+                                noFaceResultCount >= 5 -> null
+                                else -> lastFaceRegion
+                            }
+                            if (faceMeteringSensorBounds != null &&
+                                OfflineFaceMetering.isMateriallyDifferent(
+                                    lastFaceRegion, stableFaceRegion, faceMeteringSensorBounds
+                                )
+                            ) {
+                                lastFaceRegion = stableFaceRegion
+                                val faceGeneration = aiAnalysisGeneration
+                                mainHandler.post {
+                                    if (!isFinishing && !isDestroyed &&
+                                        requestId == cameraStartRequestId &&
+                                        faceGeneration == aiAnalysisGeneration &&
+                                        aiDirectorEnabled && !proCameraActive && aiAnalysisAvailable
+                                    ) {
+                                        updateAiFaceMetering(
+                                            stableFaceRegion,
+                                            requestId,
+                                            faceGeneration
+                                        )
+                                    }
+                                }
+                            }
                             if (faceCount != lastFaceCount) {
                                 lastFaceCount = faceCount
                                 val faceGeneration = aiAnalysisGeneration
@@ -1227,6 +1305,9 @@ class MainActivity : ComponentActivity() {
         aiAnalysisAvailable = false
         latestAiSceneReading = null
         latestAiFaceCount = 0
+        resetAiFaceMeteringTracking()
+        aiFaceMeteringSupported = false
+        aiFaceSensorBounds = null
         offlineSceneAnalyzer.reset()
         lastAiAnalysisAtMs = 0L
         updateAiDirectorUi()
@@ -1360,14 +1441,17 @@ class MainActivity : ComponentActivity() {
         val faceLabel = if (latestAiFaceCount > 0 && aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF) {
             " · FACE ×$latestAiFaceCount"
         } else ""
+        val faceMeteringLabel = if (
+            aiFaceMeteringSupported && appliedAiFaceMeteringRegion != null && aiDirectorEnabled && !proCameraActive
+        ) " · FACE AE" else ""
         aiDirectorStatusLabel.text = when {
             proCameraActive -> "PRO MODE · ALL CAMERA SETTINGS UNDER YOUR CONTROL · AI PAUSED"
             !aiDirectorEnabled -> "AI DIRECTOR · OFF"
             !aiAnalysisAvailable && camera == null -> "AI · WAITING FOR CAMERA"
             !aiAnalysisAvailable -> "AI · LIVE ANALYSIS UNAVAILABLE IN THIS CAMERA MODE"
-            reading == null -> "AI · ANALYSING LIVE VIEW ON-DEVICE$faceLabel"
-            aiExposureManualOverride -> "AI · ${reading.sceneKind.label}$faceLabel · EXPOSURE MANUAL"
-            else -> "AI · ${reading.sceneKind.label}$faceLabel · TARGET ${String.format(Locale.US, "%+.1f", reading.recommendedExposureEv)} EV"
+            reading == null -> "AI · ANALYSING LIVE VIEW ON-DEVICE$faceLabel$faceMeteringLabel"
+            aiExposureManualOverride -> "AI · ${reading.sceneKind.label}$faceLabel$faceMeteringLabel · EXPOSURE MANUAL"
+            else -> "AI · ${reading.sceneKind.label}$faceLabel$faceMeteringLabel · TARGET ${String.format(Locale.US, "%+.1f", reading.recommendedExposureEv)} EV"
         }
     }
 
@@ -1375,18 +1459,124 @@ class MainActivity : ComponentActivity() {
      * Keep face statistics strictly inside the automatic camera director.
      * Additive Camera2 options preserve unrelated camera controls.
      */
+    private fun resetAiFaceMeteringTracking() {
+        aiFaceMeteringGeneration++
+        aiFaceMeteringRetryRunnable?.let(mainHandler::removeCallbacks)
+        aiFaceMeteringRetryRunnable = null
+        aiFaceMeteringInFlight = false
+        desiredAiFaceMeteringRegion = null
+        appliedAiFaceMeteringRegion = null
+        lastAiFaceMeteringRequestAtMs = 0L
+    }
+
+    private fun updateAiFaceMetering(
+        region: FaceMeteringRegion?,
+        requestId: Int,
+        analysisGeneration: Long
+    ) {
+        if (requestId != cameraStartRequestId || analysisGeneration != aiAnalysisGeneration ||
+            !aiFaceMeteringSupported || !aiDirectorEnabled || proCameraActive ||
+            !aiAnalysisAvailable || isFinishing || isDestroyed
+        ) return
+        val activeCamera = camera ?: return
+        val sensor = aiFaceSensorBounds ?: return
+        desiredAiFaceMeteringRegion = region
+        if (aiFaceMeteringInFlight ||
+            !OfflineFaceMetering.isMateriallyDifferent(appliedAiFaceMeteringRegion, region, sensor)
+        ) return
+
+        val now = SystemClock.elapsedRealtime()
+        val minimumIntervalMs = 850L
+        if (region != null && now - lastAiFaceMeteringRequestAtMs < minimumIntervalMs) {
+            if (aiFaceMeteringRetryRunnable == null) {
+                val delay = (minimumIntervalMs - (now - lastAiFaceMeteringRequestAtMs)).coerceAtLeast(1L)
+                val retry = Runnable {
+                    aiFaceMeteringRetryRunnable = null
+                    desiredAiFaceMeteringRegion?.let {
+                        updateAiFaceMetering(it, requestId, analysisGeneration)
+                    }
+                }
+                aiFaceMeteringRetryRunnable = retry
+                mainHandler.postDelayed(retry, delay)
+            }
+            return
+        }
+
+        val meteringRectangles = if (region == null) {
+            emptyArray()
+        } else {
+            arrayOf(
+                MeteringRectangle(
+                    Rect(region.left, region.top, region.right, region.bottom),
+                    MeteringRectangle.METERING_WEIGHT_MAX
+                )
+            )
+        }
+        val options = CaptureRequestOptions.Builder()
+            .setCaptureRequestOption(CaptureRequest.CONTROL_AE_REGIONS, meteringRectangles)
+            .build()
+        val generation = aiFaceMeteringGeneration
+        aiFaceMeteringInFlight = true
+        lastAiFaceMeteringRequestAtMs = now
+        try {
+            val future = Camera2CameraControl.from(activeCamera.cameraControl)
+                .addCaptureRequestOptions(options)
+            future.addListener({
+                if (generation != aiFaceMeteringGeneration) return@addListener
+                aiFaceMeteringInFlight = false
+                try {
+                    future.get()
+                    if (camera !== activeCamera || requestId != cameraStartRequestId ||
+                        analysisGeneration != aiAnalysisGeneration || !aiDirectorEnabled || proCameraActive
+                    ) return@addListener
+                    appliedAiFaceMeteringRegion = region
+                    updateAiDirectorUi()
+                    val latestDesired = desiredAiFaceMeteringRegion
+                    if (latestDesired != null &&
+                        OfflineFaceMetering.isMateriallyDifferent(appliedAiFaceMeteringRegion, latestDesired, sensor)
+                    ) {
+                        updateAiFaceMetering(latestDesired, requestId, analysisGeneration)
+                    }
+                } catch (_: Exception) {
+                    aiFaceMeteringSupported = false
+                    desiredAiFaceMeteringRegion = null
+                    appliedAiFaceMeteringRegion = null
+                    updateAiDirectorUi()
+                }
+            }, ContextCompat.getMainExecutor(this))
+        } catch (_: Exception) {
+            aiFaceMeteringInFlight = false
+            aiFaceMeteringSupported = false
+            desiredAiFaceMeteringRegion = null
+            appliedAiFaceMeteringRegion = null
+            updateAiDirectorUi()
+        }
+    }
+
     private fun updateAiFaceDetectionRequest(enabled: Boolean) {
         val activeCamera = camera ?: return
-        if (aiFaceDetectionMode == CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF) return
+        if (aiFaceDetectionMode == CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF &&
+            !aiFaceMeteringSupported
+        ) return
+        resetAiFaceMeteringTracking()
         val mode = if (enabled && aiDirectorEnabled && !proCameraActive) {
             aiFaceDetectionMode
         } else CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
         runCatching {
-            Camera2CameraControl.from(activeCamera.cameraControl).addCaptureRequestOptions(
-                CaptureRequestOptions.Builder()
-                    .setCaptureRequestOption(CaptureRequest.STATISTICS_FACE_DETECT_MODE, mode)
-                    .build()
-            )
+            val options = CaptureRequestOptions.Builder()
+                .apply {
+                    if (aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF) {
+                        setCaptureRequestOption(CaptureRequest.STATISTICS_FACE_DETECT_MODE, mode)
+                    }
+                    if (aiFaceMeteringSupported) {
+                        setCaptureRequestOption(
+                            CaptureRequest.CONTROL_AE_REGIONS,
+                            emptyArray<MeteringRectangle>()
+                        )
+                    }
+                }
+                .build()
+            Camera2CameraControl.from(activeCamera.cameraControl).addCaptureRequestOptions(options)
         }
     }
 
@@ -3779,6 +3969,12 @@ class MainActivity : ComponentActivity() {
                                     optionsBuilder.setCaptureRequestOption(
                                         CaptureRequest.STATISTICS_FACE_DETECT_MODE,
                                         CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
+                                    )
+                                }
+                                if (aiFaceMeteringSupported) {
+                                    optionsBuilder.setCaptureRequestOption(
+                                        CaptureRequest.CONTROL_AE_REGIONS,
+                                        emptyArray<MeteringRectangle>()
                                     )
                                 }
                                 val appliedSettings = mutableListOf<String>()
