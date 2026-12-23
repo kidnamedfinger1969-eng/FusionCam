@@ -13,11 +13,13 @@ internal class OfflineSceneAnalyzer {
     private var previousSamples: ByteArray? = null
     private var smoothedExposureEv: Double? = null
 
+    @Synchronized
     fun reset() {
         previousSamples = null
         smoothedExposureEv = null
     }
 
+    @Synchronized
     fun analyze(samples: ByteArray): OfflineSceneReading {
         require(samples.isNotEmpty()) { "At least one luminance sample is required." }
 
