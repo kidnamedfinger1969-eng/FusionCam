@@ -1264,6 +1264,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleAiDirector() {
+        if (proCameraActive) {
+            toast("AI is paused in Pro Camera. Use RESET AUTO to return to regular camera mode.")
+            return
+        }
         aiDirectorEnabled = !aiDirectorEnabled
         if (aiDirectorEnabled) {
             aiExposureManualOverride = false
@@ -3647,14 +3651,17 @@ class MainActivity : ComponentActivity() {
                 .create().also { dialog ->
                     // Pro Camera is a fully manual-control session: stop AI
                     // analysis before the user can apply any Pro requests.
+                    var proSettingsApplied = false
                     proCameraActive = true
                     sceneAnalysisUseCase?.clearAnalyzer()
                     updateAiDirectorUi()
                     dialog.setOnDismissListener {
-                        proCameraActive = false
-                        if (aiDirectorEnabled && aiAnalysisAvailable) {
-                            sceneAnalysisUseCase?.let { analysis ->
-                                attachAiSceneAnalyzer(analysis, cameraStartRequestId)
+                        if (!proSettingsApplied) {
+                            proCameraActive = false
+                            if (aiDirectorEnabled && aiAnalysisAvailable) {
+                                sceneAnalysisUseCase?.let { analysis ->
+                                    attachAiSceneAnalyzer(analysis, cameraStartRequestId)
+                                }
                             }
                         }
                         updateAiDirectorUi()
@@ -3754,6 +3761,10 @@ class MainActivity : ComponentActivity() {
                                                         selectedWhiteBalanceMode = mode
                                                         persistUserSettings()
                                                     }
+                                                    proSettingsApplied = true
+                                                    proCameraActive = true
+                                                    sceneAnalysisUseCase?.clearAnalyzer()
+                                                    updateAiDirectorUi()
                                                     toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}. Take a test photo to confirm the visible result.")
                                                     if (dialog.isShowing) dialog.dismiss()
                                                 }
@@ -3785,8 +3796,11 @@ class MainActivity : ComponentActivity() {
                                         resetFuture.get()
                                         runOnUiThread {
                                             selectedWhiteBalanceMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
+                                            proSettingsApplied = false
+                                            proCameraActive = false
                                             persistUserSettings()
                                             toast("Automatic camera controls restored")
+                                            if (dialog.isShowing) dialog.dismiss()
                                         }
                                     } catch (error: Exception) {
                                         runOnUiThread {
@@ -3794,7 +3808,6 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }, ContextCompat.getMainExecutor(this))
-                                dialog.dismiss()
                             } catch (error: Exception) {
                                 toast("Could not restore automatic camera controls: ${error.message ?: "camera error"}")
                             }
