@@ -1031,31 +1031,9 @@ class MainActivity : ComponentActivity() {
 
                 val imageAnalysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .build().also { analysis ->
-                        analysis.targetRotation = displayRotation
-                        analysis.setAnalyzer(sceneAnalysisExecutor) { frame ->
-                            try {
-                                if (aiDirectorEnabled) {
-                                    val now = SystemClock.elapsedRealtime()
-                                    if (now - lastAiAnalysisAtMs >= 450L) {
-                                        lastAiAnalysisAtMs = now
-                                        val samples = samplePreviewLuma(frame)
-                                        if (samples != null) {
-                                            val reading = offlineSceneAnalyzer.analyze(samples)
-                                            mainHandler.post {
-                                                applyLiveSceneReading(reading, requestId)
-                                            }
-                                        }
-                                    }
-                                }
-                            } catch (_: Exception) {
-                                // Scene analysis must never interrupt the camera preview.
-                            } finally {
-                                frame.close()
-                            }
-                        }
-                    }
+                    .build().also { it.targetRotation = displayRotation }
                 sceneAnalysisUseCase = imageAnalysis
+                if (aiDirectorEnabled) attachAiSceneAnalyzer(imageAnalysis, requestId)
 
                 camera = if (!videoMode && selectedAdvancedPhotoMode != null) {
                     val managerForExtensions = extensionsManager
@@ -1193,6 +1171,31 @@ class MainActivity : ComponentActivity() {
     }
 
 
+    private fun attachAiSceneAnalyzer(imageAnalysis: ImageAnalysis, requestId: Int) {
+        lastAiAnalysisAtMs = 0L
+        imageAnalysis.setAnalyzer(sceneAnalysisExecutor) { frame ->
+            try {
+                if (aiDirectorEnabled) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastAiAnalysisAtMs >= 450L) {
+                        lastAiAnalysisAtMs = now
+                        val samples = samplePreviewLuma(frame)
+                        if (samples != null) {
+                            val reading = offlineSceneAnalyzer.analyze(samples)
+                            mainHandler.post {
+                                applyLiveSceneReading(reading, requestId)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Scene analysis must never interrupt the camera preview.
+            } finally {
+                frame.close()
+            }
+        }
+    }
+
     /**
      * Samples a tiny, evenly spaced grid from the Y plane. No RGB conversion,
      * full-frame copy, face upload, or network request is involved.
@@ -1257,7 +1260,11 @@ class MainActivity : ComponentActivity() {
             offlineSceneAnalyzer.reset()
             lastAiExposureApplyAtMs = 0L
             if (camera != null) setExposure(0)
+            sceneAnalysisUseCase?.let { analysis ->
+                if (aiAnalysisAvailable) attachAiSceneAnalyzer(analysis, cameraStartRequestId)
+            }
         } else {
+            sceneAnalysisUseCase?.clearAnalyzer()
             if (!aiExposureManualOverride && camera != null) setExposure(0)
             latestAiSceneReading = null
         }
