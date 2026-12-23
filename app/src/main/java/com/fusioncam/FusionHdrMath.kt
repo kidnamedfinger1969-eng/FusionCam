@@ -11,6 +11,13 @@ internal data class FusionHdrExposure(val compensationIndex: Int, val offsetEv: 
 internal object FusionHdrMath {
     private const val WELL_EXPOSED_SIGMA = 0.23f
     private const val GHOST_REJECTION_THRESHOLD = 0.32f
+    private val WELL_EXPOSED_WEIGHT = FloatArray(256) { channel ->
+        val value = channel / 255f
+        val distance = (value - 0.5f) / WELL_EXPOSED_SIGMA
+        val gaussian = exp(-0.5f * distance * distance)
+        val clippingPenalty = if (value <= 0.015f || value >= 0.985f) 0.015f else 1f
+        (gaussian * clippingPenalty).coerceAtLeast(0.0005f)
+    }
 
     /** Returns centre, under-exposed, and over-exposed settings only when both sides are available. */
     fun createBracket(
@@ -37,34 +44,48 @@ internal object FusionHdrMath {
         )
     }
 
-    /**
-     * Fuses three aligned SDR samples. Well-exposed samples receive more weight.
-     * In mid-tones, exposure-normalized disagreement with the centre frame is
-     * treated as possible motion and suppressed to reduce ghosting.
-     */
+    /** Convenience wrapper used by tests and non-streaming callers. */
     fun fusePixel(
         centre: Int,
         under: Int,
         over: Int,
         underOffsetEv: Float = -1f,
         overOffsetEv: Float = 1f
+    ): Int = fusePixelWithNormalization(
+        centre,
+        under,
+        over,
+        2f.pow(-underOffsetEv),
+        2f.pow(-overOffsetEv)
+    )
+
+    /**
+     * Exposure-normalization factors are precomputed once per image, not once
+     * per pixel, so full-resolution processing avoids millions of pow() calls.
+     */
+    fun fusePixelWithNormalization(
+        centre: Int,
+        under: Int,
+        over: Int,
+        underNormalization: Float,
+        overNormalization: Float
     ): Int {
         val centreY = luminance(centre)
         val underY = luminance(under)
         val overY = luminance(over)
-        var centreWeight = wellExposedWeight(centreY)
-        var underWeight = wellExposedWeight(underY)
-        var overWeight = wellExposedWeight(overY)
+        var centreWeight = weightForLuma(centreY)
+        var underWeight = weightForLuma(underY)
+        var overWeight = weightForLuma(overY)
 
         if (centreY in 0.06f..0.94f) {
-            if (underY in 0.04f..0.96f) {
-                val normalized = (underY * 2f.pow(-underOffsetEv)).coerceIn(0f, 1.5f)
-                if (abs(normalized - centreY) > GHOST_REJECTION_THRESHOLD) underWeight *= 0.04f
-            }
-            if (overY in 0.04f..0.96f) {
-                val normalized = (overY * 2f.pow(-overOffsetEv)).coerceIn(0f, 1.5f)
-                if (abs(normalized - centreY) > GHOST_REJECTION_THRESHOLD) overWeight *= 0.04f
-            }
+            if (underY in 0.04f..0.96f &&
+                abs((underY * underNormalization).coerceIn(0f, 1.5f) - centreY) >
+                    GHOST_REJECTION_THRESHOLD
+            ) underWeight *= 0.04f
+            if (overY in 0.04f..0.96f &&
+                abs((overY * overNormalization).coerceIn(0f, 1.5f) - centreY) >
+                    GHOST_REJECTION_THRESHOLD
+            ) overWeight *= 0.04f
         }
 
         val total = (centreWeight + underWeight + overWeight).coerceAtLeast(0.0001f)
@@ -79,6 +100,9 @@ internal object FusionHdrMath {
         underOffsetEv: Float = -1f, overOffsetEv: Float = 1f
     ): Int = fusePixel(centre, under, over, underOffsetEv, overOffsetEv)
 
+    private fun weightForLuma(value: Float): Float =
+        WELL_EXPOSED_WEIGHT[(value * 255f).roundToInt().coerceIn(0, 255)]
+
     private fun weightedComponent(
         centre: Int, under: Int, over: Int, shift: Int,
         centreWeight: Float, underWeight: Float, overWeight: Float, total: Float
@@ -89,13 +113,6 @@ internal object FusionHdrMath {
                 component(over, shift) * overWeight
             ) / total
         return value.roundToInt().coerceIn(0, 255)
-    }
-
-    private fun wellExposedWeight(value: Float): Float {
-        val distance = (value - 0.5f) / WELL_EXPOSED_SIGMA
-        val gaussian = exp(-0.5f * distance * distance)
-        val clippingPenalty = if (value <= 0.015f || value >= 0.985f) 0.015f else 1f
-        return (gaussian * clippingPenalty).coerceAtLeast(0.0005f)
     }
 
     private fun luminance(pixel: Int): Float =
