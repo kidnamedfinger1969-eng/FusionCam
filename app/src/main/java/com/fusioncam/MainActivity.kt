@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
     private var latestAiSceneReading: OfflineSceneReading? = null
     private var aiAnalysisAvailable = false
     @Volatile private var latestAiFaceCount = 0
-    private var aiFaceDetectionMode = CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
+    @Volatile private var aiFaceDetectionMode = CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
     private var sceneAnalysisUseCase: ImageAnalysis? = null
     private val storageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     // Camera characteristics are queried off the UI thread and cached for this Activity.
@@ -991,10 +991,12 @@ class MainActivity : ComponentActivity() {
                             } else 0
                             if (faceCount != lastFaceCount) {
                                 lastFaceCount = faceCount
+                                val faceGeneration = aiAnalysisGeneration
                                 mainHandler.post {
                                     if (!isFinishing && !isDestroyed &&
                                         requestId == cameraStartRequestId &&
-                                        aiDirectorEnabled && !proCameraActive
+                                        faceGeneration == aiAnalysisGeneration &&
+                                        aiDirectorEnabled && !proCameraActive && aiAnalysisAvailable
                                     ) {
                                         latestAiFaceCount = faceCount
                                         updateAiDirectorUi()
