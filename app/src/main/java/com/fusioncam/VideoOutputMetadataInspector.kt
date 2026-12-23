@@ -4,23 +4,16 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import java.io.File
-import java.util.Locale
 
 /** Container metadata read from the finalized encoded video, not requested settings. */
 internal data class VideoOutputMetadata(
     val durationMs: Long?,
     val averageBitrateBitsPerSecond: Long?
 ) {
-    fun describe(): String {
-        val parts = mutableListOf<String>()
-        averageBitrateBitsPerSecond?.takeIf { it > 0L }?.let {
-            parts += String.format(Locale.US, "%.1f Mbps average", it / 1_000_000.0)
-        }
-        durationMs?.takeIf { it > 0L }?.let {
-            parts += String.format(Locale.US, "%.1f s", it / 1000.0)
-        }
-        return parts.joinToString(" · ")
-    }
+    fun describe(): String = VideoOutputMetadataFormatter.describe(
+        durationMs = durationMs,
+        averageBitrateBitsPerSecond = averageBitrateBitsPerSecond
+    )
 }
 
 /**
