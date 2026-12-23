@@ -73,16 +73,16 @@ internal object ProResRawFeasibility {
         val manager = try {
             context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         } catch (error: Exception) {
-            return "PRORES RAW · HARDWARE SURVEY\\nCamera service is unavailable: ${error.javaClass.simpleName}"
+            return "PRORES RAW · HARDWARE SURVEY\nCamera service is unavailable: ${error.javaClass.simpleName}"
         }
 
         val cameraIds = try {
             manager.cameraIdList.toList()
         } catch (error: Exception) {
-            return "PRORES RAW · HARDWARE SURVEY\\nCamera enumeration failed: ${error.javaClass.simpleName}"
+            return "PRORES RAW · HARDWARE SURVEY\nCamera enumeration failed: ${error.javaClass.simpleName}"
         }
         if (cameraIds.isEmpty()) {
-            return "PRORES RAW · HARDWARE SURVEY\\nAndroid reports no Camera2 camera IDs."
+            return "PRORES RAW · HARDWARE SURVEY\nAndroid reports no Camera2 camera IDs."
         }
 
         // Inspect each ID independently. A broken auxiliary-camera metadata
@@ -102,7 +102,7 @@ internal object ProResRawFeasibility {
         }
 
         if (rearIds.isEmpty() && failedIds.isEmpty()) {
-            return "PRORES RAW · HARDWARE SURVEY\\nNo rear-facing Camera2 cameras are reported."
+            return "PRORES RAW · HARDWARE SURVEY\nNo rear-facing Camera2 cameras are reported."
         }
 
         return buildString {
