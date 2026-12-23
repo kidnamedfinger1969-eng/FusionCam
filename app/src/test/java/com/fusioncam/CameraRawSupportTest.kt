@@ -221,4 +221,47 @@ class CameraRawSupportTest {
         assertEquals(listOf(RawCameraOutputSize(2_000, 1_500)), selected?.rawSizes)
     }
 
+    @Test
+    fun rearPhysicalSensorCanMakeRawAvailableWhenLogicalCameraDoesNotAdvertiseIt() {
+        assertEquals(
+            RearRawAvailability.AVAILABLE,
+            CameraRawSupport.availability(
+                listOf(
+                    // The logical parent has no direct RAW stream.
+                    CameraRawProbe(
+                        isRearCamera = true,
+                        querySucceeded = true,
+                        rawCapabilityAdvertised = false,
+                        rawOutputSizeCount = 0
+                    ),
+                    // Android exposes a physical rear sensor with a genuine RAW stream.
+                    CameraRawProbe(
+                        isRearCamera = true,
+                        querySucceeded = true,
+                        rawCapabilityAdvertised = true,
+                        rawOutputSizeCount = 1
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
+    fun failedPhysicalSensorInspectionKeepsRawAvailabilityUnknown() {
+        assertEquals(
+            RearRawAvailability.UNKNOWN,
+            CameraRawSupport.availability(
+                listOf(
+                    CameraRawProbe(
+                        isRearCamera = true,
+                        querySucceeded = true,
+                        rawCapabilityAdvertised = false,
+                        rawOutputSizeCount = 0
+                    ),
+                    CameraRawProbe(isRearCamera = null, querySucceeded = false)
+                )
+            )
+        )
+    }
+
 }

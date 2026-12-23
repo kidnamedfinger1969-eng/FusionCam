@@ -3445,13 +3445,25 @@ class MainActivity : ComponentActivity() {
         cameraQueryFailures: Int,
         report: String
     ) {
-        val availabilityMessage = if (cameraQueryFailures > 0) {
-            "FusionCam could not inspect every Camera2 ID ($cameraQueryFailures query failure(s)), so RAW availability is unconfirmed. No usable rear RAW_SENSOR path was found among the cameras that could be inspected."
-        } else {
-            "Android does not currently advertise a rear camera with usable RAW_SENSOR output sizes."
+        val physicalSensorsHidden = report.contains(
+            "Physical sensor IDs: not exposed through logical multi-camera metadata"
+        )
+        val availabilityMessage = when {
+            cameraQueryFailures > 0 ->
+                "RAW availability is unconfirmed. FusionCam could not inspect every Camera2 camera or physical-sensor ID ($cameraQueryFailures query failure(s)), and no usable rear RAW_SENSOR path was found among the cameras it could inspect."
+            physicalSensorsHidden ->
+                "RAW is unavailable through the camera interfaces Android exposes to FusionCam. The inspected rear cameras advertise neither the RAW capability nor RAW_SENSOR output sizes, and Android does not expose physical sensor IDs for an alternate route."
+            else ->
+                "RAW is unavailable through the inspected Camera2 interfaces. Android did not expose a rear camera or accessible physical sensor with both the RAW capability and a usable RAW_SENSOR output size."
         }
+        val captureExplanation = if (cameraQueryFailures > 0) {
+            "FusionCam will not attempt a DNG capture until a usable rear RAW_SENSOR path can be confirmed."
+        } else {
+            "This is a camera HAL / firmware capability limitation, not a DNG file-writing error. FusionCam cannot enable a sensor stream that Android does not advertise, and it will not label a processed JPEG as RAW."
+        }
+        val diagnosticText = "$availabilityMessage\n\n$captureExplanation\n\n$report"
         val reportView = TextView(this).apply {
-            text = "$availabilityMessage\n\nFusionCam cannot create genuine DNG files from processed JPEG images.\n\n$report"
+            text = diagnosticText
             textSize = 12f
             setTextColor(Color.WHITE)
             setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
@@ -3466,7 +3478,7 @@ class MainActivity : ComponentActivity() {
                     dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                         val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         clipboard.setPrimaryClip(
-                            android.content.ClipData.newPlainText("FusionCam camera capabilities", report)
+                            android.content.ClipData.newPlainText("FusionCam camera capabilities", diagnosticText)
                         )
                         toast("Camera capability report copied")
                     }
@@ -3737,30 +3749,58 @@ class MainActivity : ComponentActivity() {
      */
     private fun inspectRearRawAvailability(): RearRawAvailability = runCatching {
         val manager = applicationContext.getSystemService(CAMERA_SERVICE) as CameraManager
-        val probes = manager.cameraIdList.map { id ->
+        val probes = mutableListOf<CameraRawProbe>()
+        manager.cameraIdList.forEach { id ->
             try {
                 val chars = manager.getCameraCharacteristics(id)
                 val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
                     CameraCharacteristics.LENS_FACING_BACK
-                if (!isRear) {
-                    CameraRawProbe(isRearCamera = false, querySucceeded = true)
-                } else {
-                    val hasRawCapability = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
-                        ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
-                    val rawSizeCount = if (hasRawCapability) {
-                        chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                            ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)?.size ?: 0
-                    } else 0
-                    CameraRawProbe(
-                        isRearCamera = true,
-                        querySucceeded = true,
-                        rawCapabilityAdvertised = hasRawCapability,
-                        rawOutputSizeCount = rawSizeCount
-                    )
+                val capabilities = chars.get(
+                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                )?.toSet().orEmpty()
+                val rawSizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                    .orEmpty()
+                probes += CameraRawProbe(
+                    isRearCamera = isRear,
+                    querySucceeded = true,
+                    rawCapabilityAdvertised = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW in capabilities,
+                    rawOutputSizeCount = rawSizes.count { it.width > 0 && it.height > 0 }
+                )
+
+                // Match the full RAW capture inventory: a logical rear camera can
+                // expose RAW only on a physical sensor routed through its parent.
+                // Physical characteristics are queryable by ID on Android 10+.
+                val isLogicalMultiCamera =
+                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA in capabilities
+                if (isRear && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLogicalMultiCamera) {
+                    chars.physicalCameraIds.sorted().forEach { physicalId ->
+                        try {
+                            val physical = manager.getCameraCharacteristics(physicalId)
+                            val physicalCapabilities = physical.get(
+                                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                            )?.toSet().orEmpty()
+                            val physicalRawSizes = physical.get(
+                                CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
+                            )?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR).orEmpty()
+                            probes += CameraRawProbe(
+                                isRearCamera = true,
+                                querySucceeded = true,
+                                rawCapabilityAdvertised =
+                                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW in physicalCapabilities,
+                                rawOutputSizeCount = physicalRawSizes.count {
+                                    it.width > 0 && it.height > 0
+                                }
+                            )
+                        } catch (_: Exception) {
+                            // A failed physical-sensor query must keep the result UNKNOWN.
+                            probes += CameraRawProbe(isRearCamera = null, querySucceeded = false)
+                        }
+                    }
                 }
             } catch (_: Exception) {
                 // A failed camera query is unknown, not proof that RAW is unsupported.
-                CameraRawProbe(isRearCamera = null, querySucceeded = false)
+                probes += CameraRawProbe(isRearCamera = null, querySucceeded = false)
             }
         }
         CameraRawSupport.availability(probes)
