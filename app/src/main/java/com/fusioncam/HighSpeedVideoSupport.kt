@@ -88,14 +88,14 @@ internal object HighSpeedVideoFeasibility {
         if (encoders.isEmpty()) return null
 
         val candidates = mutableListOf<HighSpeedVideoRecordingMode>()
-        manager.cameraIdList.forEach { cameraId ->
+        manager.cameraIdList.forEach cameraLoop@{ cameraId ->
             try {
                 val chars = manager.getCameraCharacteristics(cameraId)
                 if (chars.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) {
-                    return@forEach
+                    return@cameraLoop
                 }
                 val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                    ?: return@forEach
+                    ?: return@cameraLoop
                 val sizes = map.highSpeedVideoSizes.orEmpty().map {
                     HighSpeedVideoSize(it.width, it.height)
                 }
@@ -108,11 +108,11 @@ internal object HighSpeedVideoFeasibility {
                 }
                 val modes = HighSpeedVideoSupport.modes(sizes, rangesBySize)
                     .filter { it.fpsRange.contains(targetFps) }
-                modes.forEach { mode ->
-                    encoders.forEach { encoder ->
+                modes.forEach modeLoop@{ mode ->
+                    encoders.forEach encoderLoop@{ encoder ->
                         val capabilities = runCatching {
                             encoder.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                        }.getOrNull() ?: return@forEach
+                        }.getOrNull() ?: return@encoderLoop
                         val videoCapabilities = capabilities.videoCapabilities
                         val supportsSizeRate = runCatching {
                             videoCapabilities.areSizeAndRateSupported(

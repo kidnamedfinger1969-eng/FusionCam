@@ -197,13 +197,12 @@ class MainActivity : ComponentActivity() {
             } else if (!isFinishing && !isDestroyed) {
                 toast("120 FPS recording needs camera and microphone permission.")
             }
-            return@register
-        }
-        if (result[Manifest.permission.CAMERA] == true &&
-            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-        ) startCamera()
-        else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
-        if (pendingVideoStart) {
+        } else {
+            if (result[Manifest.permission.CAMERA] == true &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            ) startCamera()
+            else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
+            if (pendingVideoStart) {
             pendingVideoStart = false
             if (result[Manifest.permission.RECORD_AUDIO] == true &&
                 hasCameraPermission() &&
@@ -218,6 +217,7 @@ class MainActivity : ComponentActivity() {
                 }
             } else if (!isFinishing && !isDestroyed) {
                 toast("Video start cancelled because the camera screen is no longer active or microphone permission was denied.")
+            }
             }
         }
     }
