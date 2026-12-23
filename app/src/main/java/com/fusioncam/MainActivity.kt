@@ -1120,6 +1120,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Calculates the MP4 rotation metadata for the rear camera at record start.
+     * The high-speed encoder keeps its native stream dimensions; the orientation
+     * hint tells Gallery and other players how to display that stream upright.
+     */
+    private fun highSpeedRecordingOrientationHint(cameraId: String): Int {
+        val cameraManager = getSystemService(CameraManager::class.java)
+        val sensorOrientation = cameraManager
+            .getCameraCharacteristics(cameraId)
+            .get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+        val displayRotationDegrees = when (windowManager.defaultDisplay.rotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        return ((sensorOrientation - displayRotationDegrees) % 360 + 360) % 360
+    }
+
     private fun launchHighSpeedCamera(
         mode: HighSpeedVideoRecordingMode,
         surfaceTexture: android.graphics.SurfaceTexture
@@ -1140,6 +1159,7 @@ class MainActivity : ComponentActivity() {
                 mode = mode,
                 previewSurface = previewSurface,
                 outputFile = outputFile,
+                orientationHintDegrees = highSpeedRecordingOrientationHint(mode.cameraId),
                 listener = object : HighSpeedVideoRecordingController.Listener {
                     override fun onStarted() {
                         runOnUiThread {
