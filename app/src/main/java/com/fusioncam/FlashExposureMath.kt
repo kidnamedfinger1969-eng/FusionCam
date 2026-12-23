@@ -38,7 +38,11 @@ internal object FlashExposureMath {
         val biasSteps = (biasEv / stepEv).roundToInt()
         if (biasSteps >= 0) return null
 
-        val adjusted = (base + biasSteps).coerceIn(lower, upper)
-        return adjusted.takeIf { it < base }
+        // If the full requested bias cannot fit in the device range, leave
+        // the user's base compensation untouched instead of applying a
+        // smaller, inconsistent partial bias.
+        val candidate = base + biasSteps
+        if (candidate < lower || candidate > upper) return null
+        return candidate.takeIf { it < base }
     }
 }
