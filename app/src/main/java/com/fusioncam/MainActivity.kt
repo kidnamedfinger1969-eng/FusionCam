@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
     private var highSpeedOutputFile: File? = null
     private var highSpeedDisplayName: String? = null
     private var highSpeedRecordingActive = false
+    // This is sensor cadence from Camera2 timestamps, not the encoded MP4 track rate.
+    private var highSpeedSensorFps: Double? = null
     private var highSpeedStartWhenSurfaceAvailable = false
     private var highSpeedTimerRunnable: Runnable? = null
     private var recording: Recording? = null
@@ -1079,6 +1081,7 @@ class MainActivity : ComponentActivity() {
         if (highSpeedController != null || recording != null) return
 
         activeHighSpeedMode = mode
+        highSpeedSensorFps = null
         cameraStartRequestId++
         runCatching { cameraProvider?.unbindAll() }
         camera = null
@@ -1142,13 +1145,26 @@ class MainActivity : ComponentActivity() {
                         runOnUiThread {
                             if (highSpeedController !== controller) return@runOnUiThread
                             highSpeedRecordingActive = true
+                            highSpeedSensorFps = null
                             shutterButton.isEnabled = true
                             videoPauseButton.isEnabled = false
                             videoPauseButton.alpha = 0.45f
-                            recordingStatsLabel.text = "REC · 720P 120 FPS"
+                            recordingStatsLabel.text = "REC 120 · SENSOR --"
                             recordingStartedAt = android.os.SystemClock.elapsedRealtime()
                             setRecordingVisual(true)
                             startHighSpeedRecordingTimer()
+                        }
+                    }
+
+                    override fun onCaptureRate(fps: Double) {
+                        runOnUiThread {
+                            if (highSpeedController !== controller || !highSpeedRecordingActive) {
+                                return@runOnUiThread
+                            }
+                            highSpeedSensorFps = fps
+                            recordingStatsLabel.text = String.format(
+                                Locale.US, "SENSOR · %.0f FPS", fps
+                            )
                         }
                     }
 
@@ -1197,7 +1213,10 @@ class MainActivity : ComponentActivity() {
                 val seconds = elapsed % 60L
                 val time = "%02d:%02d".format(Locale.US, minutes, seconds)
                 shutterButton.text = "■ $time"
-                recordingStatsLabel.text = "REC · 720P 120 FPS · $time"
+                val sensorRate = highSpeedSensorFps?.let {
+                    String.format(Locale.US, "%.0f", it)
+                } ?: "--"
+                recordingStatsLabel.text = "REC 120 · SENSOR $sensorRate · $time"
                 mainHandler.postDelayed(this, 1000L)
             }
         }
