@@ -182,10 +182,16 @@ internal object ProResRawFeasibility {
         val aeTargetFpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
             ?.map { "${it.lower}–${it.upper} fps" }
             .orEmpty()
-        if (rawStreamLimit == null || rawStreamLimit < 1) {
-            notes += "The device reports no available simultaneous RAW output stream slot."
-        } else {
-            notes += "The device advertises up to $rawStreamLimit simultaneous RAW output stream(s); this does not guarantee a stable real-time configuration."
+        when {
+            rawStreamLimit == null -> {
+                notes += "The device did not report its simultaneous RAW output stream limit; availability is unknown."
+            }
+            rawStreamLimit < 1 -> {
+                notes += "The device reports zero available simultaneous RAW output streams."
+            }
+            else -> {
+                notes += "The device advertises up to $rawStreamLimit simultaneous RAW output stream(s); this does not guarantee a stable real-time configuration."
+            }
         }
         if (processedStreamLimit != null) {
             notes += "The device advertises up to $processedStreamLimit processed output stream(s), relevant to preview coexistence."
