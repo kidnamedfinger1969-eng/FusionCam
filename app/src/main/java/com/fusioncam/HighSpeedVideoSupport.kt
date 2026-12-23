@@ -2,6 +2,7 @@ package com.fusioncam
 
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CameraManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
@@ -67,6 +68,23 @@ internal data class HighSpeedVideoRecordingMode(
     // Keep the target explicit so a 30–240 FPS range does not configure the
     // MediaRecorder for 240 FPS when FusionCam is recording in 120 FPS mode.
     val frameRate: Int get() = requestedFps
+}
+
+/**
+ * Chooses 50 Hz exposure compensation for 50 Hz mains lighting where the
+ * camera advertises it. AUTO is a safe fallback; unsupported modes are never forced.
+ */
+internal object HighSpeedVideoAntibandingSupport {
+    fun preferredMode(advertisedModes: IntArray?): Int? {
+        val modes = advertisedModes?.toSet().orEmpty()
+        return when {
+            CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_50HZ in modes ->
+                CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_50HZ
+            CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO in modes ->
+                CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO
+            else -> null
+        }
+    }
 }
 
 /** Read-only survey and mode selection for a future/active high-speed recorder. */
