@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.hardware.camera2.CaptureResult
 
 class FlashFocusPolicyTest {
     @Test
@@ -27,4 +28,22 @@ class FlashFocusPolicyTest {
         assertFalse(FlashFocusPolicy.shouldUseRecentTapFocus(999L, 1_000L))
         assertFalse(FlashFocusPolicy.shouldUseRecentTapFocus(5_000L, 0L))
     }
+    @Test
+    fun keepsAppliedFaceAutofocusUnlessTheUserRecentlyTappedToFocus() {
+        assertTrue(FlashFocusPolicy.shouldUseAppliedFaceAf(true, true, true, false))
+        assertFalse(FlashFocusPolicy.shouldUseAppliedFaceAf(true, true, true, true))
+        assertFalse(FlashFocusPolicy.shouldUseAppliedFaceAf(false, true, true, false))
+        assertFalse(FlashFocusPolicy.shouldUseAppliedFaceAf(true, false, true, false))
+        assertFalse(FlashFocusPolicy.shouldUseAppliedFaceAf(true, true, false, false))
+    }
+
+    @Test
+    fun onlyFocusedAfStatesCountAsConverged() {
+        assertTrue(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED))
+        assertTrue(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED))
+        assertFalse(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN))
+        assertFalse(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED))
+        assertFalse(FlashFocusPolicy.isAfConverged(null))
+    }
+
 }
