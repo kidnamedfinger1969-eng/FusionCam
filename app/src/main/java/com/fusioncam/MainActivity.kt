@@ -3184,7 +3184,8 @@ class MainActivity : ComponentActivity() {
         val selection: RearRawCameraSelection?,
         val queryFailures: Int,
         val diagnosticReport: String,
-        val selectedCharacteristics: CameraCharacteristics?
+        val selectedCharacteristics: CameraCharacteristics?,
+        val availability: RearRawAvailability
     )
 
     /**
@@ -3257,6 +3258,12 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val selection = CameraRawSupport.selectBestRearRawCamera(candidates)
+                    val availability = when {
+                        selection != null -> RearRawAvailability.AVAILABLE
+                        queryFailures > 0 || candidates.none { it.isRearCamera } ->
+                            RearRawAvailability.UNKNOWN
+                        else -> RearRawAvailability.UNSUPPORTED
+                    }
                     val report = if (selection == null) {
                         runCatching {
                             buildRearCameraCapabilityReport(manager, activeCameraId)
@@ -3269,12 +3276,22 @@ class MainActivity : ComponentActivity() {
                         selection = selection,
                         queryFailures = queryFailures,
                         diagnosticReport = report,
-                        selectedCharacteristics = selection?.let { characteristicsById[it.cameraId] }
+                        selectedCharacteristics = selection?.let { characteristicsById[it.cameraId] },
+                        availability = availability
                     )
                 }
 
                 mainHandler.post {
                     if (isFinishing || isDestroyed) return@post
+                    scan.getOrNull()?.let { inventory ->
+                        rawAvailability = inventory.availability
+                        rawAvailabilityChecked = true
+                        rawAvailabilityScanInProgress = false
+                    } ?: run {
+                        rawAvailability = RearRawAvailability.UNKNOWN
+                        rawAvailabilityChecked = true
+                        rawAvailabilityScanInProgress = false
+                    }
                     rawCaptureButton.isEnabled = true
                     refreshRawCaptureButton()
 
