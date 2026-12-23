@@ -1294,13 +1294,23 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    override fun onStopped(file: File, success: Boolean, errorMessage: String?) {
+                    override fun onStopped(
+                        file: File,
+                        success: Boolean,
+                        errorMessage: String?,
+                        encodedFrameRate: EncodedVideoFrameRateStats?
+                    ) {
                         runOnUiThread {
                             if (highSpeedController === controller) {
                                 highSpeedController = null
-                                finishHighSpeedRecording(file, success, errorMessage)
+                                finishHighSpeedRecording(file, success, errorMessage, encodedFrameRate)
                             } else if (success) {
-                                saveHighSpeedVideoFile(file, displayName)
+                                saveHighSpeedVideoFile(
+                                    file,
+                                    highSpeedDisplayNameForRate(displayName, encodedFrameRate),
+                                    encodedFrameRate,
+                                    mode.frameRate
+                                )
                             }
                         }
                     }
@@ -1364,7 +1374,8 @@ class MainActivity : ComponentActivity() {
     private fun finishHighSpeedRecording(
         file: File,
         success: Boolean,
-        errorMessage: String?
+        errorMessage: String?,
+        encodedFrameRate: EncodedVideoFrameRateStats? = null
     ) {
         highSpeedRecordingActive = false
         highSpeedStartWhenSurfaceAvailable = false
@@ -1378,6 +1389,8 @@ class MainActivity : ComponentActivity() {
         setRecordingVisual(false)
 
         val displayName = highSpeedDisplayName ?: file.name.substringAfter('_')
+        val targetFrameRate = activeHighSpeedMode?.frameRate ?: HighSpeedVideoSupport.TARGET_FPS
+        val resolvedDisplayName = highSpeedDisplayNameForRate(displayName, encodedFrameRate)
         val output = highSpeedOutputFile ?: file
         highSpeedOutputFile = null
         highSpeedDisplayName = null
@@ -1392,8 +1405,8 @@ class MainActivity : ComponentActivity() {
         updateVideoQualityLabel()
 
         if (success && output.isFile && output.length() > 0L) {
-            recordingStatsLabel.text = "SAVED · 720P 120 FPS"
-            saveHighSpeedVideoFile(output, displayName)
+            recordingStatsLabel.text = "SAVED · 720P ${highSpeedFrameRateLabel(encodedFrameRate)}"
+            saveHighSpeedVideoFile(output, resolvedDisplayName, encodedFrameRate, targetFrameRate)
         } else {
             output.delete()
             recordingStatsLabel.text = "120 FPS · FAILED"
@@ -1409,19 +1422,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun saveHighSpeedVideoFile(source: File, displayName: String) {
+    private fun highSpeedFrameRateLabel(stats: EncodedVideoFrameRateStats?): String =
+        stats?.let { String.format(Locale.US, "%.0f FPS", it.averageFramesPerSecond) }
+            ?: "FPS UNVERIFIED"
+
+    private fun highSpeedDisplayNameForRate(
+        displayName: String,
+        stats: EncodedVideoFrameRateStats?
+    ): String {
+        val suffix = stats?.let {
+            String.format(Locale.US, "%.0ffps", it.averageFramesPerSecond)
+        } ?: "fps-unverified"
+        val base = displayName.removeSuffix(".mp4").removeSuffix("_120fps")
+        return "${base}_${suffix}.mp4"
+    }
+
+    private fun saveHighSpeedVideoFile(
+        source: File,
+        displayName: String,
+        encodedFrameRate: EncodedVideoFrameRateStats?,
+        targetFrameRate: Int
+    ) {
         if (!source.isFile || source.length() <= 0L) {
             source.delete()
             return
         }
+        val actualRateLabel = highSpeedFrameRateLabel(encodedFrameRate)
+        val targetNote = encodedFrameRate?.takeIf {
+            it.averageFramesPerSecond < targetFrameRate - 1.0
+        }?.let { " (below the $targetFrameRate FPS target)" }.orEmpty()
+
         if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
             copyExternalCaptureAsync(
                 source,
                 "Movies/FusionCam",
                 displayName,
                 "video/mp4",
-                "120 FPS video saved to selected external storage",
-                "120 FPS video captured, but external copy failed; a recovery copy remains in FusionCam's private storage."
+                "$actualRateLabel video saved to selected external storage$targetNote",
+                "$actualRateLabel video captured, but external copy failed; a recovery copy remains in FusionCam's private storage."
             )
             return
         }
@@ -1448,15 +1486,15 @@ class MainActivity : ComponentActivity() {
                     source.delete()
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
-                            recordingStatsLabel.text = "SAVED · 720P 120 FPS"
-                            toast("120 FPS video saved to Movies/FusionCam")
+                            recordingStatsLabel.text = "SAVED · 720P $actualRateLabel"
+                            toast("$actualRateLabel video saved to Movies/FusionCam$targetNote")
                         }
                     }
                 } catch (error: Exception) {
                     destination?.let { uri -> runCatching { resolver.delete(uri, null, null) } }
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
-                            toast("120 FPS video captured but could not be published. A recovery copy remains in FusionCam's private storage.")
+                            toast("$actualRateLabel video captured but could not be published. A recovery copy remains in FusionCam's private storage.")
                         }
                     }
                 }
@@ -1464,7 +1502,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             // Keep the completed staging file so it can be recovered rather than deleting it.
             if (!isFinishing && !isDestroyed) {
-                toast("120 FPS video captured; storage saving could not be queued. A recovery copy remains in FusionCam.")
+                toast("$actualRateLabel video captured; storage saving could not be queued. A recovery copy remains in FusionCam.")
             }
         }
     }

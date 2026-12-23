@@ -44,7 +44,12 @@ internal class HighSpeedVideoRecordingController(
         fun onStarted()
         /** Rolling camera sensor cadence from SENSOR_TIMESTAMP, not encoded-file FPS. */
         fun onCaptureRate(fps: Double)
-        fun onStopped(file: File, success: Boolean, errorMessage: String?)
+        fun onStopped(
+            file: File,
+            success: Boolean,
+            errorMessage: String?,
+            encodedFrameRate: EncodedVideoFrameRateStats?
+        )
         fun onError(message: String)
     }
 
@@ -262,13 +267,20 @@ internal class HighSpeedVideoRecordingController(
             stopping = true
             var success = false
             var errorMessage: String? = null
+            var encodedFrameRate: EncodedVideoFrameRateStats? = null
             try {
                 session?.stopRepeating()
                 session?.abortCaptures()
                 if (recordingStarted) {
                     mediaRecorder?.stop()
                     success = outputFile.isFile && outputFile.length() > 0L
-                    if (!success) errorMessage = "The encoder produced an empty video file."
+                    if (!success) {
+                        errorMessage = "The encoder produced an empty video file."
+                    } else {
+                        // Inspect the finalized MP4, not only Camera2 timestamps
+                        // or MediaRecorder's requested 120 FPS setting.
+                        encodedFrameRate = EncodedVideoFileInspector.inspect(outputFile)
+                    }
                 } else {
                     errorMessage = "The 120 FPS recording did not start."
                 }
@@ -277,7 +289,7 @@ internal class HighSpeedVideoRecordingController(
             }
             cleanup()
             recordingStarted = false
-            listener.onStopped(outputFile, success, errorMessage)
+            listener.onStopped(outputFile, success, errorMessage, encodedFrameRate)
             thread.quitSafely()
         }
     }
