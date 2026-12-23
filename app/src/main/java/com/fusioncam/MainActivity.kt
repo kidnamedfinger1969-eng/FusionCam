@@ -4237,6 +4237,10 @@ class MainActivity : ComponentActivity() {
             ) {
                 // Restore the last camera-confirmed value only for the newest request.
                 exposureIndex = previousIndex.coerceIn(range.lower, range.upper)
+                preferredExposureEv = exposureIndex * exposureStepEv
+                getSharedPreferences("camera_settings", MODE_PRIVATE).edit()
+                    .putFloat("exposure_ev", preferredExposureEv)
+                    .apply()
                 exposureSeekBar.progress = exposureIndex - range.lower
                 updateExposureLabel()
                 toast("Exposure adjustment could not be applied.")
@@ -4296,6 +4300,9 @@ class MainActivity : ComponentActivity() {
             val minimumFocusDistance = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
             val availableAfModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
                 ?.toSet().orEmpty()
+            val autofocusAvailable =
+                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE in availableAfModes ||
+                    CaptureRequest.CONTROL_AF_MODE_AUTO in availableAfModes
             val manualFocusSupported = CameraManualControlSupport.supportsManualFocus(
                 minimumFocusDistanceDiopters = minimumFocusDistance,
                 hasAfModeOff = CaptureRequest.CONTROL_AF_MODE_OFF in availableAfModes,
@@ -4547,10 +4554,14 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 addStatusCard(
-                    "MANUAL FOCUS",
-                    "NOT AVAILABLE",
-                    "The active rear camera does not advertise the required manual-focus distance control. Camera autofocus remains in charge.",
-                    false
+                    "FOCUS CONTROL",
+                    if (autofocusAvailable) "AUTOFOCUS" else "FIXED FOCUS",
+                    if (autofocusAvailable) {
+                        "This camera does not expose manual focus distance to FusionCam. Tap a subject in the live preview to focus; the camera's autofocus system remains active."
+                    } else {
+                        "This camera does not advertise a selectable autofocus or manual-focus request. Focus is controlled by the lens hardware."
+                    },
+                    autofocusAvailable
                 )
             }
 
