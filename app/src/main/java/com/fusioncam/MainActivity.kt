@@ -331,8 +331,7 @@ class MainActivity : ComponentActivity() {
             CaptureRequest.CONTROL_AWB_MODE_SHADE
         )
 
-        modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
-        modeButton.contentDescription = if (videoMode) "Video mode. Double tap to switch to photo mode." else "Photo mode. Double tap to switch to video mode."
+        updateModeButtonLabel()
         setRecordingVisual(false)
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
@@ -667,23 +666,13 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(10), 0, 0)
         }
         val gallery = pill("GALLERY") { openGallery() }
-        modeButton = TextView(this).apply {
-            text = "PHOTO"
-            textSize = 13f
-            letterSpacing = 0.08f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setOnClickListener { toggleMode() }
-        }.let { view ->
-            // Keep the existing Button reference used by mode switching.
-            button("PHOTO") { toggleMode() }.apply {
-                contentDescription = "Photo mode. Double tap to switch to video mode."
-                textSize = 13f
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(22).toFloat()
-                    setColor(0x55333333)
-                    setStroke(dp(1), 0x66FFFFFF)
-                }
+        modeButton = button("PHOTO  ▾") { showCaptureModeMenu() }.apply {
+            contentDescription = "Capture mode selector. Choose Photo, Video, or Pro."
+            textSize = 12f
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(0x55333333)
+                setStroke(dp(1), 0x66FFFFFF)
             }
         }
         shutterButton = Button(this).apply {
@@ -3391,7 +3380,67 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun updateModeButtonLabel() {
+        if (!::modeButton.isInitialized) return
+        modeButton.text = when {
+            proCameraActive -> "PRO  ▾"
+            videoMode -> "VIDEO  ▾"
+            else -> "PHOTO  ▾"
+        }
+        modeButton.contentDescription = when {
+            proCameraActive -> "Pro mode active. AI Camera Director is paused. Open the selector to review Pro controls or reset to automatic."
+            videoMode -> "Video mode. Open the selector to switch to Photo or return to Pro after switching to Photo."
+            else -> "Photo mode. Open the selector to choose Photo, Video, or Pro."
+        }
+    }
+
+    private fun showCaptureModeMenu() {
+        val popup = android.widget.PopupMenu(this, modeButton)
+        popup.menu.setGroupCheckable(0, true, true)
+        popup.menu.add(0, 1, 0, "PHOTO").apply {
+            isCheckable = true
+            isChecked = !videoMode && !proCameraActive
+            setOnMenuItemClickListener {
+                if (proCameraActive) {
+                    toast("Open PRO and tap RESET AUTO before returning to Photo mode.")
+                } else if (videoMode) {
+                    toggleMode()
+                }
+                true
+            }
+        }
+        popup.menu.add(0, 2, 1, "VIDEO").apply {
+            isCheckable = true
+            isChecked = videoMode
+            setOnMenuItemClickListener {
+                if (proCameraActive) {
+                    toast("Open PRO and tap RESET AUTO before switching to Video mode.")
+                } else if (!videoMode) {
+                    toggleMode()
+                }
+                true
+            }
+        }
+        popup.menu.add(0, 3, 2, "PRO").apply {
+            isCheckable = true
+            isChecked = proCameraActive
+            setOnMenuItemClickListener {
+                if (videoMode) {
+                    toast("Switch to Photo mode before entering Pro.")
+                } else {
+                    showProCameraCapabilities()
+                }
+                true
+            }
+        }
+        popup.show()
+    }
+
     private fun toggleMode() {
+        if (proCameraActive) {
+            toast("Open PRO and tap RESET AUTO before changing camera modes.")
+            return
+        }
         if (highSpeedController != null || activeHighSpeedMode != null) {
             toast("Stop 120 FPS recording before changing camera mode.")
             return
@@ -3409,8 +3458,7 @@ class MainActivity : ComponentActivity() {
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
         updateFlashButtonState()
         refreshRawCaptureButton()
-        modeButton.text = if (videoMode) "VIDEO  ▾" else "PHOTO  ▾"
-        modeButton.contentDescription = if (videoMode) "Video mode. Double tap to switch to photo mode." else "Photo mode. Double tap to switch to video mode."
+        updateModeButtonLabel()
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
         advancedPhotoButton.visibility = if (videoMode) View.GONE else View.VISIBLE
@@ -4428,6 +4476,7 @@ class MainActivity : ComponentActivity() {
                     updateAiFaceDetectionRequest(false)
                     sceneAnalysisUseCase?.clearAnalyzer()
                     updateAiDirectorUi()
+                    updateModeButtonLabel()
                     dialog.setOnDismissListener {
                         if (!proSettingsApplied) {
                             proCameraActive = false
@@ -4439,6 +4488,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         updateAiDirectorUi()
+                        updateModeButtonLabel()
                     }
                     dialog.setOnShowListener {
                         dialog.window?.let { window ->
@@ -4558,6 +4608,7 @@ class MainActivity : ComponentActivity() {
                                                     aiAnalysisGeneration++
                                                     sceneAnalysisUseCase?.clearAnalyzer()
                                                     updateAiDirectorUi()
+                                                    updateModeButtonLabel()
                                                     toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}. Take a test photo to confirm the visible result.")
                                                     if (dialog.isShowing) dialog.dismiss()
                                                 }
@@ -4592,6 +4643,8 @@ class MainActivity : ComponentActivity() {
                                             proSettingsApplied = false
                                             proCameraActive = false
                                             persistUserSettings()
+                                            updateAiDirectorUi()
+                                            updateModeButtonLabel()
                                             toast("Automatic camera controls restored")
                                             if (dialog.isShowing) dialog.dismiss()
                                         }
