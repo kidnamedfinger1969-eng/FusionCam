@@ -3324,7 +3324,7 @@ class MainActivity : ComponentActivity() {
             "Android does not currently advertise a rear camera with usable RAW_SENSOR output sizes."
         }
         val reportView = TextView(this).apply {
-            text = "$availabilityMessage\\n\\nFusionCam cannot create genuine DNG files from processed JPEG images.\\n\\n$report"
+            text = "$availabilityMessage\n\nFusionCam cannot create genuine DNG files from processed JPEG images.\n\n$report"
             textSize = 12f
             setTextColor(Color.WHITE)
             setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
