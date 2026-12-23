@@ -1463,7 +1463,14 @@ class MainActivity : ComponentActivity() {
             val state = activeCamera?.cameraInfo?.exposureState
             val stepEv = state?.exposureCompensationStep?.toFloat() ?: 0f
             if (activeCamera != null && state != null && stepEv > 0f) {
-                val targetIndex = (reading.recommendedExposureEv / stepEv)
+                // Preview metering sees ambient room light, not the illumination
+                // that the flash will add at capture. Avoid applying a positive
+                // ambient-only EV boost to a direct-flash portrait; retain negative
+                // scene/highlight protection and the separate flash bias.
+                val directorExposureEv = FlashExposureMath.directorExposureEv(
+                    reading.recommendedExposureEv, flashEnabled = flashOn && !videoMode && !frontCamera
+                )
+                val targetIndex = (directorExposureEv / stepEv)
                     .roundToInt()
                     .coerceIn(state.exposureCompensationRange.lower, state.exposureCompensationRange.upper)
                 val now = SystemClock.elapsedRealtime()
