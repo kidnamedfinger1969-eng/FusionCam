@@ -1,7 +1,7 @@
 name: Build FusionCam Android APK
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "flash-af-settle-715" ]
   workflow_dispatch:
 permissions:
   contents: write
