@@ -170,6 +170,7 @@ internal object FusionHdrProcessor {
 
         var best = Shift(0, 0)
         var bestError = Float.POSITIVE_INFINITY
+        var secondBestError = Float.POSITIVE_INFINITY
         for (dy in -ALIGNMENT_SEARCH_RADIUS..ALIGNMENT_SEARCH_RADIUS) {
             for (dx in -ALIGNMENT_SEARCH_RADIUS..ALIGNMENT_SEARCH_RADIUS) {
                 var candidateMean = 0f

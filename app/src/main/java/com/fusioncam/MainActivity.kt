@@ -207,6 +207,7 @@ class MainActivity : ComponentActivity() {
     private var recordingTimerRunnable: Runnable? = null
     private var supportedVideoQualities: List<Quality> = emptyList()
     private var selectedVideoQuality: Quality = Quality.FHD
+    private var selectedVideoExpectedResolution: VideoDimensions? = null
     private var supportedVideoFrameRates: List<Int> = emptyList()
     private var selectedVideoFps = 0 // Zero means automatic camera-selected frame rate.
     private var videoFpsRequestId = 0
@@ -1157,7 +1158,8 @@ class MainActivity : ComponentActivity() {
                     )
                     .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
                     .build()
-                supportedVideoQualities = QualitySelector.getSupportedQualities(provider.getCameraInfo(selector))
+                val activeVideoCameraInfo = provider.getCameraInfo(selector)
+                supportedVideoQualities = QualitySelector.getSupportedQualities(activeVideoCameraInfo)
                 if (supportedVideoQualities.isEmpty()) {
                     selectedVideoQuality = Quality.FHD
                     videoQualityButton.text = "VIDEO QUALITY  ·  UNSUPPORTED"
@@ -1168,14 +1170,28 @@ class MainActivity : ComponentActivity() {
                             Quality.HD in supportedVideoQualities -> Quality.HD
                             else -> supportedVideoQualities.first()
                         }
+                        persistUserSettings()
                     }
                     updateVideoQualityLabel()
                 }
-                val recorderSelector = if (supportedVideoQualities.isEmpty()) {
-                    QualitySelector.from(Quality.SD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))
+                selectedVideoExpectedResolution = if (supportedVideoQualities.isEmpty()) {
+                    null
                 } else {
-                    QualitySelector.from(selectedVideoQuality, FallbackStrategy.lowerQualityOrHigherThan(selectedVideoQuality))
+                    QualitySelector.getResolution(activeVideoCameraInfo, selectedVideoQuality)?.let {
+                        VideoDimensions(it.width, it.height)
+                    }
                 }
+                if (videoMode && selectedVideoExpectedResolution == null) {
+                    throw IllegalStateException(
+                        "The selected video resolution is not available from this camera. Choose another reported quality."
+                    )
+                }
+                if (videoMode) updateVideoQualityLabel()
+                // Do not silently substitute a lower quality for the requested one.
+                // QualitySelector.from(quality) uses the no-fallback strategy.
+                val recorderSelector = QualitySelector.from(
+                    if (supportedVideoQualities.isEmpty()) Quality.SD else selectedVideoQuality
+                )
                 val recorderBuilder = Recorder.Builder().setQualitySelector(recorderSelector)
                 val targetBitrate = targetVideoBitrate()
                 if (targetBitrate > 0) recorderBuilder.setTargetVideoEncodingBitRate(targetBitrate)
@@ -2155,6 +2171,81 @@ class MainActivity : ComponentActivity() {
         return "${base}_${suffix}.mp4"
     }
 
+    /**
+     * Inspects the finalized MP4 track rather than trusting the requested
+     * CameraX quality. Mismatched footage is kept, but its real dimensions
+     * are reported instead of describing it as the requested quality.
+     */
+    private fun verifyAndSaveVideoOutput(
+        externalVideoFile: File?,
+        outputUri: Uri,
+        displayName: String,
+        requestedQuality: Quality,
+        requestedResolution: VideoDimensions?
+    ) {
+        val inspectAndReport = Runnable {
+            val actualResolution = runCatching {
+                when {
+                    externalVideoFile != null ->
+                        VideoOutputResolutionInspector.readFromFile(externalVideoFile)
+                    outputUri != Uri.EMPTY ->
+                        VideoOutputResolutionInspector.readFromUri(applicationContext, outputUri)
+                    else -> null
+                }
+            }.getOrNull()
+
+            val qualityLabel = when (requestedQuality) {
+                Quality.UHD -> "4K UHD"
+                Quality.FHD -> "1080p FHD"
+                Quality.HD -> "720p HD"
+                Quality.SD -> "SD"
+                else -> requestedQuality.toString()
+            }
+            val matches = actualResolution != null && requestedResolution != null &&
+                VideoOutputResolutionInspector.matches(requestedResolution, actualResolution)
+            val report = when {
+                actualResolution == null -> "Video saved · actual resolution could not be verified"
+                requestedResolution == null -> "Video saved · " + actualResolution.describe()
+                matches -> qualityLabel + " video saved · " + actualResolution.describe()
+                else -> "RESOLUTION MISMATCH · requested " + requestedResolution.describe() +
+                    ", encoded " + actualResolution.describe()
+            }
+
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    recordingStatsLabel.text = report
+                    toast(report)
+                }
+                if (externalVideoFile != null) {
+                    val success = if (actualResolution != null) {
+                        "Video saved to selected external storage · " + actualResolution.describe()
+                    } else {
+                        "Video saved to selected external storage · resolution unverified"
+                    }
+                    copyExternalCaptureAsync(
+                        externalVideoFile, "Movies/FusionCam", displayName, "video/mp4",
+                        success,
+                        "Video captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
+                    )
+                }
+            }
+        }
+
+        try {
+            storageExecutor.execute(inspectAndReport)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            if (externalVideoFile != null) {
+                copyExternalCaptureAsync(
+                    externalVideoFile, "Movies/FusionCam", displayName, "video/mp4",
+                    "Video saved to selected external storage · resolution unverified",
+                    "Video captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
+                )
+            } else if (outputUri != Uri.EMPTY && !isFinishing && !isDestroyed) {
+                toast("Video saved; actual resolution could not be verified.")
+            }
+        }
+    }
+
     private fun saveHighSpeedVideoFile(
         source: File,
         displayName: String,
@@ -2353,6 +2444,8 @@ class MainActivity : ComponentActivity() {
                 return
             }
             val name = "FusionCam_${stamp()}.mp4"
+            val requestedVideoQuality = selectedVideoQuality
+            val requestedVideoResolution = selectedVideoExpectedResolution
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
@@ -2474,13 +2567,13 @@ class MainActivity : ComponentActivity() {
                     shutterButton.text = ""
                     setRecordingVisual(false)
                     if (!event.hasError()) {
-                        if (externalVideoFile != null) {
-                            copyExternalCaptureAsync(
-                                externalVideoFile, "Movies/FusionCam", name, "video/mp4",
-                                "Video saved to selected external storage",
-                                "Video captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
-                            )
-                        } else toast("Video saved to Movies/FusionCam")
+                        verifyAndSaveVideoOutput(
+                            externalVideoFile = externalVideoFile,
+                            outputUri = event.outputResults.outputUri,
+                            displayName = name,
+                            requestedQuality = requestedVideoQuality,
+                            requestedResolution = requestedVideoResolution
+                        )
                     } else {
                         externalVideoFile?.delete()
                         event.outputResults.outputUri.takeIf { it != Uri.EMPTY }?.let { failedUri ->
@@ -3249,7 +3342,8 @@ class MainActivity : ComponentActivity() {
             Quality.SD -> "SD"
             else -> selectedVideoQuality.toString()
         }
-        videoQualityButton.text = "VIDEO QUALITY  ·  " + label
+        val expected = selectedVideoExpectedResolution?.let { " · " + it.describe() }.orEmpty()
+        videoQualityButton.text = "VIDEO QUALITY  ·  " + label + expected
     }
 
     private fun updateVideoFpsLabel() {
@@ -3517,6 +3611,7 @@ class MainActivity : ComponentActivity() {
         if (ordered.isEmpty()) return
         val current = ordered.indexOf(selectedVideoQuality).coerceAtLeast(0)
         selectedVideoQuality = ordered[(current + 1) % ordered.size]
+        persistUserSettings()
         updateVideoQualityLabel()
         startCamera()
     }
