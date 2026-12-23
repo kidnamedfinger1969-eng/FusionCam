@@ -3753,49 +3753,61 @@ class MainActivity : ComponentActivity() {
         manager.cameraIdList.forEach { id ->
             try {
                 val chars = manager.getCameraCharacteristics(id)
-                val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
-                    CameraCharacteristics.LENS_FACING_BACK
-                val capabilities = chars.get(
-                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
-                )?.toSet().orEmpty()
-                val rawSizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                    ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
-                    .orEmpty()
-                probes += CameraRawProbe(
-                    isRearCamera = isRear,
-                    querySucceeded = true,
-                    rawCapabilityAdvertised = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW in capabilities,
-                    rawOutputSizeCount = rawSizes.count { it.width > 0 && it.height > 0 }
-                )
+                when (chars.get(CameraCharacteristics.LENS_FACING)) {
+                    CameraCharacteristics.LENS_FACING_BACK -> {
+                        val capabilities = chars.get(
+                            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                        )?.toSet().orEmpty()
+                        val rawSizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                            ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                            .orEmpty()
+                        probes += CameraRawProbe(
+                            isRearCamera = true,
+                            querySucceeded = true,
+                            rawCapabilityAdvertised =
+                                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW in capabilities,
+                            rawOutputSizeCount = rawSizes.count { it.width > 0 && it.height > 0 }
+                        )
 
-                // Match the full RAW capture inventory: a logical rear camera can
-                // expose RAW only on a physical sensor routed through its parent.
-                // Physical characteristics are queryable by ID on Android 10+.
-                val isLogicalMultiCamera =
-                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA in capabilities
-                if (isRear && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLogicalMultiCamera) {
-                    chars.physicalCameraIds.sorted().forEach { physicalId ->
-                        try {
-                            val physical = manager.getCameraCharacteristics(physicalId)
-                            val physicalCapabilities = physical.get(
-                                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
-                            )?.toSet().orEmpty()
-                            val physicalRawSizes = physical.get(
-                                CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
-                            )?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR).orEmpty()
-                            probes += CameraRawProbe(
-                                isRearCamera = true,
-                                querySucceeded = true,
-                                rawCapabilityAdvertised =
-                                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW in physicalCapabilities,
-                                rawOutputSizeCount = physicalRawSizes.count {
-                                    it.width > 0 && it.height > 0
+                        // Match the full RAW capture inventory: a logical rear camera can
+                        // expose RAW only on a physical sensor routed through its parent.
+                        // Physical characteristics are queryable by ID on Android 10+.
+                        val isLogicalMultiCamera =
+                            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA in capabilities
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLogicalMultiCamera) {
+                            chars.physicalCameraIds.sorted().forEach { physicalId ->
+                                try {
+                                    val physical = manager.getCameraCharacteristics(physicalId)
+                                    val physicalCapabilities = physical.get(
+                                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                                    )?.toSet().orEmpty()
+                                    val physicalRawSizes = physical.get(
+                                        CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
+                                    )?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR).orEmpty()
+                                    probes += CameraRawProbe(
+                                        isRearCamera = true,
+                                        querySucceeded = true,
+                                        rawCapabilityAdvertised =
+                                            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW in physicalCapabilities,
+                                        rawOutputSizeCount = physicalRawSizes.count {
+                                            it.width > 0 && it.height > 0
+                                        }
+                                    )
+                                } catch (_: Exception) {
+                                    // A failed physical-sensor query must keep the result UNKNOWN.
+                                    probes += CameraRawProbe(isRearCamera = null, querySucceeded = false)
                                 }
-                            )
-                        } catch (_: Exception) {
-                            // A failed physical-sensor query must keep the result UNKNOWN.
-                            probes += CameraRawProbe(isRearCamera = null, querySucceeded = false)
+                            }
                         }
+                    }
+                    CameraCharacteristics.LENS_FACING_FRONT,
+                    CameraCharacteristics.LENS_FACING_EXTERNAL -> {
+                        // Known non-rear cameras cannot contribute a rear RAW route.
+                        probes += CameraRawProbe(isRearCamera = false, querySucceeded = true)
+                    }
+                    else -> {
+                        // A missing/unknown facing value may hide another rear camera.
+                        probes += CameraRawProbe(isRearCamera = null, querySucceeded = true)
                     }
                 }
             } catch (_: Exception) {

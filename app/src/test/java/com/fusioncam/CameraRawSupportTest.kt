@@ -264,4 +264,22 @@ class CameraRawSupportTest {
         )
     }
 
+    @Test
+    fun unknownLensFacingKeepsRearRawAvailabilityUnconfirmed() {
+        assertEquals(
+            RearRawAvailability.UNKNOWN,
+            CameraRawSupport.availability(
+                listOf(
+                    CameraRawProbe(
+                        isRearCamera = true,
+                        querySucceeded = true,
+                        rawCapabilityAdvertised = false,
+                        rawOutputSizeCount = 0
+                    ),
+                    CameraRawProbe(isRearCamera = null, querySucceeded = true)
+                )
+            )
+        )
+    }
+
 }
