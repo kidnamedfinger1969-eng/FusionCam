@@ -9,15 +9,20 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
 import android.media.Image
 import android.media.ImageReader
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
 import androidx.core.content.ContextCompat
 import java.io.Closeable
 import java.nio.ByteBuffer
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -33,7 +38,9 @@ internal class RawVideoFrameCaptureController(
     private val listener: Listener,
     private val requestedSize: Size? = null,
     private val maxQueuedFrames: Int = 4,
-    private val maxQueuedBytes: Long = 128L * 1024L * 1024L
+    private val maxQueuedBytes: Long = 128L * 1024L * 1024L,
+    /** Physical sensor routed through [cameraId] when non-null. */
+    private val physicalCameraId: String? = null
 ) : Closeable {
 
     interface Listener {
@@ -56,6 +63,7 @@ internal class RawVideoFrameCaptureController(
     @Volatile private var reader: ImageReader? = null
     @Volatile private var selectedSize: Size? = null
     @Volatile private var sensorFormat: RawSensorFormat? = null
+    private var setupTimeout: Runnable? = null
 
     fun start() {
         // This controller owns one Camera2 device/session for its lifetime.
@@ -64,6 +72,11 @@ internal class RawVideoFrameCaptureController(
         if (closed.get() || !started.compareAndSet(false, true)) return
         val posted = handler.post {
             if (closed.get()) return@post
+            setupTimeout = Runnable {
+                if (!closed.get() && session == null) {
+                    fail("Timed out while opening the camera or configuring the continuous RAW session. Please retry.")
+                }
+            }.also { handler.postDelayed(it, SESSION_SETUP_TIMEOUT_MS) }
             try {
                 if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) !=
                     PackageManager.PERMISSION_GRANTED
@@ -72,7 +85,20 @@ internal class RawVideoFrameCaptureController(
                     return@post
                 }
 
-                val characteristics = manager.getCameraCharacteristics(cameraId)
+                val logicalCharacteristics = manager.getCameraCharacteristics(cameraId)
+                val characteristics = if (physicalCameraId != null) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        fail("Physical RAW video routing requires Android 10 or newer.")
+                        return@post
+                    }
+                    if (physicalCameraId !in logicalCharacteristics.physicalCameraIds) {
+                        fail("The selected physical sensor is not exposed by the logical camera.")
+                        return@post
+                    }
+                    manager.getCameraCharacteristics(physicalCameraId)
+                } else {
+                    logicalCharacteristics
+                }
                 val capabilities = characteristics.get(
                     CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
                 )?.toSet().orEmpty()
@@ -156,52 +182,97 @@ internal class RawVideoFrameCaptureController(
             return
         }
         try {
-            camera.createCaptureSession(
-                listOf(output),
-                object : CameraCaptureSession.StateCallback() {
-                    override fun onConfigured(configured: CameraCaptureSession) {
-                        if (closed.get()) {
-                            configured.close()
-                            return
-                        }
-                        try {
-                            val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
-                                addTarget(output)
-                                set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                                set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
-                                set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
-                            }.build()
-                            val captureCallback = object : CameraCaptureSession.CaptureCallback() {
-                                override fun onCaptureCompleted(
-                                    session: CameraCaptureSession,
-                                    request: CaptureRequest,
-                                    result: TotalCaptureResult
-                                ) {
-                                    val metadata = RawCaptureMetadata.from(result)
-                                    metadataCache.record(metadata)
-                                    // A RAW Image can be delivered before its result callback.
-                                    // Attach late metadata if that exact frame is still queued.
-                                    if (metadata != null && buffer.attachCaptureMetadata(metadata)) {
-                                        metadataCache.takeIfAvailable(metadata.sensorTimestampNs)
+            val callback = object : CameraCaptureSession.StateCallback() {
+                override fun onConfigured(configured: CameraCaptureSession) {
+                    if (closed.get()) {
+                        configured.close()
+                        return
+                    }
+                    setupTimeout?.let(handler::removeCallbacks)
+                    setupTimeout = null
+                    try {
+                        val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                            addTarget(output)
+                            set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                            set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                            set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                        }.build()
+                        val captureCallback = object : CameraCaptureSession.CaptureCallback() {
+                            override fun onCaptureCompleted(
+                                session: CameraCaptureSession,
+                                request: CaptureRequest,
+                                result: TotalCaptureResult
+                            ) {
+                                val metadataResult: CaptureResult? = if (physicalCameraId == null) {
+                                    result
+                                } else {
+                                    val physicalResult = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                        result.physicalCameraTotalResults[physicalCameraId]
+                                    } else {
+                                        result.physicalCameraResults[physicalCameraId]
+                                    }
+                                    physicalResult ?: run {
+                                        fail("The logical camera did not return metadata for physical RAW sensor $physicalCameraId.")
+                                        return
                                     }
                                 }
+                                val metadata = RawCaptureMetadata.from(metadataResult)
+                                metadataCache.record(metadata)
+                                // A RAW Image can be delivered before its result callback.
+                                // Attach late metadata if that exact frame is still queued.
+                                if (metadata != null && buffer.attachCaptureMetadata(metadata)) {
+                                    metadataCache.takeIfAvailable(metadata.sensorTimestampNs)
+                                }
                             }
-                            configured.setRepeatingRequest(request, captureCallback, handler)
-                            session = configured
-                            selectedSize?.let(listener::onReady)
-                        } catch (error: Exception) {
-                            configured.close()
-                            fail("Could not start repeating RAW requests: ${error.message ?: error.javaClass.simpleName}")
                         }
+                        configured.setRepeatingRequest(request, captureCallback, handler)
+                        session = configured
+                        selectedSize?.let(listener::onReady)
+                    } catch (error: Exception) {
+                        configured.close()
+                        fail("Could not start repeating RAW requests: ${error.message ?: error.javaClass.simpleName}")
                     }
+                }
 
-                    override fun onConfigureFailed(failed: CameraCaptureSession) {
-                        failed.close()
-                        fail("Camera HAL rejected the continuous RAW_SENSOR output session.")
+                override fun onConfigureFailed(failed: CameraCaptureSession) {
+                    failed.close()
+                    fail("Camera HAL rejected the continuous RAW_SENSOR output session.")
+                }
+            }
+
+            if (physicalCameraId == null) {
+                camera.createCaptureSession(listOf(output), callback, handler)
+            } else {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                    fail("Physical camera output routing requires Android 9 or newer.")
+                    return
+                }
+                val outputs = listOf(
+                    OutputConfiguration(output).apply {
+                        setPhysicalCameraId(physicalCameraId)
                     }
-                },
-                handler
-            )
+                )
+                val executor = Executor { command ->
+                    if (!handler.post(command)) {
+                        throw java.util.concurrent.RejectedExecutionException(
+                            "RAW video camera handler is no longer accepting session callbacks."
+                        )
+                    }
+                }
+                val configuration = SessionConfiguration(
+                    SessionConfiguration.SESSION_REGULAR,
+                    outputs,
+                    executor,
+                    callback
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    !camera.isSessionConfigurationSupported(configuration)
+                ) {
+                    fail("Camera HAL reports that the physical RAW video stream configuration is unsupported.")
+                    return
+                }
+                camera.createCaptureSession(configuration)
+            }
         } catch (error: Exception) {
             fail("Could not configure RAW frame session: ${error.message ?: error.javaClass.simpleName}")
         }
@@ -286,6 +357,8 @@ internal class RawVideoFrameCaptureController(
      */
     private fun fail(message: String) {
         if (!closed.compareAndSet(false, true)) return
+        setupTimeout?.let(handler::removeCallbacks)
+        setupTimeout = null
         try {
             listener.onError(message)
         } finally {
@@ -310,6 +383,8 @@ internal class RawVideoFrameCaptureController(
 
     /** Must run on the camera handler thread. Safe to call more than once. */
     private fun releaseResources() {
+        setupTimeout?.let(handler::removeCallbacks)
+        setupTimeout = null
         try { session?.stopRepeating() } catch (_: Exception) { }
         try { session?.abortCaptures() } catch (_: Exception) { }
         try { session?.close() } catch (_: Exception) { }
@@ -322,6 +397,10 @@ internal class RawVideoFrameCaptureController(
         sensorFormat = null
         metadataCache.clear()
         buffer.close()
+    }
+
+    private companion object {
+        const val SESSION_SETUP_TIMEOUT_MS = 15_000L
     }
 
     private fun copyRemaining(source: ByteBuffer): ByteArray {
