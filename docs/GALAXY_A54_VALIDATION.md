@@ -31,6 +31,7 @@ This checklist separates automated build verification from tests that require th
 - [ ] Test every quality actually advertised by the active rear lens (UHD/FHD/HD/SD where available).
 - [ ] Confirm the finished MP4 dimensions from encoded metadata, not the selector label. UHD must be 3840×2160 (rotation-equivalent dimensions are acceptable); a lower output must be reported as a mismatch and never described as 4K.
 - [ ] Confirm selecting a quality never silently falls back to a lower resolution; if the selected mode cannot bind, show an error and let the user explicitly select a supported quality.
+- [ ] If an exact video session is rejected, confirm FusionCam keeps the preview running, disables recording, marks the selected quality unavailable, and allows recovery after choosing a different quality.
 - [ ] Record for at least 10 minutes at FHD, then check playback, audio/video sync, file duration, and thermal behavior.
 - [ ] Observe the live FRAME CADENCE readout in Photo and Video modes; compare it across cool and warm device states. Treat it as Camera2 capture-result cadence only, then separately inspect actual encoded video timestamps for recorded FPS and dropped frames.
 - [ ] Test pause/resume and confirm paused time is excluded from recorded duration.

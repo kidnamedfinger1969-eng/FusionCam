@@ -208,6 +208,7 @@ class MainActivity : ComponentActivity() {
     private var supportedVideoQualities: List<Quality> = emptyList()
     private var selectedVideoQuality: Quality = Quality.FHD
     private var selectedVideoExpectedResolution: VideoDimensions? = null
+    @Volatile private var videoQualityBindingUnavailable = false
     private var supportedVideoFrameRates: List<Int> = emptyList()
     private var selectedVideoFps = 0 // Zero means automatic camera-selected frame rate.
     private var videoFpsRequestId = 0
@@ -1186,7 +1187,10 @@ class MainActivity : ComponentActivity() {
                         "The selected video resolution is not available from this camera. Choose another reported quality."
                     )
                 }
-                if (videoMode) updateVideoQualityLabel()
+                if (videoMode) {
+                    videoQualityBindingUnavailable = false
+                    updateVideoQualityLabel()
+                }
                 // Do not silently substitute a lower quality for the requested one.
                 // QualitySelector.from(quality) uses the no-fallback strategy.
                 val recorderSelector = QualitySelector.from(
@@ -1249,7 +1253,37 @@ class MainActivity : ComponentActivity() {
                         runCatching { provider.unbindAll() }
                         aiAnalysisAvailable = false
                         if (videoMode) {
-                            provider.bindToLifecycle(this, selector, preview, videoCapture!!)
+                            val exactQualityBinding = runCatching {
+                                provider.bindToLifecycle(this, selector, preview, videoCapture!!)
+                            }
+                            if (exactQualityBinding.isSuccess) {
+                                videoQualityBindingUnavailable = false
+                                shutterButton.isEnabled = true
+                                exactQualityBinding.getOrThrow()
+                            } else {
+                                // A HAL/encoder may advertise UHD but still reject
+                                // that exact stream combination. Keep live preview
+                                // available, but never permit a lower-resolution
+                                // recorder to masquerade as the selected quality.
+                                val previewOnlyBinding = runCatching {
+                                    provider.bindToLifecycle(this, selector, preview)
+                                }
+                                if (previewOnlyBinding.isSuccess) {
+                                    videoCapture = null
+                                    aiAnalysisAvailable = false
+                                    videoQualityBindingUnavailable = true
+                                    shutterButton.isEnabled = false
+                                    updateVideoQualityLabel()
+                                    toast(
+                                        "The selected video quality could not be started. " +
+                                            "Preview is available; choose a lower supported quality to record."
+                                    )
+                                    previewOnlyBinding.getOrThrow()
+                                } else {
+                                    throw exactQualityBinding.exceptionOrNull()
+                                        ?: IllegalStateException("The selected video quality could not be bound.")
+                                }
+                            }
                         } else {
                             provider.bindToLifecycle(this, selector, preview, imageCapture!!)
                         }
@@ -3343,7 +3377,13 @@ class MainActivity : ComponentActivity() {
             else -> selectedVideoQuality.toString()
         }
         val expected = selectedVideoExpectedResolution?.let { " · " + it.describe() }.orEmpty()
-        videoQualityButton.text = "VIDEO QUALITY  ·  " + label + expected
+        videoQualityButton.text = "VIDEO QUALITY  ·  " + label + expected +
+            if (videoQualityBindingUnavailable) " · UNAVAILABLE" else ""
+        videoQualityButton.contentDescription = if (videoQualityBindingUnavailable) {
+            "The selected video quality could not start. The preview is available, but recording is disabled. Select another quality."
+        } else {
+            "Selected video quality: $label$expected"
+        }
     }
 
     private fun updateVideoFpsLabel() {
