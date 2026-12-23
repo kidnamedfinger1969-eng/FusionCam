@@ -3567,7 +3567,9 @@ class MainActivity : ComponentActivity() {
                 "CONTROL_AF_MODE" to CaptureRequest.CONTROL_AF_MODE,
                 "LENS_FOCUS_DISTANCE" to CaptureRequest.LENS_FOCUS_DISTANCE,
                 "CONTROL_AWB_MODE" to CaptureRequest.CONTROL_AWB_MODE,
-                "CONTROL_AE_EXPOSURE_COMPENSATION" to CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION
+                "CONTROL_AE_EXPOSURE_COMPENSATION" to CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
+                "FLASH_MODE" to CaptureRequest.FLASH_MODE,
+                "FLASH_STRENGTH_LEVEL" to CaptureRequest.FLASH_STRENGTH_LEVEL
             )
             val availableOptionalProRequestKeys = optionalProRequestKeys
                 .filter { (_, key) -> requestKeys.contains(key) }
@@ -3594,6 +3596,25 @@ class MainActivity : ComponentActivity() {
             val minFocusDistance = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
             val compensationRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
             val compensationStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+            val flashInfoAvailable = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            val flashSingleStrengthMax = if (Build.VERSION.SDK_INT >= 35) {
+                chars.get(CameraCharacteristics.FLASH_SINGLE_STRENGTH_MAX_LEVEL)
+            } else null
+            val flashSingleStrengthDefault = if (Build.VERSION.SDK_INT >= 35) {
+                chars.get(CameraCharacteristics.FLASH_SINGLE_STRENGTH_DEFAULT_LEVEL)
+            } else null
+            val flashTorchStrengthMax = if (Build.VERSION.SDK_INT >= 35) {
+                chars.get(CameraCharacteristics.FLASH_TORCH_STRENGTH_MAX_LEVEL)
+            } else null
+            val flashTorchStrengthDefault = if (Build.VERSION.SDK_INT >= 35) {
+                chars.get(CameraCharacteristics.FLASH_TORCH_STRENGTH_DEFAULT_LEVEL)
+            } else null
+            val flashStrengthRequestAvailable = Build.VERSION.SDK_INT >= 35 &&
+                CaptureRequest.FLASH_STRENGTH_LEVEL in requestKeys
+            val manualFlashStrengthSupported = flashInfoAvailable &&
+                flashSingleStrengthMax != null && flashSingleStrengthMax > 1 &&
+                flashTorchStrengthMax != null && flashTorchStrengthMax > 1 &&
+                flashStrengthRequestAvailable
             val rawSizeList = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR).orEmpty()
             val rawSizes = rawSizeList.joinToString { "${it.width}x${it.height}" }.ifEmpty { "none" }
@@ -3680,6 +3701,33 @@ class MainActivity : ComponentActivity() {
             output.append("Exposure compensation range: ")
                 .append(compensationRange?.let { "${it.lower}..${it.upper}" } ?: "not advertised")
                 .append(" · step ").append(compensationStep?.toString() ?: "not advertised").append("\n")
+            output.append("Flash unit available: ").append(flashInfoAvailable).append("\n")
+            output.append("Manual flash strength control: ").append(
+                when {
+                    Build.VERSION.SDK_INT < 35 -> "requires Android API 35 or newer"
+                    manualFlashStrengthSupported -> "advertised (runtime request validation still required)"
+                    !flashInfoAvailable -> "unavailable: no flash unit reported"
+                    flashSingleStrengthMax == null || flashTorchStrengthMax == null ->
+                        "not advertised by this camera"
+                    flashSingleStrengthMax <= 1 || flashTorchStrengthMax <= 1 ->
+                        "not supported: hardware reports no multi-level flash output"
+                    !flashStrengthRequestAvailable -> "not supported: FLASH_STRENGTH_LEVEL request key missing"
+                    else -> "not fully advertised"
+                }
+            ).append("\n")
+            output.append("Single-flash strength: max ").append(
+                flashSingleStrengthMax?.toString() ?: "not advertised"
+            ).append(" · default ").append(
+                flashSingleStrengthDefault?.toString() ?: "not advertised"
+            ).append("\n")
+            output.append("Torch strength: max ").append(
+                flashTorchStrengthMax?.toString() ?: "not advertised"
+            ).append(" · default ").append(
+                flashTorchStrengthDefault?.toString() ?: "not advertised"
+            ).append("\n")
+            output.append("Flash strength request key: ").append(
+                if (flashStrengthRequestAvailable) "advertised" else "not advertised"
+            ).append("\n")
             output.append("RAW capability: ").append(rawCapability).append("\n")
             output.append("RAW_SENSOR output count: ").append(rawSizeList.size).append("\n")
             output.append("Usable RAW_SENSOR path (capability + sizes): ")
