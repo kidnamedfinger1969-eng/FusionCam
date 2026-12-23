@@ -30,7 +30,7 @@ internal class OfflineSceneAnalyzer {
             val value = sample.toInt() and 0xFF
             total += value
             if (value <= 40) shadows++
-            if (value >= 240) highlights++
+            if (value >= 232) highlights++
         }
 
         val average = total.toDouble() / samples.size
