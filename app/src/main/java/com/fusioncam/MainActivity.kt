@@ -41,6 +41,9 @@ import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.extensions.ExtensionMode
+import androidx.camera.extensions.ExtensionSessionConfig
+import androidx.camera.extensions.ExtensionsManager
 import android.hardware.camera2.CaptureRequest
 import android.widget.NumberPicker
 import android.widget.ScrollView
@@ -96,6 +99,9 @@ class MainActivity : ComponentActivity() {
     private var rawAvailabilityScanInProgress = false
     private var camera: Camera? = null
     private var cameraProvider: ProcessCameraProvider? = null
+    private var extensionsManager: ExtensionsManager? = null
+    private var selectedAdvancedPhotoMode: Int? = null
+    private var advancedPhotoProbeInProgress = false
     private var rawCaptureController: RawCamera2CaptureController? = null
     // CameraX must not rebind until an exclusive Camera2 RAW session has fully closed.
     private var rawCameraClosing = false
@@ -143,6 +149,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var recordingStatsLabel: TextView
     private lateinit var videoToolsRow: LinearLayout
     private lateinit var photoQualityButton: Button
+    private lateinit var advancedPhotoButton: Button
     private lateinit var rawCaptureButton: Button
     private lateinit var timerButton: Button
     private var selectedJpegQuality = 100
@@ -279,6 +286,8 @@ class MainActivity : ComponentActivity() {
         setRecordingVisual(false)
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
+        advancedPhotoButton.visibility = if (videoMode) View.GONE else View.VISIBLE
+        updateAdvancedPhotoButton()
         videoToolsRow.visibility = if (videoMode) View.VISIBLE else View.GONE
         rawVideoSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         highSpeedSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
@@ -532,6 +541,11 @@ class MainActivity : ComponentActivity() {
         quickSettings.addView(photoQualityButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
         quickSettings.addView(videoQualityButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
         cameraControlPanel.addView(quickSettings)
+
+        advancedPhotoButton = pill("ADV PHOTO · STANDARD") { showAdvancedPhotoOptions() }
+        cameraControlPanel.addView(advancedPhotoButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
+            topMargin = dp(5)
+        })
 
         videoToolsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -945,8 +959,26 @@ class MainActivity : ComponentActivity() {
                     it.targetRotation = displayRotation
                 }
                 provider.unbindAll()
-                camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
-                restoreSavedWhiteBalance(camera)
+                camera = if (!videoMode && selectedAdvancedPhotoMode != null) {
+                    val managerForExtensions = extensionsManager
+                        ?: throw IllegalStateException("Advanced photo extensions have not been initialized. Open ADV PHOTO and retry.")
+                    val extensionMode = selectedAdvancedPhotoMode!!
+                    if (!managerForExtensions.isExtensionAvailable(selector, extensionMode)) {
+                        selectedAdvancedPhotoMode = null
+                        updateAdvancedPhotoButton()
+                        throw IllegalStateException("The selected photo extension is no longer available on this camera.")
+                    }
+                    val extensionConfig = ExtensionSessionConfig.Builder(
+                        extensionMode,
+                        managerForExtensions
+                    ).addUseCase(preview)
+                        .addUseCase(imageCapture!!)
+                        .build()
+                    provider.bindToLifecycle(this, selector, extensionConfig)
+                } else {
+                    provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
+                }
+                if (selectedAdvancedPhotoMode == null || videoMode) restoreSavedWhiteBalance(camera)
                 refreshVideoFrameRateSupport()
                 if (videoMode) applyVideoFrameRateRequest()
                 refreshRawCaptureButton()
@@ -1864,6 +1896,132 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+    private fun updateAdvancedPhotoButton() {
+        if (!::advancedPhotoButton.isInitialized) return
+        val label = when (selectedAdvancedPhotoMode) {
+            ExtensionMode.AUTO -> "AUTO"
+            ExtensionMode.HDR -> "HDR"
+            ExtensionMode.NIGHT -> "NIGHT"
+            ExtensionMode.BOKEH -> "PORTRAIT"
+            ExtensionMode.FACE_RETOUCH -> "FACE"
+            else -> "STANDARD"
+        }
+        advancedPhotoButton.text = "ADV PHOTO · $label"
+    }
+
+    /**
+     * Queries Samsung's CameraX vendor extensions on the rear camera.
+     * A mode is offered only when the active device reports it available;
+     * selecting one binds a dedicated extension session for preview + stills.
+     */
+    private fun showAdvancedPhotoOptions() {
+        if (videoMode) {
+            toast("Advanced photo processing is available in Photo mode.")
+            return
+        }
+        if (frontCamera) {
+            toast("Switch to the rear camera to inspect advanced photo modes.")
+            return
+        }
+        val provider = cameraProvider
+        if (provider == null) {
+            toast("Camera is still preparing. Try ADV PHOTO again shortly.")
+            return
+        }
+        val cached = extensionsManager
+        if (cached != null) {
+            displayAdvancedPhotoOptions(cached)
+            return
+        }
+        if (advancedPhotoProbeInProgress) return
+        advancedPhotoProbeInProgress = true
+        advancedPhotoButton.isEnabled = false
+        advancedPhotoButton.text = "ADV PHOTO · CHECKING"
+        try {
+            val future = ExtensionsManager.getInstanceAsync(applicationContext, provider)
+            future.addListener({
+                try {
+                    val manager = future.get()
+                    extensionsManager = manager
+                    runOnUiThread {
+                        advancedPhotoProbeInProgress = false
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        advancedPhotoButton.isEnabled = true
+                        updateAdvancedPhotoButton()
+                        displayAdvancedPhotoOptions(manager)
+                    }
+                } catch (error: Exception) {
+                    runOnUiThread {
+                        advancedPhotoProbeInProgress = false
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        advancedPhotoButton.isEnabled = true
+                        updateAdvancedPhotoButton()
+                        toast("Could not inspect Samsung photo extensions: ${error.cause?.message ?: error.message ?: "unavailable"}")
+                    }
+                }
+            }, ContextCompat.getMainExecutor(this))
+        } catch (error: Exception) {
+            advancedPhotoProbeInProgress = false
+            advancedPhotoButton.isEnabled = true
+            updateAdvancedPhotoButton()
+            toast("Advanced photo inspection failed: ${error.message ?: "camera error"}")
+        }
+    }
+
+    private fun displayAdvancedPhotoOptions(manager: ExtensionsManager) {
+        if (isFinishing || isDestroyed || videoMode || frontCamera) return
+        val selector = CameraSelector.DEFAULT_BACK_CAMERA
+        val candidates = listOf(
+            ExtensionMode.AUTO to "Automatic scene processing",
+            ExtensionMode.HDR to "Vendor HDR",
+            ExtensionMode.NIGHT to "Vendor Night",
+            ExtensionMode.BOKEH to "Vendor Portrait / Bokeh",
+            ExtensionMode.FACE_RETOUCH to "Face retouch"
+        )
+        val availability = candidates.map { (mode, label) ->
+            val available = runCatching { manager.isExtensionAvailable(selector, mode) }.getOrDefault(false)
+            Triple(mode, label, available)
+        }
+        val available = availability.filter { it.third }
+        val report = buildString {
+            appendLine("FUSIONCAM · ADVANCED PHOTO CAPABILITY REPORT")
+            appendLine("Lens: rear camera")
+            appendLine("CameraX Extensions API: available")
+            availability.forEach { (_, label, supported) ->
+                appendLine("$label: ${if (supported) "SUPPORTED" else "NOT REPORTED"}")
+            }
+            appendLine()
+            appendLine("These are manufacturer-provided processing modes. Availability does not yet prove image quality; each mode needs sample-photo validation on this A54.")
+            append("FusionCam's own multi-frame HDR and Night processing are separate features and are not represented by this vendor-extension survey.")
+        }
+        val labels = (listOf("Standard · FusionCam processing") + available.map { it.second }).toTypedArray()
+        val chosenModes: List<Int?> = listOf(null) + available.map { it.first }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("ADVANCED PHOTO PROCESSING")
+            .setItems(labels) { _, index ->
+                selectedAdvancedPhotoMode = chosenModes[index]
+                updateAdvancedPhotoButton()
+                if (camera != null) startCamera()
+                toast(if (selectedAdvancedPhotoMode == null) {
+                    "Standard FusionCam photo processing selected."
+                } else {
+                    "Applying ${labels[index]} to the rear-camera preview and still capture."
+                })
+            }
+            .setNeutralButton("COPY CAPABILITY REPORT", null)
+            .setNegativeButton("CLOSE", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FusionCam advanced photo capabilities", report))
+                toast("Advanced photo capability report copied")
+            }
+        }
+        dialog.show()
+    }
+
     private fun toggleMode() {
         if (highSpeedController != null || activeHighSpeedMode != null) {
             toast("Stop 120 FPS recording before changing camera mode.")
@@ -1886,6 +2044,8 @@ class MainActivity : ComponentActivity() {
         modeButton.contentDescription = if (videoMode) "Video mode. Double tap to switch to photo mode." else "Photo mode. Double tap to switch to video mode."
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
+        advancedPhotoButton.visibility = if (videoMode) View.GONE else View.VISIBLE
+        updateAdvancedPhotoButton()
         videoToolsRow.visibility = if (videoMode) View.VISIBLE else View.GONE
         highSpeedSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
@@ -2299,6 +2459,10 @@ class MainActivity : ComponentActivity() {
         cancelPendingTimer()
         if (recording != null) { toast("Stop recording before switching cameras"); return }
         frontCamera = !frontCamera
+        if (frontCamera && selectedAdvancedPhotoMode != null) {
+            selectedAdvancedPhotoMode = null
+            updateAdvancedPhotoButton()
+        }
         refreshRawCaptureButton()
         startCamera()
     }
@@ -2470,6 +2634,10 @@ class MainActivity : ComponentActivity() {
      * CameraX JPEG capture is not a DNG/RAW pipeline.
      */
     private fun showProCameraCapabilities() {
+        if (selectedAdvancedPhotoMode != null && !videoMode) {
+            toast("Select Standard in ADV PHOTO before changing Pro Camera capture requests.")
+            return
+        }
         if (!hasCameraPermission()) { toast("Camera permission is required for Pro Camera."); return }
         if (videoMode) { toast("Switch to PHOTO mode to use Pro controls."); return }
         if (frontCamera) { toast("Pro controls are currently available for the rear camera only."); return }
@@ -3270,6 +3438,10 @@ class MainActivity : ComponentActivity() {
         }
         if (frontCamera) {
             toast("RAW / DNG capture is available only from the rear camera. Switch to the rear camera first.")
+            return
+        }
+        if (selectedAdvancedPhotoMode != null) {
+            toast("Switch ADV PHOTO to Standard before starting the separate RAW/DNG camera session.")
             return
         }
         if (videoMode || recording != null) {
