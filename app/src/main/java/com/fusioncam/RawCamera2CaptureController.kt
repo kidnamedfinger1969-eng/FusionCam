@@ -237,14 +237,21 @@ internal class RawCamera2CaptureController(
                         )
                     }
                 }
-                camera.createCaptureSession(
-                    SessionConfiguration(
-                        SessionConfiguration.SESSION_REGULAR,
-                        outputs,
-                        executor,
-                        callback
-                    )
+                val configuration = SessionConfiguration(
+                    SessionConfiguration.SESSION_REGULAR,
+                    outputs,
+                    executor,
+                    callback
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    !camera.isSessionConfigurationSupported(configuration)
+                ) {
+                    fail(
+                        "Camera HAL reports that the requested physical RAW + JPEG stream combination is unsupported."
+                    )
+                    return
+                }
+                camera.createCaptureSession(configuration)
             }
         } catch (error: Exception) {
             fail("Could not configure RAW output: ${error.message ?: error.javaClass.simpleName}")
