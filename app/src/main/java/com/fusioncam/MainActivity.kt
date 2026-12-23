@@ -141,6 +141,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var zoomChoices: LinearLayout
     private lateinit var exposureLabel: TextView
     private lateinit var sensorReadoutLabel: TextView
+    private var liveSensorReadout = "SENSOR READOUT · WAITING"
+    private var recentFlashCaptureReadouts: List<String> = emptyList()
     private lateinit var zoomSeekBar: SeekBar
     private lateinit var exposureSeekBar: SeekBar
     private var exposureStepEv = 0f
@@ -502,12 +504,13 @@ class MainActivity : ComponentActivity() {
             })
         }
         cameraControlPanel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, dp(25)))
-        sensorReadoutLabel = text("SENSOR READOUT · WAITING", 9f, 0xFFB7C0C7.toInt()).apply {
+        sensorReadoutLabel = text("SENSOR READOUT · WAITING", 8.5f, 0xFFB7C0C7.toInt()).apply {
             gravity = Gravity.CENTER
-            letterSpacing = 0.04f
-            contentDescription = "Read-only camera sensor exposure information is waiting for the first preview frame."
+            letterSpacing = 0.025f
+            maxLines = 3
+            contentDescription = "Live sensor exposure and the two most recent flash-photo shutter and ISO results."
         }
-        cameraControlPanel.addView(sensorReadoutLabel, LinearLayout.LayoutParams(-1, dp(18)))
+        cameraControlPanel.addView(sensorReadoutLabel, LinearLayout.LayoutParams(-1, dp(44)))
 
         // Keep Pro Camera controls and RAW capture as two distinct features.
         val proActions = LinearLayout(this).apply {
@@ -888,7 +891,8 @@ class MainActivity : ComponentActivity() {
                 // Keep every use-case construction step inside the same recovery
                 // boundary as binding. A vendor-specific builder failure must not
                 // escape the provider callback and crash the camera screen.
-                sensorReadoutLabel.text = "SENSOR READOUT · WAITING"
+                liveSensorReadout = "SENSOR READOUT · WAITING"
+                updateSensorReadoutLabel()
                 val previewBuilder = Preview.Builder()
                 Camera2Interop.Extender(previewBuilder).setSessionCaptureCallback(
                     object : CameraCaptureSession.CaptureCallback() {
@@ -915,9 +919,8 @@ class MainActivity : ComponentActivity() {
                                     requestId == cameraStartRequestId &&
                                     ::sensorReadoutLabel.isInitialized
                                 ) {
-                                    sensorReadoutLabel.text = readout
-                                    sensorReadoutLabel.contentDescription =
-                                        "Read-only ISO/shutter metadata and sensor-timestamp capture cadence. Capture cadence is not the encoded video's frame rate. $readout"
+                                    liveSensorReadout = readout
+                                    updateSensorReadoutLabel()
                                 }
                             }
                         }
@@ -1857,6 +1860,19 @@ class MainActivity : ComponentActivity() {
                         val preserveUltraHdrGainMap = selectedUltraHdrPhotos
                         try {
                             storageExecutor.execute {
+                                // Read the still JPEG's EXIF before enhancement/re-encoding.
+                                // Preview sensor values are not a substitute for the actual
+                                // exposure used by the flash photo.
+                                val flashCaptureReadout = if (recoverAfterFlash) {
+                                    runCatching {
+                                        val stillExposure = if (externalPhotoFile != null) {
+                                            StillCaptureExposure.fromFile(externalPhotoFile)
+                                        } else {
+                                            savedUri?.let { StillCaptureExposure.fromUri(resolver, it) }
+                                        }
+                                        stillExposure?.format() ?: "STILL EXPOSURE METADATA NOT REPORTED"
+                                    }.getOrDefault("STILL EXPOSURE METADATA UNAVAILABLE")
+                                } else null
                                 val enhanced = if (preserveCameraProcessedOutput || preserveUltraHdrGainMap) {
                                     false
                                 } else try {
@@ -1875,6 +1891,11 @@ class MainActivity : ComponentActivity() {
                                     false
                                 }
                                 runOnUiThread {
+                                    if (flashCaptureReadout != null) {
+                                        recentFlashCaptureReadouts =
+                                            (listOf(flashCaptureReadout) + recentFlashCaptureReadouts).take(2)
+                                        updateSensorReadoutLabel()
+                                    }
                                     photoCaptureInProgress = false
                                     if (isFinishing || isDestroyed) return@runOnUiThread
                                     shutterButton.isEnabled = true
@@ -2761,6 +2782,26 @@ class MainActivity : ComponentActivity() {
         selectedVideoQuality = ordered[(current + 1) % ordered.size]
         updateVideoQualityLabel()
         startCamera()
+    }
+
+
+    /**
+     * Keeps live preview metering separate from the actual still-photo EXIF.
+     * The latter lets us compare real shutter/ISO values between flash scenes.
+     */
+    private fun updateSensorReadoutLabel() {
+        if (!::sensorReadoutLabel.isInitialized) return
+        val lines = buildList {
+            add(liveSensorReadout)
+            recentFlashCaptureReadouts.forEachIndexed { index, readout ->
+                val label = if (index == 0) "LAST FLASH PHOTO" else "PREVIOUS FLASH PHOTO"
+                add("$label · $readout")
+            }
+        }
+        val text = lines.joinToString("\n")
+        sensorReadoutLabel.text = text
+        sensorReadoutLabel.contentDescription =
+            "Live sensor readout plus the two most recent flash still-photo EXIF exposure results. $text"
     }
 
     private fun updateFlashButtonState(hasFlashOverride: Boolean? = null) {
