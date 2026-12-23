@@ -59,12 +59,19 @@ internal class HighSpeedVideoRecordingController(
     private var session: CameraConstrainedHighSpeedCaptureSession? = null
     private var mediaRecorder: MediaRecorder? = null
     private var errorDelivered = false
+    private var sessionSetupTimeout: Runnable? = null
     private val captureFrameRateMonitor = CameraFrameRateMonitor()
     private var lastCaptureRateCallbackMs = 0L
 
     fun start() {
         handler.post {
             if (stopping) return@post
+            sessionSetupTimeout?.let(handler::removeCallbacks)
+            sessionSetupTimeout = Runnable {
+                if (!stopping && !recordingStarted && session == null) {
+                    fail("Timed out while opening the rear camera or configuring the 120 FPS session. Please retry.")
+                }
+            }.also { handler.postDelayed(it, SESSION_SETUP_TIMEOUT_MS) }
             try {
                 if (ContextCompat.checkSelfPermission(
                         appContext, Manifest.permission.CAMERA
@@ -171,6 +178,8 @@ internal class HighSpeedVideoRecordingController(
                                 return
                             }
                         session = highSpeedSession
+                        sessionSetupTimeout?.let(handler::removeCallbacks)
+                        sessionSetupTimeout = null
                         try {
                             val antibandingMode = runCatching {
                                 val characteristics = cameraManager.getCameraCharacteristics(mode.cameraId)
@@ -276,6 +285,8 @@ internal class HighSpeedVideoRecordingController(
     private fun fail(message: String) {
         if (stopping || errorDelivered) return
         stopping = true
+        sessionSetupTimeout?.let(handler::removeCallbacks)
+        sessionSetupTimeout = null
         errorDelivered = true
         if (recordingStarted) {
             runCatching { mediaRecorder?.stop() }
@@ -288,6 +299,8 @@ internal class HighSpeedVideoRecordingController(
     }
 
     private fun cleanup() {
+        sessionSetupTimeout?.let(handler::removeCallbacks)
+        sessionSetupTimeout = null
         runCatching { session?.stopRepeating() }
         runCatching { session?.abortCaptures() }
         runCatching { session?.close() }
@@ -313,6 +326,7 @@ internal class HighSpeedVideoRecordingController(
     }
 
     private companion object {
+        const val SESSION_SETUP_TIMEOUT_MS = 15_000L
         const val SENSOR_RATE_REPORT_INTERVAL_MS = 750L
     }
 }
