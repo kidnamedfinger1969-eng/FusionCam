@@ -51,8 +51,102 @@ internal object HighSpeedVideoSupport {
     }
 }
 
-/** Read-only survey; it does not open a capture session or claim to record 120 FPS. */
+/**
+ * A rear Camera2 constrained-high-speed mode that also has a matching AVC
+ * encoder size/rate capability. Capability discovery is not a capture test.
+ */
+internal data class HighSpeedVideoRecordingMode(
+    val cameraId: String,
+    val size: HighSpeedVideoSize,
+    val fpsRange: HighSpeedFpsRange,
+    val encoderName: String,
+    val videoBitrate: Int
+) {
+    val frameRate: Int get() = fpsRange.upper
+}
+
+/** Read-only survey and mode selection for a future/active high-speed recorder. */
 internal object HighSpeedVideoFeasibility {
+    /**
+     * Picks the strongest rear-camera mode that includes the requested FPS and
+     * has at least one AVC encoder reporting the same dimensions and rate.
+     * Exact fixed ranges are preferred over variable ranges containing the FPS.
+     */
+    fun findBestRecordingMode(
+        context: Context,
+        targetFps: Int = HighSpeedVideoSupport.TARGET_FPS
+    ): HighSpeedVideoRecordingMode? {
+        if (targetFps <= 0) return null
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val encoders = runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+                info.isEncoder && info.supportedTypes.any {
+                    it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true)
+                }
+            }
+        }.getOrDefault(emptyList())
+        if (encoders.isEmpty()) return null
+
+        val candidates = mutableListOf<HighSpeedVideoRecordingMode>()
+        manager.cameraIdList.forEach { cameraId ->
+            try {
+                val chars = manager.getCameraCharacteristics(cameraId)
+                if (chars.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) {
+                    return@forEach
+                }
+                val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    ?: return@forEach
+                val sizes = map.highSpeedVideoSizes.orEmpty().map {
+                    HighSpeedVideoSize(it.width, it.height)
+                }
+                val rangesBySize = sizes.distinct().associateWith { size ->
+                    runCatching {
+                        map.getHighSpeedVideoFpsRangesFor(Size(size.width, size.height))
+                            .orEmpty()
+                            .map { HighSpeedFpsRange(it.lower, it.upper) }
+                    }.getOrDefault(emptyList())
+                }
+                val modes = HighSpeedVideoSupport.modes(sizes, rangesBySize)
+                    .filter { it.fpsRange.contains(targetFps) }
+                modes.forEach { mode ->
+                    encoders.forEach { encoder ->
+                        val capabilities = runCatching {
+                            encoder.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                        }.getOrNull() ?: return@forEach
+                        val videoCapabilities = capabilities.videoCapabilities
+                        val supportsSizeRate = runCatching {
+                            videoCapabilities.areSizeAndRateSupported(
+                                mode.size.width, mode.size.height, targetFps.toDouble()
+                            )
+                        }.getOrDefault(false)
+                        if (supportsSizeRate) {
+                            val bitrateRange = videoCapabilities.bitrateRange
+                            val bitrate = 18_000_000.coerceIn(
+                                bitrateRange.lower, bitrateRange.upper
+                            )
+                            candidates += HighSpeedVideoRecordingMode(
+                                cameraId = cameraId,
+                                size = mode.size,
+                                fpsRange = mode.fpsRange,
+                                encoderName = encoder.name,
+                                videoBitrate = bitrate
+                            )
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // One inaccessible rear camera must not hide another usable candidate.
+            }
+        }
+        return candidates.sortedWith(
+            compareBy<HighSpeedVideoRecordingMode> {
+                if (it.fpsRange.lower == targetFps && it.fpsRange.upper == targetFps) 0 else 1
+            }.thenByDescending { it.size.width.toLong() * it.size.height }
+                .thenBy { it.fpsRange.upper - it.fpsRange.lower }
+                .thenBy { it.encoderName }
+        ).firstOrNull()
+    }
+
     fun inspectAllRearCameras(context: Context): String {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val rearIds = manager.cameraIdList.filter { id ->
