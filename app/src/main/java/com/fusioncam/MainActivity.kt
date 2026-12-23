@@ -1532,8 +1532,9 @@ class MainActivity : ComponentActivity() {
                     appliedAiFaceMeteringRegion = region
                     updateAiDirectorUi()
                     val latestDesired = desiredAiFaceMeteringRegion
-                    if (latestDesired != null &&
-                        OfflineFaceMetering.isMateriallyDifferent(appliedAiFaceMeteringRegion, latestDesired, sensor)
+                    if (OfflineFaceMetering.isMateriallyDifferent(
+                            appliedAiFaceMeteringRegion, latestDesired, sensor
+                        )
                     ) {
                         updateAiFaceMetering(latestDesired, requestId, analysisGeneration)
                     }
