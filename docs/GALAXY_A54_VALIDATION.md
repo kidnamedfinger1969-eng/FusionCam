@@ -32,6 +32,8 @@ This checklist separates automated build verification from tests that require th
 - [ ] Test stopping a recording after repeated pause/resume cycles.
 - [ ] Verify microphone-denied behavior is clear and does not leave the UI stuck.
 - [ ] Verify the resulting MP4 plays in Samsung Gallery and another Android player.
+- [ ] On UHD/FHD, test High and Maximum bitrate presets. If the encoder fails before the first recording frame, confirm FusionCam retries once with Auto, saves a playable MP4, and remembers Auto for the next attempt.
+- [ ] Confirm a failure after recording has begun, a user stop, and an insufficient-storage error do not trigger a bitrate retry.
 
 ## High-speed video (120 FPS)
 - [ ] Run VIDEO → 120 FPS · CHECK DEVICE and save the full rear-camera report with the Android/One UI version.

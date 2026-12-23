@@ -1116,6 +1116,8 @@ class MainActivity : ComponentActivity() {
                             selectedBitrateMode = 0
                             persistUserSettings()
                             updateVideoBitrateLabel()
+                            // The first start already consumed any countdown; bypass it on retry.
+                            timerTriggered = true
                             pendingVideoStartAfterCameraReady = true
                             recordingStatsLabel.text = "RETRYING · AUTO BITRATE"
                             toast("The selected bitrate could not start on this camera. Retrying once with Auto bitrate.")

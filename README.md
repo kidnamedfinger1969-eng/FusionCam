@@ -26,6 +26,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - Pause and resume during an active recording.
 - Live recording status showing bytes written and recorded duration; duration is based on CameraX recording statistics so paused time is not counted as captured footage.
 - Selectable automatic, high, and maximum *target* video bitrate presets. These are encoder targets, not guaranteed fixed bitrates; CameraX/platform capability checks may adjust them.
+- If a high/maximum bitrate attempt fails with an encoder-related error before the recording starts, FusionCam removes the invalid output, switches the saved preset to Auto, and retries once with a freshly bound Recorder. It does not retry after frames begin, after a user/lifecycle stop, or for storage/output errors.
 - Video output is saved to Movies/FusionCam through MediaStore.
 
 ### Video format limits
