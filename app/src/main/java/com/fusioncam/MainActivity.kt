@@ -508,7 +508,14 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             letterSpacing = 0.025f
             maxLines = 3
-            contentDescription = "Live sensor exposure and the two most recent flash-photo shutter and ISO results."
+            contentDescription = "Live sensor exposure and the two most recent flash-photo shutter and ISO results. Tap to copy this report."
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(
+                    android.content.ClipData.newPlainText("FusionCam exposure report", sensorReadoutLabel.text)
+                )
+                toast("Camera exposure report copied.")
+            }
         }
         cameraControlPanel.addView(sensorReadoutLabel, LinearLayout.LayoutParams(-1, dp(44)))
 
