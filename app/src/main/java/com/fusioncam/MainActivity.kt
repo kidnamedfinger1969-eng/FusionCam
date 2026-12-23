@@ -1370,7 +1370,7 @@ class MainActivity : ComponentActivity() {
             val matchingSize = encoderSizes.firstOrNull { size ->
                 (size.width == targetSize.width && size.height == targetSize.height) ||
                     (size.width == targetSize.height && size.height == targetSize.width)
-            } ?: recorderSizes
+            } ?: encoderSizes
                 .filter { size ->
                     size.width <= targetSize.width &&
                         size.height <= targetSize.height &&
