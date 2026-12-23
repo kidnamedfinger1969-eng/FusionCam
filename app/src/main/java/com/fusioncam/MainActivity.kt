@@ -845,6 +845,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Keep the display awake while the camera screen is visible, including
+        // regular preview, standard video, and Camera2 high-speed recording.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Camera permission and Activity lifecycle are restored here, but the
         // PreviewView surface may not be attached yet. Bind from onResume after
         // the view has had a chance to attach to the foreground window.
@@ -5996,6 +5999,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // Release the flag as soon as FusionCam leaves the foreground.
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Invalidate any asynchronous camera bind still waiting for CameraX.
         cameraStartRequestId++
         clearFocusFeedback()
