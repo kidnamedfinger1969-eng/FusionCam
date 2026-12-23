@@ -216,7 +216,7 @@ internal class RawVideoFrameCaptureController(
                                         return
                                     }
                                 }
-                                val metadata = RawCaptureMetadata.from(metadataResult)
+                                val metadata = metadataResult?.let { RawCaptureMetadata.from(it) }
                                 metadataCache.record(metadata)
                                 // A RAW Image can be delivered before its result callback.
                                 // Attach late metadata if that exact frame is still queued.
