@@ -3651,7 +3651,7 @@ class MainActivity : ComponentActivity() {
                 .create().also { dialog ->
                     // Pro Camera is a fully manual-control session: stop AI
                     // analysis before the user can apply any Pro requests.
-                    var proSettingsApplied = false
+                    var proSettingsApplied = proCameraActive
                     proCameraActive = true
                     sceneAnalysisUseCase?.clearAnalyzer()
                     updateAiDirectorUi()
