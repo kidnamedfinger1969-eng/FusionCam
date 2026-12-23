@@ -111,6 +111,8 @@ class MainActivity : ComponentActivity() {
     @Volatile private var latestAiFaceCount = 0
     @Volatile private var aiFaceDetectionMode = CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
     @Volatile private var aiFaceMeteringSupported = false
+    @Volatile private var latestDetectedAiFaceRegion: FaceMeteringRegion? = null
+    @Volatile private var aiUserFocusOverrideUntilMs = 0L
     private var aiFaceSensorBounds: FaceSensorBounds? = null
     private var appliedAiFaceMeteringRegion: FaceMeteringRegion? = null
     private var desiredAiFaceMeteringRegion: FaceMeteringRegion? = null
@@ -118,6 +120,7 @@ class MainActivity : ComponentActivity() {
     private var aiFaceMeteringGeneration = 0L
     private var lastAiFaceMeteringRequestAtMs = 0L
     private var aiFaceMeteringRetryRunnable: Runnable? = null
+    private var aiFaceMeteringResumeRunnable: Runnable? = null
     private var sceneAnalysisUseCase: ImageAnalysis? = null
     private val storageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     // Camera characteristics are queried off the UI thread and cached for this Activity.
@@ -1058,6 +1061,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             ) {
                                 lastFaceRegion = stableFaceRegion
+                                latestDetectedAiFaceRegion = stableFaceRegion
                                 val faceGeneration = aiAnalysisGeneration
                                 mainHandler.post {
                                     if (!isFinishing && !isDestroyed &&
@@ -1472,6 +1476,10 @@ class MainActivity : ComponentActivity() {
         aiFaceMeteringInFlight = false
         desiredAiFaceMeteringRegion = null
         appliedAiFaceMeteringRegion = null
+        latestDetectedAiFaceRegion = null
+        aiUserFocusOverrideUntilMs = 0L
+        aiFaceMeteringResumeRunnable?.let(mainHandler::removeCallbacks)
+        aiFaceMeteringResumeRunnable = null
         lastAiFaceMeteringRequestAtMs = 0L
     }
 
@@ -1487,11 +1495,12 @@ class MainActivity : ComponentActivity() {
         val activeCamera = camera ?: return
         val sensor = aiFaceSensorBounds ?: return
         desiredAiFaceMeteringRegion = region
+        val now = SystemClock.elapsedRealtime()
+        if (now < aiUserFocusOverrideUntilMs) return
         if (aiFaceMeteringInFlight ||
             !OfflineFaceMetering.isMateriallyDifferent(appliedAiFaceMeteringRegion, region, sensor)
         ) return
 
-        val now = SystemClock.elapsedRealtime()
         val minimumIntervalMs = 850L
         if (region != null && now - lastAiFaceMeteringRequestAtMs < minimumIntervalMs) {
             if (aiFaceMeteringRetryRunnable == null) {
@@ -1557,6 +1566,91 @@ class MainActivity : ComponentActivity() {
             desiredAiFaceMeteringRegion = null
             appliedAiFaceMeteringRegion = null
             updateAiDirectorUi()
+        }
+    }
+
+    /**
+     * A deliberate tap-to-focus temporarily owns AF/AE metering. Remove the
+     * AI face AE region first, apply CameraX's touch target, then resume the
+     * latest face target after CameraX's three-second auto-cancel.
+     */
+    private fun focusWithUserPriority(
+        activeCamera: Camera,
+        action: FocusMeteringAction,
+        focusId: Int
+    ) {
+        if (!aiFaceMeteringSupported || !aiDirectorEnabled || proCameraActive ||
+            (appliedAiFaceMeteringRegion == null && !aiFaceMeteringInFlight)
+        ) {
+            startUserFocusAction(activeCamera, action, focusId)
+            return
+        }
+
+        aiUserFocusOverrideUntilMs = SystemClock.elapsedRealtime() +
+            TimeUnit.SECONDS.toMillis(3)
+        aiFaceMeteringGeneration++
+        aiFaceMeteringRetryRunnable?.let(mainHandler::removeCallbacks)
+        aiFaceMeteringRetryRunnable = null
+        aiFaceMeteringInFlight = false
+        desiredAiFaceMeteringRegion = latestDetectedAiFaceRegion
+
+        try {
+            val clearFuture = Camera2CameraControl.from(activeCamera.cameraControl)
+                .addCaptureRequestOptions(
+                    CaptureRequestOptions.Builder()
+                        .setCaptureRequestOption(
+                            CaptureRequest.CONTROL_AE_REGIONS,
+                            emptyArray<MeteringRectangle>()
+                        )
+                        .build()
+                )
+            clearFuture.addListener({
+                if (camera !== activeCamera || focusId != focusRequestId ||
+                    isFinishing || isDestroyed
+                ) return@addListener
+                val clearSucceeded = runCatching { clearFuture.get() }.isSuccess
+                if (!clearSucceeded) aiFaceMeteringSupported = false
+                appliedAiFaceMeteringRegion = null
+                updateAiDirectorUi()
+                startUserFocusAction(activeCamera, action, focusId)
+                aiFaceMeteringResumeRunnable?.let(mainHandler::removeCallbacks)
+                val resume = Runnable {
+                    aiFaceMeteringResumeRunnable = null
+                    aiUserFocusOverrideUntilMs = 0L
+                    if (camera === activeCamera && aiDirectorEnabled && !proCameraActive) {
+                        updateAiFaceMetering(
+                            latestDetectedAiFaceRegion,
+                            cameraStartRequestId,
+                            aiAnalysisGeneration
+                        )
+                    }
+                }
+                aiFaceMeteringResumeRunnable = resume
+                mainHandler.postDelayed(resume, 3_150L)
+            }, ContextCompat.getMainExecutor(this))
+        } catch (_: Exception) {
+            aiFaceMeteringSupported = false
+            aiUserFocusOverrideUntilMs = 0L
+            startUserFocusAction(activeCamera, action, focusId)
+        }
+    }
+
+    private fun startUserFocusAction(
+        activeCamera: Camera,
+        action: FocusMeteringAction,
+        focusId: Int
+    ) {
+        if (camera !== activeCamera || focusId != focusRequestId || isFinishing || isDestroyed) return
+        val focusFuture = activeCamera.cameraControl.startFocusAndMetering(action)
+        focusFuture?.let { future ->
+            future.addListener({
+                if (focusId == focusRequestId && focusIndicator.visibility == View.VISIBLE) {
+                    val successful = runCatching { future.get().isFocusSuccessful }.getOrDefault(false)
+                    val color = if (successful) 0xFF4CAF50.toInt() else 0xFFFF5252.toInt()
+                    (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
+                        ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), color)
+                }
+            }, ContextCompat.getMainExecutor(this))
         }
     }
 
@@ -3464,17 +3558,7 @@ class MainActivity : ComponentActivity() {
         val action = FocusMeteringAction.Builder(
             point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
         ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-        val focusFuture = activeCamera.cameraControl.startFocusAndMetering(action)
-        focusFuture?.let { future ->
-            future.addListener({
-                if (requestId == focusRequestId && focusIndicator.visibility == View.VISIBLE) {
-                    val successful = runCatching { future.get().isFocusSuccessful }.getOrDefault(false)
-                    val color = if (successful) 0xFF4CAF50.toInt() else 0xFFFF5252.toInt()
-                    (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
-                        ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), color)
-                }
-            }, ContextCompat.getMainExecutor(this))
-        }
+        focusWithUserPriority(activeCamera, action, requestId)
     }
 
     private fun setZoom(value: Float) {
