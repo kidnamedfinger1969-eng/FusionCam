@@ -704,6 +704,32 @@ class MainActivity : ComponentActivity() {
         cameraPrimaryControls = controls
         cameraControlPanel.addView(controls)
 
+        // Keep the live view dominant: advanced/technical controls are reachable
+        // on demand instead of permanently consuming the lower part of the preview.
+        val cameraAdvancedPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        while (cameraControlPanel.childCount > 2) {
+            val child = cameraControlPanel.getChildAt(1)
+            cameraControlPanel.removeViewAt(1)
+            cameraAdvancedPanel.addView(child)
+        }
+        val moreControlsButton = pill("MORE CONTROLS  ⌃") {
+            val expand = cameraAdvancedPanel.visibility != View.VISIBLE
+            cameraAdvancedPanel.visibility = if (expand) View.VISIBLE else View.GONE
+            moreControlsButtonLabel@ run {
+                // Keep the label in sync without changing the current camera mode.
+                moreControlsButton.text = if (expand) "LESS CONTROLS  ⌄" else "MORE CONTROLS  ⌃"
+            }
+        }
+        cameraControlPanel.addView(moreControlsButton, 1, LinearLayout.LayoutParams(-1, dp(34)).apply {
+            topMargin = dp(3)
+            bottomMargin = dp(3)
+        })
+        cameraAdvancedPanel.visibility = View.GONE
+        cameraControlPanel.addView(cameraAdvancedPanel, 2, LinearLayout.LayoutParams(-1, -2))
+
         // Scrolling keeps every advanced setting reachable on the shorter landscape
         // display while the primary shutter controls can stay pinned at the top.
         cameraControlScroll = ScrollView(this).apply {
