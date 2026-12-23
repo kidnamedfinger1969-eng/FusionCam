@@ -28,6 +28,19 @@ class RawDngWriterTest {
     }
 
     @Test
+    fun acceptsLittleEndianAndBigEndianTiffDngHeaders() {
+        assertTrue(hasValidTiffDngHeader(byteArrayOf(0x49, 0x49, 0x2A, 0x00), 8L))
+        assertTrue(hasValidTiffDngHeader(byteArrayOf(0x4D, 0x4D, 0x00, 0x2A), 8L))
+    }
+
+    @Test
+    fun rejectsNonTiffOrTruncatedDngOutput() {
+        assertFalse(hasValidTiffDngHeader(byteArrayOf(0x00, 0x00, 0x00, 0x00), 128L))
+        assertFalse(hasValidTiffDngHeader(byteArrayOf(0x49, 0x49, 0x2A), 128L))
+        assertFalse(hasValidTiffDngHeader(byteArrayOf(0x49, 0x49, 0x2A, 0x00), 7L))
+    }
+
+    @Test
     fun emptyCameraPayloadsAreRejected() {
         assertFalse(isNonEmptyCapturePayload(0))
         assertFalse(isNonEmptyCapturePayload(-1))
