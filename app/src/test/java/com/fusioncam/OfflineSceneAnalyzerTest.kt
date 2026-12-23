@@ -43,6 +43,41 @@ class OfflineSceneAnalyzerTest {
     }
 
     @Test
+    fun globalBrightnessShiftIsNotMistakenForSubjectMotion() {
+        val analyzer = OfflineSceneAnalyzer()
+        val original = ByteArray(24 * 18) { index ->
+            (35 + (index % 24) * 6).toByte()
+        }
+        analyzer.analyze(original)
+
+        val brighter = ByteArray(original.size) { index ->
+            ((original[index].toInt() and 0xFF) + 45).toByte()
+        }
+        val reading = analyzer.analyze(brighter)
+
+        assertTrue(
+            "A uniform exposure/lighting change should not look like subject motion",
+            reading.motionScore < 0.01
+        )
+    }
+
+    @Test
+    fun localizedMovingSubjectStillProducesMotionSignal() {
+        val analyzer = OfflineSceneAnalyzer()
+        val stationaryScene = ByteArray(24 * 18) { 35 }
+        analyzer.analyze(stationaryScene)
+
+        val subjectMoved = stationaryScene.copyOf()
+        for (index in 0 until subjectMoved.size / 4) {
+            subjectMoved[index] = 235.toByte()
+        }
+        val reading = analyzer.analyze(subjectMoved)
+
+        assertEquals(OfflineSceneKind.LOW_LIGHT_MOTION, reading.sceneKind)
+        assertTrue(reading.motionScore > 0.22)
+    }
+
+    @Test
     fun midtoneSceneStaysNearZero() {
         val reading = OfflineSceneAnalyzer().analyze(ByteArray(24 * 18) { 118 })
 
