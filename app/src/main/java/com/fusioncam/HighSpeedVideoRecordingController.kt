@@ -164,16 +164,9 @@ internal class HighSpeedVideoRecordingController(
                         try {
                             val antibandingMode = runCatching {
                                 val characteristics = cameraManager.getCameraCharacteristics(mode.cameraId)
-                                val requestKeys = characteristics
-                                    .get(CameraCharacteristics.REQUEST_AVAILABLE_REQUEST_KEYS)
-                                    .orEmpty()
-                                if (requestKeys.contains(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE)) {
-                                    HighSpeedVideoAntibandingSupport.preferredMode(
-                                        characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES)
-                                    )
-                                } else {
-                                    null
-                                }
+                                HighSpeedVideoAntibandingSupport.preferredMode(
+                                    characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES)
+                                )
                             }.getOrNull()
                             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                                 addTarget(previewSurface)
