@@ -2392,7 +2392,7 @@ class MainActivity : ComponentActivity() {
         val startedAt = SystemClock.elapsedRealtime()
         val deadline = startedAt + FlashFocusPolicy.FOCUS_TIMEOUT_MS
         var completed = false
-        lateinit var poll: Runnable
+        var poll: Runnable = Runnable {}
 
         fun finish(successful: Boolean) {
             if (completed) return
