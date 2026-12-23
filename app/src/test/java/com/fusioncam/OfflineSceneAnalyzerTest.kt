@@ -126,14 +126,15 @@ class OfflineSceneAnalyzerTest {
         movingAnalyzer.analyze(firstFrame)
         val movingReading = movingAnalyzer.analyze(changedFrame)
 
-        val staticAnalyzer = OfflineSceneAnalyzer()
-        staticAnalyzer.analyze(changedFrame)
-        val staticReading = staticAnalyzer.analyze(changedFrame)
+        val targetEv = (
+            kotlin.math.ln(118.0 / 85.0) / kotlin.math.ln(2.0) * 0.68 - 0.4
+        ).toFloat()
+        val slowFilteredEv = targetEv * 0.28f
 
         assertTrue(movingReading.motionScore >= 0.22)
         assertTrue(
-            "Motion should make the exposure recommendation respond faster",
-            movingReading.recommendedExposureEv < staticReading.recommendedExposureEv
+            "Motion should move the recommendation farther toward its target than the static filter",
+            movingReading.recommendedExposureEv < slowFilteredEv
         )
     }
 
