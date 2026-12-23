@@ -10,7 +10,7 @@ import android.hardware.camera2.CaptureResult
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.media.MediaRecorder
+import android.media.MediaCodec
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -1338,8 +1338,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Expose only fixed Camera2 AE rates supported by the selected MediaRecorder
-     * output size's minimum frame duration. The current CameraX Recorder path is
+     * Expose only fixed Camera2 AE rates supported by the selected MediaCodec
+     * encoder surface's minimum frame duration. The current CameraX Recorder path is
      * not a constrained high-speed session, so 120 FPS is intentionally omitted.
      */
     private fun refreshVideoFrameRateSupport() {
@@ -1363,11 +1363,11 @@ class MainActivity : ComponentActivity() {
                 else -> android.util.Size(1920, 1080)
             }
 
-            val recorderSizes = streamMap?.getOutputSizes(MediaRecorder::class.java)
+            val encoderSizes = streamMap?.getOutputSizes(MediaCodec::class.java)
                 ?.filter { it.width > 0 && it.height > 0 }
                 .orEmpty()
             val targetAspect = targetSize.width.toDouble() / targetSize.height.toDouble()
-            val matchingSize = recorderSizes.firstOrNull { size ->
+            val matchingSize = encoderSizes.firstOrNull { size ->
                 (size.width == targetSize.width && size.height == targetSize.height) ||
                     (size.width == targetSize.height && size.height == targetSize.width)
             } ?: recorderSizes
@@ -1380,7 +1380,7 @@ class MainActivity : ComponentActivity() {
 
             val minimumFrameDurationNs = if (streamMap != null && matchingSize != null) {
                 runCatching {
-                    streamMap.getOutputMinFrameDuration(MediaRecorder::class.java, matchingSize)
+                    streamMap.getOutputMinFrameDuration(MediaCodec::class.java, matchingSize)
                 }.getOrDefault(0L)
             } else {
                 0L
