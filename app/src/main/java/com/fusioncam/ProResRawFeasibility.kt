@@ -42,6 +42,13 @@ internal object ProResRawFeasibility {
             appendLine("Sensor pixel array: ${sensorPixelArray?.let { "${it.width} × ${it.height}" } ?: "unknown"}")
             appendLine("Maximum RAW outputs in one session: ${maximumRawStreams?.toString() ?: "not reported"}")
             appendLine("Maximum processed outputs in one session: ${maximumProcessedStreams?.toString() ?: "not reported"}")
+            val readiness = RawVideoReadinessAssessment.assess(
+                rawCapabilityAdvertised = rawCapabilityAdvertised,
+                rawOutputSizeCount = rawStreams.size,
+                maximumRawStreams = maximumRawStreams
+            )
+            appendLine("RAW video readiness: ${readiness.displayName}")
+            appendLine(readiness.explanation)
             appendLine(
                 "Advertised AE target FPS ranges: " +
                     if (aeTargetFpsRanges.isEmpty()) "not reported" else aeTargetFpsRanges.joinToString()
