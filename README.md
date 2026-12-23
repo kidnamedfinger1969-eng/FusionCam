@@ -9,7 +9,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 
 ## Current implementation
 - Native Android camera preview (not a web page or PWA)
-- **Offline AI Camera Director — first live-preview stage:** CameraX feeds a low-cost Y-plane sample grid to a local scene meter. It estimates overall brightness, clipped highlights, and frame-to-frame motion, then gradually adjusts only the active camera's advertised automatic-exposure compensation range. It pauses automatic EV changes after the user moves the EV slider, can be toggled locally, and requires no internet permission, cloud model, or downloaded model. Face/object recognition, automatic focus/white-balance decisions, and deeper scene understanding are not implemented yet.
+- **Offline AI Camera Director — first live-preview stage:** CameraX feeds a low-cost Y-plane sample grid to a local scene meter. It estimates overall brightness and clipped highlights, and measures local frame-to-frame motion after compensating for a frame-wide luminance shift so exposure settling or broad lighting changes are less likely to be mistaken for subject movement. It then gradually adjusts only the active camera's advertised automatic-exposure compensation range. It pauses automatic EV changes after the user moves the EV slider, can be toggled locally, and requires no internet permission, cloud model, or downloaded model. Face/object recognition, automatic focus/white-balance decisions, and deeper scene understanding are not implemented yet.
 - Photo capture saved to the device gallery
 - Video recording with audio, saved to the device gallery
 - User-selectable internal storage or a user-authorized SD card/USB folder through Android's Storage Access Framework
