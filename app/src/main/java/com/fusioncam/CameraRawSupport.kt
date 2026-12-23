@@ -6,12 +6,17 @@ internal data class RearRawCameraCandidate(
     val cameraId: String,
     val isRearCamera: Boolean,
     val rawCapabilityAdvertised: Boolean,
-    val rawSizes: List<RawCameraOutputSize>
+    val rawSizes: List<RawCameraOutputSize>,
+    /** Non-null when this route streams from a physical sensor of [cameraId]. */
+    val physicalCameraId: String? = null
 )
 
 internal data class RearRawCameraSelection(
+    /** Camera ID opened with CameraManager.openCamera. */
     val cameraId: String,
-    val rawSizes: List<RawCameraOutputSize>
+    val rawSizes: List<RawCameraOutputSize>,
+    /** Physical sensor routed through a logical camera; null for a standalone camera. */
+    val physicalCameraId: String? = null
 )
 
 internal enum class RearRawAvailability {
@@ -59,12 +64,18 @@ internal object CameraRawSupport {
             ) {
                 null
             } else {
-                RearRawCameraSelection(candidate.cameraId, validSizes)
+                RearRawCameraSelection(candidate.cameraId, validSizes, candidate.physicalCameraId)
             }
-        }.maxByOrNull { selection ->
-            val largest = selection.rawSizes.first()
-            largest.width.toLong() * largest.height.toLong()
-        }
+        }.maxWithOrNull(
+            compareBy<RearRawCameraSelection>(
+                { selection ->
+                    val largest = selection.rawSizes.first()
+                    largest.width.toLong() * largest.height.toLong()
+                },
+                // Prefer directly openable camera IDs when resolutions tie.
+                { selection -> selection.physicalCameraId == null }
+            )
+        )
     }
 
     /**
