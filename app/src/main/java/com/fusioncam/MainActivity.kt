@@ -100,6 +100,8 @@ class MainActivity : ComponentActivity() {
     @Volatile private var aiDirectorEnabled = true
     @Volatile private var proCameraActive = false
     @Volatile private var lastAiAnalysisAtMs = 0L
+    // Invalidates queued preview frames whenever AI analysis is stopped or restarted.
+    @Volatile private var aiAnalysisGeneration = 0L
     private var aiExposureManualOverride = false
     private var lastAiExposureApplyAtMs = 0L
     private var latestAiSceneReading: OfflineSceneReading? = null
@@ -1169,6 +1171,7 @@ class MainActivity : ComponentActivity() {
 
 
     private fun suspendAiAnalysis() {
+        aiAnalysisGeneration++
         sceneAnalysisUseCase?.clearAnalyzer()
         sceneAnalysisUseCase = null
         aiAnalysisAvailable = false
@@ -1179,6 +1182,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun attachAiSceneAnalyzer(imageAnalysis: ImageAnalysis, requestId: Int) {
+        val analysisGeneration = ++aiAnalysisGeneration
         lastAiAnalysisAtMs = 0L
         if (!aiDirectorEnabled || proCameraActive) {
             imageAnalysis.clearAnalyzer()
@@ -1186,7 +1190,7 @@ class MainActivity : ComponentActivity() {
         }
         imageAnalysis.setAnalyzer(sceneAnalysisExecutor) { frame ->
             try {
-                if (aiDirectorEnabled) {
+                if (analysisGeneration == aiAnalysisGeneration && aiDirectorEnabled && !proCameraActive) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastAiAnalysisAtMs >= 450L) {
                         lastAiAnalysisAtMs = now
@@ -1194,7 +1198,7 @@ class MainActivity : ComponentActivity() {
                         if (samples != null) {
                             val reading = offlineSceneAnalyzer.analyze(samples)
                             mainHandler.post {
-                                applyLiveSceneReading(reading, requestId)
+                                applyLiveSceneReading(reading, requestId, analysisGeneration)
                             }
                         }
                     }
@@ -1236,9 +1240,13 @@ class MainActivity : ComponentActivity() {
         return samples
     }
 
-    private fun applyLiveSceneReading(reading: OfflineSceneReading, requestId: Int) {
-        if (requestId != cameraStartRequestId || !aiAnalysisAvailable ||
-            !aiDirectorEnabled || proCameraActive || isFinishing || isDestroyed
+    private fun applyLiveSceneReading(
+        reading: OfflineSceneReading,
+        requestId: Int,
+        analysisGeneration: Long
+    ) {
+        if (requestId != cameraStartRequestId || analysisGeneration != aiAnalysisGeneration ||
+            !aiAnalysisAvailable || !aiDirectorEnabled || proCameraActive || isFinishing || isDestroyed
         ) return
 
         latestAiSceneReading = reading
@@ -3653,6 +3661,7 @@ class MainActivity : ComponentActivity() {
                     // analysis before the user can apply any Pro requests.
                     var proSettingsApplied = proCameraActive
                     proCameraActive = true
+                    aiAnalysisGeneration++
                     sceneAnalysisUseCase?.clearAnalyzer()
                     updateAiDirectorUi()
                     dialog.setOnDismissListener {
@@ -3763,6 +3772,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                     proSettingsApplied = true
                                                     proCameraActive = true
+                                                    aiAnalysisGeneration++
                                                     sceneAnalysisUseCase?.clearAnalyzer()
                                                     updateAiDirectorUi()
                                                     toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}. Take a test photo to confirm the visible result.")
