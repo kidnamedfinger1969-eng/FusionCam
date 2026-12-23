@@ -34,6 +34,12 @@ internal object OfflineFaceMetering {
     private const val MATERIAL_CENTER_SHIFT = 0.05
     private const val MATERIAL_SIZE_CHANGE = 0.08
 
+    fun supportsAutofocusRegion(
+        hasRequestKey: Boolean,
+        maxRegions: Int,
+        hasContinuousOrAutoMode: Boolean
+    ): Boolean = hasRequestKey && maxRegions > 0 && hasContinuousOrAutoMode
+
     fun selectRegion(
         faces: List<FaceObservation>,
         sensor: FaceSensorBounds

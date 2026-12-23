@@ -16,6 +16,9 @@ This checklist separates automated build verification from tests that require th
 - [ ] Capture repeated photos at each available JPEG quality; verify files open and appear in Pictures/FusionCam.
 - [ ] Test rear/front switching and confirm controls reflect the active lens.
 - [ ] Test flash in photo mode and torch in video mode.
+- [ ] In very low light, capture several rear flash portraits without tapping to focus; then repeat after tapping the subject. Confirm the shutter waits briefly for AF and never remains disabled after a timeout.
+- [ ] Confirm the AI Director reports FACE AF, FACE AE, or FACE AF+AE only when the corresponding Camera2 regions are advertised; verify face tracking is disabled in Pro mode and a user tap temporarily takes priority.
+- [ ] Copy the rear-camera capability report and compare standard/high-resolution JPEG output sizes with the actual saved photo dimensions. Do not offer a 50 MP selector unless the camera advertises a usable output and the chosen capture path produces it.
 - [ ] Test pinch zoom, zoom presets, tap-to-focus, and exposure compensation.
 - [ ] Toggle the 3×3 composition grid on and off; verify it stays aligned over the preview and does not appear in saved photos or videos.
 - [ ] Restart the app and verify the grid on/off preference is restored.

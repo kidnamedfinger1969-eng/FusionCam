@@ -10,6 +10,14 @@ class OfflineFaceMeteringTest {
     private val sensor = FaceSensorBounds(0, 0, 4000, 3000)
 
     @Test
+    fun autofocusRegionsRequireRequestKeyRegionCapacityAndAfMode() {
+        assertTrue(OfflineFaceMetering.supportsAutofocusRegion(true, 1, true))
+        assertFalse(OfflineFaceMetering.supportsAutofocusRegion(false, 1, true))
+        assertFalse(OfflineFaceMetering.supportsAutofocusRegion(true, 0, true))
+        assertFalse(OfflineFaceMetering.supportsAutofocusRegion(true, 1, false))
+    }
+
+    @Test
     fun selectsTheLargestConfidentFaceAndAddsSafePadding() {
         val region = OfflineFaceMetering.selectRegion(
             faces = listOf(
