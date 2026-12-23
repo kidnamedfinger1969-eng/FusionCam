@@ -1,0 +1,152 @@
+package com.fusioncam
+
+import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.media.MediaFormat
+import android.util.Size
+
+internal data class HighSpeedVideoSize(val width: Int, val height: Int) {
+    val isValid: Boolean get() = width > 0 && height > 0
+}
+
+internal data class HighSpeedFpsRange(val lower: Int, val upper: Int) {
+    val isValid: Boolean get() = lower > 0 && upper >= lower
+    fun contains(fps: Int): Boolean = isValid && fps in lower..upper
+}
+
+internal data class HighSpeedVideoMode(
+    val size: HighSpeedVideoSize,
+    val fpsRange: HighSpeedFpsRange
+)
+
+/** Filters Camera2 constrained-high-speed modes without implying they are recordable by this app. */
+internal object HighSpeedVideoSupport {
+    const val TARGET_FPS = 120
+
+    fun modes(
+        sizes: List<HighSpeedVideoSize>,
+        rangesBySize: Map<HighSpeedVideoSize, List<HighSpeedFpsRange>>
+    ): List<HighSpeedVideoMode> = sizes.asSequence()
+        .filter { it.isValid }
+        .distinct()
+        .flatMap { size ->
+            rangesBySize[size].orEmpty().asSequence()
+                .filter { it.isValid }
+                .distinct()
+                .map { HighSpeedVideoMode(size, it) }
+        }
+        .sortedWith(
+            compareByDescending<HighSpeedVideoMode> { it.size.width.toLong() * it.size.height }
+                .thenByDescending { it.fpsRange.upper }
+                .thenBy { it.fpsRange.lower }
+        )
+        .toList()
+
+    fun modesForFps(modes: List<HighSpeedVideoMode>, fps: Int): List<HighSpeedVideoMode> {
+        if (fps <= 0) return emptyList()
+        return modes.filter { it.fpsRange.contains(fps) }
+    }
+}
+
+/** Read-only survey; it does not open a capture session or claim to record 120 FPS. */
+internal object HighSpeedVideoFeasibility {
+    fun inspectAllRearCameras(context: Context): String {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val rearIds = manager.cameraIdList.filter { id ->
+            runCatching {
+                manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
+                    CameraCharacteristics.LENS_FACING_BACK
+            }.getOrDefault(false)
+        }
+        if (rearIds.isEmpty()) {
+            return "120 FPS · REAR CAMERA SURVEY\nNo rear-facing Camera2 cameras are reported."
+        }
+
+        val avcEncoders = runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+                info.isEncoder && info.supportedTypes.any {
+                    it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true)
+                }
+            }
+        }.getOrDefault(emptyList())
+
+        return buildString {
+            appendLine("120 FPS · REAR CAMERA SURVEY")
+            appendLine("Rear Camera2 IDs: ${rearIds.size}")
+            appendLine("AVC encoders reported: ${avcEncoders.size}")
+            appendLine("This is a capability survey only; it does not record video.")
+            rearIds.forEachIndexed { index, cameraId ->
+                appendLine()
+                appendLine("=== REAR CAMERA ${index + 1} · ID ${cameraId} ===")
+                try {
+                    val characteristics = manager.getCameraCharacteristics(cameraId)
+                    val streamMap = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    val sizes = streamMap?.highSpeedVideoSizes.orEmpty().map {
+                        HighSpeedVideoSize(it.width, it.height)
+                    }
+                    val rangesBySize = sizes.distinct().associateWith { size ->
+                        runCatching {
+                            streamMap?.getHighSpeedVideoFpsRangesFor(Size(size.width, size.height))
+                                .orEmpty()
+                                .map { HighSpeedFpsRange(it.lower, it.upper) }
+                        }.getOrDefault(emptyList())
+                    }
+                    val allModes = HighSpeedVideoSupport.modes(sizes, rangesBySize)
+                    val targetModes = HighSpeedVideoSupport.modesForFps(
+                        allModes, HighSpeedVideoSupport.TARGET_FPS
+                    )
+                    if (allModes.isEmpty()) {
+                        appendLine("Camera2 constrained-high-speed sizes/ranges: not advertised")
+                    } else {
+                        appendLine("Camera2 constrained-high-speed modes:")
+                        allModes.forEach { mode ->
+                            appendLine(
+                                "• ${mode.size.width} × ${mode.size.height} · " +
+                                    "${mode.fpsRange.lower}–${mode.fpsRange.upper} FPS"
+                            )
+                        }
+                    }
+                    if (targetModes.isEmpty()) {
+                        appendLine("120 FPS camera mode: NOT ADVERTISED")
+                    } else {
+                        appendLine("120 FPS camera mode: ADVERTISED")
+                        targetModes.forEach { mode ->
+                            val encoderSupports = avcEncoders.any { encoder ->
+                                supportsAvcSizeAndRate(
+                                    encoder, mode.size.width, mode.size.height,
+                                    HighSpeedVideoSupport.TARGET_FPS
+                                )
+                            }
+                            appendLine(
+                                "• ${mode.size.width} × ${mode.size.height}: " +
+                                    if (encoderSupports) {
+                                        "AVC encoder reports 120 FPS size/rate support"
+                                    } else {
+                                        "no matching AVC encoder support reported"
+                                    }
+                            )
+                        }
+                    }
+                } catch (error: Exception) {
+                    appendLine("Survey failed: ${error.message ?: error.javaClass.simpleName}")
+                }
+            }
+            appendLine()
+            appendLine("IMPORTANT")
+            appendLine("Camera2 high-speed modes and encoder capability queries are necessary checks, not proof of a stable recording pipeline.")
+            appendLine("FusionCam still needs a dedicated CameraConstrainedHighSpeedCaptureSession path and on-device validation before 120 FPS can be offered as a recording option.")
+            appendLine("The existing CameraX normal-speed recorder remains unchanged.")
+        }
+    }
+
+    private fun supportsAvcSizeAndRate(
+        encoder: MediaCodecInfo, width: Int, height: Int, fps: Int
+    ): Boolean = runCatching {
+        encoder.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            .videoCapabilities
+            .areSizeAndRateSupported(width, height, fps.toDouble())
+    }.getOrDefault(false)
+}

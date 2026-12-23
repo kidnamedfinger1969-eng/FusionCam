@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var videoFpsButton: Button
     private lateinit var videoPauseButton: Button
     private lateinit var rawVideoSurveyButton: Button
+    private lateinit var highSpeedSurveyButton: Button
     private lateinit var recordingStatsLabel: TextView
     private lateinit var videoToolsRow: LinearLayout
     private lateinit var photoQualityButton: Button
@@ -240,6 +241,7 @@ class MainActivity : ComponentActivity() {
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
         videoToolsRow.visibility = if (videoMode) View.VISIBLE else View.GONE
         rawVideoSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        highSpeedSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoFpsButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoPauseButton.visibility = if (videoMode) View.VISIBLE else View.GONE
@@ -489,6 +491,24 @@ class MainActivity : ComponentActivity() {
         }
         rawVideoSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         panel.addView(rawVideoSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
+            topMargin = dp(4)
+        })
+
+        highSpeedSurveyButton = pill("120 FPS · CHECK DEVICE") {
+            runCatching { HighSpeedVideoFeasibility.inspectAllRearCameras(this) }
+                .onSuccess { report ->
+                    AlertDialog.Builder(this)
+                        .setTitle("120 FPS Camera Survey")
+                        .setMessage(report)
+                        .setPositiveButton("CLOSE", null)
+                        .show()
+                }
+                .onFailure { error ->
+                    toast("Could not inspect high-speed video support: ${error.message ?: "unknown error"}")
+                }
+        }
+        highSpeedSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
+        panel.addView(highSpeedSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
             topMargin = dp(4)
         })
 
@@ -1223,6 +1243,7 @@ class MainActivity : ComponentActivity() {
         videoQualityButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         photoQualityButton.visibility = if (videoMode) View.GONE else View.VISIBLE
         videoToolsRow.visibility = if (videoMode) View.VISIBLE else View.GONE
+        highSpeedSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoBitrateButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoFpsButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         videoPauseButton.visibility = if (videoMode) View.VISIBLE else View.GONE

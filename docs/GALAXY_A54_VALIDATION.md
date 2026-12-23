@@ -32,6 +32,13 @@ This checklist separates automated build verification from tests that require th
 - [ ] Verify microphone-denied behavior is clear and does not leave the UI stuck.
 - [ ] Verify the resulting MP4 plays in Samsung Gallery and another Android player.
 
+## High-speed video (120 FPS)
+- [ ] Run VIDEO → 120 FPS · CHECK DEVICE and save the full rear-camera report with the Android/One UI version.
+- [ ] Confirm whether each rear Camera2 ID advertises constrained-high-speed sizes and ranges that include 120 FPS.
+- [ ] Confirm whether the AVC encoder reports the same size/rate combination as supported.
+- [ ] Treat a positive survey as a candidate only. Do not expose 120 FPS recording until FusionCam has a dedicated CameraConstrainedHighSpeedCaptureSession recorder, successful capture/mux validation, and sustained thermal testing on the A54.
+- [ ] Once that pipeline exists, validate actual recorded frame timestamps and dropped-frame behavior; a selected request value alone is not proof of 120 captured frames per second.
+
 ## RAW/DNG
 
 - [x] Open the RAW capture flow and record the supplied A54 report: neither rear logical camera advertises RAW capability or RAW_SENSOR output sizes; the app reports RAW/DNG unavailable.
