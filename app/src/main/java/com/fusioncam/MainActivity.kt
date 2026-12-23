@@ -646,12 +646,12 @@ class MainActivity : ComponentActivity() {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             clipToPadding = false
-            addView(cameraControlPanel, ScrollView.LayoutParams(-1, -2))
+            addView(cameraControlPanel, FrameLayout.LayoutParams(-1, -2))
         }
         root.addView(cameraControlScroll, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
-        root.addOnLayoutChangeListener { _, _, _, right, bottom, _, _, _, _ ->
-            updateCameraUiForCurrentOrientation(right, bottom)
+        root.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            updateCameraUiForCurrentOrientation(right - left, bottom - top)
         }
         root.post {
             updateCameraUiForCurrentOrientation(root.width, root.height)
