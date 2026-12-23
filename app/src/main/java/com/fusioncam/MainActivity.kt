@@ -3858,7 +3858,26 @@ class MainActivity : ComponentActivity() {
                         val streamMap = chars.get(
                             CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
                         )
-                        // Report the stream map independently from the RAW capability flag.
+                        // Android 12+ has a separate stream map for maximum-resolution
+                        // sensor mode. It must never be mixed with default-mode outputs.
+                        val maximumResolutionMap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)
+                        } else null
+                        val maximumResolutionRawSizes = maximumResolutionMap
+                            ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                            ?.filter { it.width > 0 && it.height > 0 }
+                            ?.distinctBy { it.width to it.height }
+                            ?.sortedByDescending { it.width.toLong() * it.height.toLong() }
+                            .orEmpty()
+                        val availableRequestKeys = chars.availableCaptureRequestKeys.orEmpty()
+                        val pixelModeRequestAdvertised = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            availableRequestKeys.contains(CaptureRequest.SENSOR_PIXEL_MODE)
+                        val ultraHighResolutionAdvertised = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            capabilities.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR)
+                        val maximumPixelArray = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE_MAXIMUM_RESOLUTION)
+                        } else null
+                        // Report both stream maps independently from the RAW capability flag.
                         // Some vendor HALs expose inconsistent metadata; showing both
                         // values makes that mismatch diagnosable without treating sizes
                         // alone as permission to attempt a genuine RAW capture.
@@ -3900,7 +3919,19 @@ class MainActivity : ComponentActivity() {
                             appendLine("Metadata warning: sizes are listed, but RAW capability is absent; FusionCam will not treat this as a supported RAW path.")
                         }
                         appendLine("Maximum simultaneous RAW streams: ${maxRawStreams ?: "Not reported"}")
-                        appendLine("Sensor pixel array: " + (pixelArray?.let { "${it.width}×${it.height}" } ?: "Not reported"))
+                        appendLine("Sensor pixel array (default mode): " + (pixelArray?.let { "${it.width}×${it.height}" } ?: "Not reported"))
+                        appendLine("Maximum-resolution sensor mode: " + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "API available" else "Requires Android 12+")
+                        appendLine("ULTRA_HIGH_RESOLUTION_SENSOR capability: " + if (ultraHighResolutionAdvertised) "Advertised" else "Not advertised")
+                        appendLine("SENSOR_PIXEL_MODE request key: " + if (pixelModeRequestAdvertised) "Advertised" else "Not advertised")
+                        appendLine("RAW_SENSOR sizes in maximum-resolution map: " + if (maximumResolutionRawSizes.isEmpty()) {
+                            "None reported"
+                        } else {
+                            maximumResolutionRawSizes.joinToString { "${it.width}×${it.height}" }
+                        })
+                        appendLine("Maximum-resolution pixel array: " + (maximumPixelArray?.let { "${it.width}×${it.height}" } ?: "Not reported"))
+                        if (maximumResolutionRawSizes.isNotEmpty() && !advertisesRaw) {
+                            appendLine("Warning: maximum-resolution sizes alone do not establish DNG support; RAW capability and valid capture metadata must also be verified.")
+                        }
                         appendLine()
                     } catch (error: Exception) {
                         queryFailureCount++
