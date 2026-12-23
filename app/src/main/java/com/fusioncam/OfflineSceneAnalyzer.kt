@@ -10,6 +10,11 @@ import kotlin.math.ln
  * continuously on mid-range hardware.
  */
 internal class OfflineSceneAnalyzer {
+    private companion object {
+        const val GRID_COLUMNS = 24
+        const val GRID_ROWS = 18
+    }
+
     private var previousSamples: ByteArray? = null
     private var smoothedExposureEv: Double? = null
 
@@ -36,6 +41,40 @@ internal class OfflineSceneAnalyzer {
         val average = total.toDouble() / samples.size
         val shadowFraction = shadows.toDouble() / samples.size
         val highlightFraction = highlights.toDouble() / samples.size
+
+        // The live preview sampler supplies a 24x18 grid. Compare its central
+        // subject region with the surrounding frame to identify backlighting:
+        // a dark subject against a substantially brighter background.
+        val centerLuminance: Double?
+        val edgeLuminance: Double?
+        if (samples.size == GRID_COLUMNS * GRID_ROWS) {
+            var centerTotal = 0L
+            var centerCount = 0
+            var edgeTotal = 0L
+            var edgeCount = 0
+            for (index in samples.indices) {
+                val column = index % GRID_COLUMNS
+                val row = index / GRID_COLUMNS
+                val value = samples[index].toInt() and 0xFF
+                if (column in 7..16 && row in 5..12) {
+                    centerTotal += value
+                    centerCount++
+                } else {
+                    edgeTotal += value
+                    edgeCount++
+                }
+            }
+            centerLuminance = centerTotal.toDouble() / centerCount
+            edgeLuminance = edgeTotal.toDouble() / edgeCount
+        } else {
+            centerLuminance = null
+            edgeLuminance = null
+        }
+        val isBacklit = centerLuminance != null && edgeLuminance != null &&
+            centerLuminance < 105.0 &&
+            edgeLuminance > 125.0 &&
+            edgeLuminance - centerLuminance >= 38.0
+
         val previous = previousSamples
         val motionScore = if (previous == null || previous.size != samples.size) {
             0.0
@@ -66,8 +105,11 @@ internal class OfflineSceneAnalyzer {
 
         // Meter toward a midtone target, but keep the recommendation bounded.
         // Highlight clipping takes priority over lifting deep shadows.
+        // For a backlit composition, meter the central subject instead of
+        // letting a bright perimeter dominate the whole-frame average.
+        val meteringLuminance = if (isBacklit) centerLuminance!! else average
         val baseEv = (
-            ln(118.0 / average.coerceAtLeast(12.0)) / ln(2.0) * 0.68
+            ln(118.0 / meteringLuminance.coerceAtLeast(12.0)) / ln(2.0) * 0.68
         ).coerceIn(-1.0, 1.0)
         val highlightProtection = (highlightFraction * 1.6).coerceAtMost(0.42)
         var targetEv = (baseEv - highlightProtection).coerceIn(-1.0, 1.0)
@@ -88,6 +130,7 @@ internal class OfflineSceneAnalyzer {
             motionScore >= 0.22 && average < 88.0 ->
                 OfflineSceneKind.LOW_LIGHT_MOTION
             motionScore >= 0.22 -> OfflineSceneKind.MOTION
+            isBacklit -> OfflineSceneKind.BACKLIT
             shadowFraction >= 0.18 && highlightFraction >= 0.04 ->
                 OfflineSceneKind.HIGH_CONTRAST
             average < 65.0 -> OfflineSceneKind.LOW_LIGHT
@@ -110,6 +153,7 @@ internal enum class OfflineSceneKind(val label: String) {
     LOW_LIGHT("LOW LIGHT"),
     LOW_LIGHT_MOTION("LOW LIGHT + MOTION"),
     HIGH_CONTRAST("HIGH CONTRAST"),
+    BACKLIT("BACKLIT SUBJECT"),
     BRIGHT("BRIGHT"),
     MOTION("MOTION"),
     BALANCED("BALANCED")
