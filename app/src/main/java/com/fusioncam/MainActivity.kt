@@ -1000,6 +1000,7 @@ class MainActivity : ComponentActivity() {
                         private var lastReadout = ""
                         private var lastFaceCount = -1
                         private var lastFaceRegion: FaceMeteringRegion? = null
+                        private var lastFaceAnalysisGeneration = aiAnalysisGeneration
                         private var noFaceResultCount = 0
                         private val frameRateMonitor = CameraFrameRateMonitor()
 
@@ -1008,6 +1009,11 @@ class MainActivity : ComponentActivity() {
                             request: CaptureRequest,
                             result: TotalCaptureResult
                         ) {
+                            if (lastFaceAnalysisGeneration != aiAnalysisGeneration) {
+                                lastFaceAnalysisGeneration = aiAnalysisGeneration
+                                lastFaceRegion = null
+                                noFaceResultCount = 0
+                            }
                             val captureCadenceFps = frameRateMonitor.addTimestamp(
                                 result.get(CaptureResult.SENSOR_TIMESTAMP)
                             )
@@ -1057,7 +1063,7 @@ class MainActivity : ComponentActivity() {
                                     if (!isFinishing && !isDestroyed &&
                                         requestId == cameraStartRequestId &&
                                         faceGeneration == aiAnalysisGeneration &&
-                                        aiDirectorEnabled && !proCameraActive && aiAnalysisAvailable
+                                        aiDirectorEnabled && !proCameraActive
                                     ) {
                                         updateAiFaceMetering(
                                             stableFaceRegion,
@@ -1074,7 +1080,7 @@ class MainActivity : ComponentActivity() {
                                     if (!isFinishing && !isDestroyed &&
                                         requestId == cameraStartRequestId &&
                                         faceGeneration == aiAnalysisGeneration &&
-                                        aiDirectorEnabled && !proCameraActive && aiAnalysisAvailable
+                                        aiDirectorEnabled && !proCameraActive
                                     ) {
                                         latestAiFaceCount = faceCount
                                         updateAiDirectorUi()
@@ -1448,7 +1454,7 @@ class MainActivity : ComponentActivity() {
             proCameraActive -> "PRO MODE · ALL CAMERA SETTINGS UNDER YOUR CONTROL · AI PAUSED"
             !aiDirectorEnabled -> "AI DIRECTOR · OFF"
             !aiAnalysisAvailable && camera == null -> "AI · WAITING FOR CAMERA"
-            !aiAnalysisAvailable -> "AI · LIVE ANALYSIS UNAVAILABLE IN THIS CAMERA MODE"
+            !aiAnalysisAvailable -> "AI · SCENE ANALYSIS UNAVAILABLE$faceLabel$faceMeteringLabel"
             reading == null -> "AI · ANALYSING LIVE VIEW ON-DEVICE$faceLabel$faceMeteringLabel"
             aiExposureManualOverride -> "AI · ${reading.sceneKind.label}$faceLabel$faceMeteringLabel · EXPOSURE MANUAL"
             else -> "AI · ${reading.sceneKind.label}$faceLabel$faceMeteringLabel · TARGET ${String.format(Locale.US, "%+.1f", reading.recommendedExposureEv)} EV"
@@ -1476,7 +1482,7 @@ class MainActivity : ComponentActivity() {
     ) {
         if (requestId != cameraStartRequestId || analysisGeneration != aiAnalysisGeneration ||
             !aiFaceMeteringSupported || !aiDirectorEnabled || proCameraActive ||
-            !aiAnalysisAvailable || isFinishing || isDestroyed
+            isFinishing || isDestroyed
         ) return
         val activeCamera = camera ?: return
         val sensor = aiFaceSensorBounds ?: return
