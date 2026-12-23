@@ -24,6 +24,8 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
+import android.view.TextureView
+import android.view.Surface
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -69,6 +71,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
+    private lateinit var highSpeedPreviewView: TextureView
     private lateinit var gridOverlay: CameraGridOverlay
     private lateinit var gridButton: Button
     private var gridEnabled = false
@@ -90,6 +93,14 @@ class MainActivity : ComponentActivity() {
     private var cameraStartRequestId = 0
     private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
+    private var activeHighSpeedMode: HighSpeedVideoRecordingMode? = null
+    private var pendingHighSpeedModeAfterPermission: HighSpeedVideoRecordingMode? = null
+    private var highSpeedController: HighSpeedVideoRecordingController? = null
+    private var highSpeedOutputFile: File? = null
+    private var highSpeedDisplayName: String? = null
+    private var highSpeedRecordingActive = false
+    private var highSpeedStartWhenSurfaceAvailable = false
+    private var highSpeedTimerRunnable: Runnable? = null
     private var recording: Recording? = null
     private var videoMode = false
     private var frontCamera = false
@@ -176,6 +187,20 @@ class MainActivity : ComponentActivity() {
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.CAMERA] == true && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) startCamera()
         else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
+        val requestedHighSpeedMode = pendingHighSpeedModeAfterPermission
+        if (requestedHighSpeedMode != null) {
+            pendingHighSpeedModeAfterPermission = null
+            if (result[Manifest.permission.RECORD_AUDIO] == true &&
+                hasCameraPermission() &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                !isFinishing && !isDestroyed
+            ) {
+                beginHighSpeedRecording(requestedHighSpeedMode)
+            } else if (!isFinishing && !isDestroyed) {
+                toast("120 FPS recording needs camera and microphone permission.")
+            }
+            return@register
+        }
         if (pendingVideoStart) {
             pendingVideoStart = false
             if (result[Manifest.permission.RECORD_AUDIO] == true &&
@@ -302,6 +327,39 @@ class MainActivity : ComponentActivity() {
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
         root.addView(previewView, FrameLayout.LayoutParams(-1, -1))
+        highSpeedPreviewView = TextureView(this).apply {
+            visibility = View.GONE
+            isOpaque = true
+            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(
+                    surface: android.graphics.SurfaceTexture,
+                    width: Int,
+                    height: Int
+                ) {
+                    val mode = activeHighSpeedMode
+                    if (highSpeedStartWhenSurfaceAvailable && mode != null) {
+                        highSpeedStartWhenSurfaceAvailable = false
+                        launchHighSpeedCamera(mode, surface)
+                    }
+                }
+
+                override fun onSurfaceTextureSizeChanged(
+                    surface: android.graphics.SurfaceTexture,
+                    width: Int,
+                    height: Int
+                ) = Unit
+
+                override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean {
+                    if (highSpeedController != null && highSpeedRecordingActive) {
+                        highSpeedController?.stop()
+                    }
+                    return true
+                }
+
+                override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
+            }
+        }
+        root.addView(highSpeedPreviewView, FrameLayout.LayoutParams(-1, -1))
 
         // A lightweight overlay draws composition guides without touching captured pixels.
         gridOverlay = CameraGridOverlay(this).apply {
@@ -478,14 +536,29 @@ class MainActivity : ComponentActivity() {
         videoToolsRow.addView(videoPauseButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(3) })
         panel.addView(videoToolsRow)
 
-        rawVideoSurveyButton = pill("RAW VIDEO · CHECK DEVICE") {
+        rawVideoSurveyButton = pill("RAW VIDEO · DIAGNOSTICS") {
             runCatching { ProResRawFeasibility.inspectAllRearCameras(this) }
                 .onSuccess { report ->
-                    AlertDialog.Builder(this)
-                        .setTitle("RAW Video Feasibility")
-                        .setMessage(report)
+                    val reportView = TextView(this).apply {
+                        text = report
+                        textSize = 12f
+                        setTextColor(Color.WHITE)
+                        setPadding(18, 12, 18, 12)
+                    }
+                    val dialog = AlertDialog.Builder(this)
+                        .setTitle("RAW Video · Capability Report")
+                        .setView(ScrollView(this).apply { addView(reportView) })
+                        .setNeutralButton("COPY REPORT", null)
                         .setPositiveButton("CLOSE", null)
-                        .show()
+                        .create()
+                    dialog.setOnShowListener {
+                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FusionCam RAW video report", report))
+                            toast("RAW video report copied")
+                        }
+                    }
+                    dialog.show()
                 }
                 .onFailure { error ->
                     toast("Could not inspect RAW video support: ${error.message ?: "unknown error"}")
@@ -496,18 +569,8 @@ class MainActivity : ComponentActivity() {
             topMargin = dp(4)
         })
 
-        highSpeedSurveyButton = pill("120 FPS · CHECK DEVICE") {
-            runCatching { HighSpeedVideoFeasibility.inspectAllRearCameras(this) }
-                .onSuccess { report ->
-                    AlertDialog.Builder(this)
-                        .setTitle("120 FPS Camera Survey")
-                        .setMessage(report)
-                        .setPositiveButton("CLOSE", null)
-                        .show()
-                }
-                .onFailure { error ->
-                    toast("Could not inspect high-speed video support: ${error.message ?: "unknown error"}")
-                }
+        highSpeedSurveyButton = pill("120 FPS · CHECK / RECORD") {
+            showHighSpeedVideoOptions()
         }
         highSpeedSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         panel.addView(highSpeedSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
@@ -620,7 +683,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!hasCameraPermission() || recording != null || !::previewView.isInitialized) return
+        if (!hasCameraPermission() || recording != null || highSpeedController != null ||
+            activeHighSpeedMode != null || !::previewView.isInitialized
+        ) return
 
         // Waiting for the view's next UI turn avoids binding CameraX to a stale
         // surface left over from the previous foreground session. This also
@@ -640,7 +705,9 @@ class MainActivity : ComponentActivity() {
     // users expect from a dedicated camera app. Long-press repeats are ignored.
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            val cameraReady = if (videoMode) videoCapture != null else imageCapture != null
+            val cameraReady = if (videoMode) {
+                videoCapture != null || highSpeedController != null
+            } else imageCapture != null
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
                 hasCameraPermission() && (cameraReady || recording != null)
             ) return true
@@ -689,7 +756,9 @@ class MainActivity : ComponentActivity() {
     private fun startCamera() {
         // CameraX rebinding must wait for both CameraX still-image writes and
         // the exclusive Camera2 RAW session to release the physical camera.
-        if (photoCaptureInProgress || rawCaptureController != null || rawCameraClosing) return
+        if (photoCaptureInProgress || rawCaptureController != null || rawCameraClosing ||
+            activeHighSpeedMode != null || highSpeedController != null
+        ) return
         if (isFinishing || isDestroyed ||
             !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
             !hasCameraPermission()
@@ -919,7 +988,338 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun showHighSpeedVideoOptions() {
+        if (!videoMode) {
+            toast("Switch to Video mode to use 120 FPS recording.")
+            return
+        }
+        if (frontCamera) {
+            toast("120 FPS recording is available only from the rear camera.")
+            return
+        }
+        if (recording != null || highSpeedController != null ||
+            photoCaptureInProgress || rawCaptureController != null
+        ) {
+            toast("Stop the current capture before changing to 120 FPS.")
+            return
+        }
+        try {
+            val report = HighSpeedVideoFeasibility.inspectAllRearCameras(this)
+            val mode = HighSpeedVideoFeasibility.findBestRecordingMode(this)
+            val selection = mode?.let {
+                "\n\nRECORDING MODE READY\n" +
+                    "Camera ID: ${it.cameraId}\n" +
+                    "${it.size.width} × ${it.size.height} · ${it.frameRate} FPS\n" +
+                    "Camera2 range: ${it.fpsRange.lower}–${it.fpsRange.upper} FPS\n" +
+                    "AVC encoder: ${it.encoderName}\n" +
+                    "Video bitrate target: ${it.videoBitrate / 1_000_000} Mbps\n\n" +
+                    "This uses a separate Camera2 constrained-high-speed recording session. " +
+                    "The actual Samsung camera HAL and sustained recording still need testing."
+            } ?: "\n\nNo rear camera + AVC encoder combination passed the 120 FPS size/rate check."
+
+            val reportText = report + selection
+            val reportView = TextView(this).apply {
+                text = reportText
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setPadding(18, 12, 18, 12)
+            }
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("120 FPS · Camera2")
+                .setView(ScrollView(this).apply { addView(reportView) })
+                .setNeutralButton("COPY REPORT", null)
+                .setPositiveButton(
+                    if (mode != null) "RECORD 720P 120 FPS" else "CLOSE",
+                    if (mode != null) { _, _ -> requestHighSpeedRecording(mode) } else null
+                )
+                .setNegativeButton(if (mode != null) "CANCEL" else "CLOSE", null)
+                .create()
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FusionCam 120 FPS report", reportText))
+                    toast("120 FPS report copied")
+                }
+            }
+            dialog.show()
+        } catch (error: Exception) {
+            toast("Could not inspect high-speed video support: ${error.message ?: "unknown error"}")
+        }
+    }
+
+    private fun requestHighSpeedRecording(mode: HighSpeedVideoRecordingMode) {
+        if (!videoMode || frontCamera) {
+            toast("Switch to the rear camera in Video mode before starting 120 FPS.")
+            return
+        }
+        if (recording != null || highSpeedController != null ||
+            photoCaptureInProgress || rawCaptureController != null
+        ) {
+            toast("Stop the current capture before starting 120 FPS.")
+            return
+        }
+        val missingPermissions = buildList {
+            if (!hasCameraPermission()) add(Manifest.permission.CAMERA)
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) !=
+                PackageManager.PERMISSION_GRANTED
+            ) add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (missingPermissions.isNotEmpty()) {
+            pendingHighSpeedModeAfterPermission = mode
+            permissions.launch(missingPermissions.toTypedArray())
+            return
+        }
+        beginHighSpeedRecording(mode)
+    }
+
+    private fun beginHighSpeedRecording(mode: HighSpeedVideoRecordingMode) {
+        if (isFinishing || isDestroyed || !videoMode || frontCamera) return
+        if (highSpeedController != null || recording != null) return
+
+        activeHighSpeedMode = mode
+        cameraStartRequestId++
+        runCatching { cameraProvider?.unbindAll() }
+        camera = null
+        imageCapture = null
+        videoCapture = null
+        previewView.visibility = View.GONE
+        highSpeedPreviewView.visibility = View.VISIBLE
+        flashButton.isEnabled = false
+        zoomSeekBar.isEnabled = false
+        exposureSeekBar.isEnabled = false
+        highSpeedSurveyButton.text = "120 FPS · STARTING"
+        recordingStatsLabel.text = "PREPARING · 720P 120 FPS"
+        shutterButton.isEnabled = false
+        setRecordingVisual(false)
+        highSpeedStartWhenSurfaceAvailable = true
+
+        val texture = highSpeedPreviewView.surfaceTexture
+        if (highSpeedPreviewView.isAvailable && texture != null) {
+            highSpeedStartWhenSurfaceAvailable = false
+            launchHighSpeedCamera(mode, texture)
+        } else {
+            highSpeedPreviewView.post {
+                val availableTexture = highSpeedPreviewView.surfaceTexture
+                if (activeHighSpeedMode == mode && highSpeedStartWhenSurfaceAvailable &&
+                    highSpeedPreviewView.isAvailable && availableTexture != null
+                ) {
+                    highSpeedStartWhenSurfaceAvailable = false
+                    launchHighSpeedCamera(mode, availableTexture)
+                }
+            }
+        }
+    }
+
+    private fun launchHighSpeedCamera(
+        mode: HighSpeedVideoRecordingMode,
+        surfaceTexture: android.graphics.SurfaceTexture
+    ) {
+        if (activeHighSpeedMode != mode || highSpeedController != null ||
+            isFinishing || isDestroyed
+        ) return
+        try {
+            surfaceTexture.setDefaultBufferSize(mode.size.width, mode.size.height)
+            val previewSurface = Surface(surfaceTexture)
+            val displayName = "FusionCam_${stamp()}_120fps.mp4"
+            val outputFile = createExternalStagingFile(displayName)
+            highSpeedDisplayName = displayName
+            highSpeedOutputFile = outputFile
+            val controller = HighSpeedVideoRecordingController(
+                context = this,
+                mode = mode,
+                previewSurface = previewSurface,
+                outputFile = outputFile,
+                listener = object : HighSpeedVideoRecordingController.Listener {
+                    override fun onStarted() {
+                        runOnUiThread {
+                            if (highSpeedController !== controller) return@runOnUiThread
+                            highSpeedRecordingActive = true
+                            shutterButton.isEnabled = true
+                            videoPauseButton.isEnabled = false
+                            videoPauseButton.alpha = 0.45f
+                            recordingStatsLabel.text = "REC · 720P 120 FPS"
+                            recordingStartedAt = android.os.SystemClock.elapsedRealtime()
+                            setRecordingVisual(true)
+                            startHighSpeedRecordingTimer()
+                        }
+                    }
+
+                    override fun onStopped(file: File, success: Boolean, errorMessage: String?) {
+                        runOnUiThread {
+                            if (highSpeedController === controller) {
+                                highSpeedController = null
+                                finishHighSpeedRecording(file, success, errorMessage)
+                            } else if (success) {
+                                saveHighSpeedVideoFile(file, displayName)
+                            }
+                        }
+                    }
+
+                    override fun onError(message: String) {
+                        runOnUiThread {
+                            if (highSpeedController === controller) {
+                                highSpeedController = null
+                                finishHighSpeedRecording(outputFile, false, message)
+                            }
+                        }
+                    }
+                }
+            )
+            highSpeedController = controller
+            controller.start()
+        } catch (error: Exception) {
+            highSpeedOutputFile?.delete()
+            highSpeedController = null
+            finishHighSpeedRecording(
+                highSpeedOutputFile ?: File(filesDir, "missing-120fps.mp4"),
+                false,
+                "Could not start 120 FPS recording: ${error.message ?: error.javaClass.simpleName}"
+            )
+        }
+    }
+
+    private fun startHighSpeedRecordingTimer() {
+        highSpeedTimerRunnable?.let(mainHandler::removeCallbacks)
+        val tick = object : Runnable {
+            override fun run() {
+                if (!highSpeedRecordingActive) return
+                val elapsed = ((android.os.SystemClock.elapsedRealtime() - recordingStartedAt) / 1000L)
+                    .coerceAtLeast(0L)
+                val minutes = elapsed / 60L
+                val seconds = elapsed % 60L
+                val time = "%02d:%02d".format(Locale.US, minutes, seconds)
+                shutterButton.text = "■ $time"
+                recordingStatsLabel.text = "REC · 720P 120 FPS · $time"
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+        highSpeedTimerRunnable = tick
+        mainHandler.post(tick)
+    }
+
+    private fun stopHighSpeedRecording() {
+        val controller = highSpeedController ?: return
+        highSpeedRecordingActive = false
+        highSpeedTimerRunnable?.let(mainHandler::removeCallbacks)
+        highSpeedTimerRunnable = null
+        shutterButton.isEnabled = false
+        shutterButton.text = "…"
+        recordingStatsLabel.text = "FINALIZING · 720P 120 FPS"
+        controller.stop()
+    }
+
+    private fun finishHighSpeedRecording(
+        file: File,
+        success: Boolean,
+        errorMessage: String?
+    ) {
+        highSpeedRecordingActive = false
+        highSpeedStartWhenSurfaceAvailable = false
+        highSpeedTimerRunnable?.let(mainHandler::removeCallbacks)
+        highSpeedTimerRunnable = null
+        shutterButton.isEnabled = true
+        shutterButton.text = ""
+        videoPauseButton.isEnabled = false
+        videoPauseButton.alpha = 0.45f
+        videoPauseButton.text = "Ⅱ  PAUSE"
+        setRecordingVisual(false)
+
+        val displayName = highSpeedDisplayName ?: file.name.substringAfter('_')
+        val output = highSpeedOutputFile ?: file
+        highSpeedOutputFile = null
+        highSpeedDisplayName = null
+        activeHighSpeedMode = null
+        highSpeedPreviewView.visibility = View.GONE
+        previewView.visibility = View.VISIBLE
+        highSpeedSurveyButton.text = "120 FPS · CHECK / RECORD"
+
+        if (success && output.isFile && output.length() > 0L) {
+            recordingStatsLabel.text = "SAVED · 720P 120 FPS"
+            saveHighSpeedVideoFile(output, displayName)
+        } else {
+            output.delete()
+            recordingStatsLabel.text = "120 FPS · FAILED"
+            val suffix = errorMessage?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
+            if (!isFinishing && !isDestroyed) toast("120 FPS recording failed$suffix")
+        }
+
+        if (!isFinishing && !isDestroyed &&
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+            hasCameraPermission()
+        ) {
+            startCamera()
+        }
+    }
+
+    private fun saveHighSpeedVideoFile(source: File, displayName: String) {
+        if (!source.isFile || source.length() <= 0L) {
+            source.delete()
+            return
+        }
+        if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
+            copyExternalCaptureAsync(
+                source,
+                "Movies/FusionCam",
+                displayName,
+                "video/mp4",
+                "120 FPS video saved to selected external storage",
+                "120 FPS video captured, but external copy failed; a recovery copy remains in FusionCam's private storage."
+            )
+            return
+        }
+
+        try {
+            storageExecutor.execute {
+                val resolver = applicationContext.contentResolver
+                var destination: Uri? = null
+                try {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/FusionCam")
+                    }
+                    destination = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("Could not create a video in MediaStore.")
+                    val expectedBytes = source.length()
+                    val copiedBytes = resolver.openOutputStream(destination!!, "w")?.use { output ->
+                        source.inputStream().use { input -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("Could not write the completed video.")
+                    if (!isVerifiedCaptureCopy(copiedBytes, expectedBytes, -1L)) {
+                        throw IllegalStateException("The saved video copy could not be verified.")
+                    }
+                    source.delete()
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            recordingStatsLabel.text = "SAVED · 720P 120 FPS"
+                            toast("120 FPS video saved to Movies/FusionCam")
+                        }
+                    }
+                } catch (error: Exception) {
+                    destination?.let { uri -> runCatching { resolver.delete(uri, null, null) } }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            toast("120 FPS video captured but could not be published. A recovery copy remains in FusionCam's private storage.")
+                        }
+                    }
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Keep the completed staging file so it can be recovered rather than deleting it.
+            if (!isFinishing && !isDestroyed) {
+                toast("120 FPS video captured; storage saving could not be queued. A recovery copy remains in FusionCam.")
+            }
+        }
+    }
+
     private fun captureOrRecord() {
+        if (videoMode && highSpeedController != null && timerRunnable == null) {
+            if (highSpeedRecordingActive) {
+                stopHighSpeedRecording()
+            } else {
+                toast("120 FPS recording is still starting. Please wait.")
+            }
+            return
+        }
         // While a video is already recording, the shutter must stop it immediately.
         // The self-timer applies only to starting a capture, never to stopping a recording.
         if (videoMode && recording != null && timerRunnable == null) {
@@ -3419,6 +3819,15 @@ class MainActivity : ComponentActivity() {
         // Leaving the camera screen cancels its countdown silently; a toast
         // here would be confusing when the user intentionally switches apps.
         cancelPendingTimer(notifyUser = false)
+        // A constrained high-speed Camera2 session must be stopped before the Activity backgrounds.
+        if (highSpeedController != null) {
+            stopHighSpeedRecording()
+        } else if (activeHighSpeedMode != null) {
+            activeHighSpeedMode = null
+            highSpeedStartWhenSurfaceAvailable = false
+            highSpeedPreviewView.visibility = View.GONE
+            previewView.visibility = View.VISIBLE
+        }
         // Lifecycle stop is not a bitrate retry opportunity.
         if (recording != null) recordingStopRequested = true
         // Finish an active recording cleanly when the camera screen leaves foreground.
@@ -3459,6 +3868,7 @@ class MainActivity : ComponentActivity() {
         timerRunnable = null
         recordingTimerRunnable?.let { mainHandler.removeCallbacks(it) }
         recordingTimerRunnable = null
+        if (highSpeedController != null) stopHighSpeedRecording()
         if (recording != null) recordingStopRequested = true
         recording?.stop()
         recording = null
