@@ -27,6 +27,25 @@ class CameraFrameRateMonitorTest {
     }
 
     @Test
+    fun estimatesOneHundredTwentyFramesPerSecondFromSensorTimestamps() {
+        val monitor = CameraFrameRateMonitor()
+        var fps: Double? = null
+        repeat(7) { index ->
+            fps = monitor.addTimestamp(index * 8_333_333L + 1L)
+        }
+        assertEquals(120.0, fps!!, 0.1)
+    }
+
+    @Test
+    fun ignoresDuplicateSensorTimestampsWithoutResettingTheWindow() {
+        val monitor = CameraFrameRateMonitor(maxSamples = 10, minimumSamples = 3)
+        monitor.addTimestamp(1L)
+        monitor.addTimestamp(33_333_334L)
+        assertNull(monitor.addTimestamp(33_333_334L))
+        assertEquals(30.0, monitor.addTimestamp(66_666_667L)!!, 0.1)
+    }
+
+    @Test
     fun waitsForEnoughSamplesBeforeReporting() {
         val monitor = CameraFrameRateMonitor()
         repeat(6) { index ->
