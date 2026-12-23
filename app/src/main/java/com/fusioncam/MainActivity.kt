@@ -1088,47 +1088,71 @@ class MainActivity : ComponentActivity() {
             toast("Stop the current capture before changing to 120 FPS.")
             return
         }
-        try {
-            val report = HighSpeedVideoFeasibility.inspectAllRearCameras(this)
-            val mode = HighSpeedVideoFeasibility.findBestRecordingMode(this)
-            val selection = mode?.let {
-                "\n\nRECORDING MODE READY\n" +
-                    "Camera ID: ${it.cameraId}\n" +
-                    "${it.size.width} × ${it.size.height} · ${it.frameRate} FPS\n" +
-                    "Camera2 range: ${it.fpsRange.lower}–${it.fpsRange.upper} FPS\n" +
-                    "AVC encoder: ${it.encoderName}\n" +
-                    "Video bitrate target: ${it.videoBitrate / 1_000_000} Mbps\n\n" +
-                    "This uses a separate Camera2 constrained-high-speed recording session. " +
-                    "The actual Samsung camera HAL and sustained recording still need testing."
-            } ?: "\n\nNo rear camera + AVC encoder combination passed the 120 FPS size/rate check."
 
-            val reportText = report + selection
-            val reportView = TextView(this).apply {
-                text = reportText
-                textSize = 12f
-                setTextColor(Color.WHITE)
-                setPadding(18, 12, 18, 12)
-            }
-            val dialog = AlertDialog.Builder(this)
-                .setTitle("120 FPS · Camera2")
-                .setView(ScrollView(this).apply { addView(reportView) })
-                .setNeutralButton("COPY REPORT", null)
-                .setPositiveButton(
-                    if (mode != null) "RECORD 720P 120 FPS" else "CLOSE",
-                    if (mode != null) { _, _ -> requestHighSpeedRecording(mode) } else null
-                )
-                .setNegativeButton(if (mode != null) "CANCEL" else "CLOSE", null)
-                .create()
-            dialog.setOnShowListener {
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FusionCam 120 FPS report", reportText))
-                    toast("120 FPS report copied")
+        highSpeedSurveyButton.isEnabled = false
+        highSpeedSurveyButton.text = "120 FPS · SCANNING"
+        try {
+            // Camera2 and codec enumeration can be slow on vendor devices.
+            // Never run this capability survey on the camera UI thread.
+            rawCapabilityExecutor.execute {
+                val scan = runCatching {
+                    val report = HighSpeedVideoFeasibility.inspectAllRearCameras(this)
+                    val mode = HighSpeedVideoFeasibility.findBestRecordingMode(this)
+                    report to mode
+                }
+                mainHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    highSpeedSurveyButton.isEnabled = true
+                    highSpeedSurveyButton.text = "120 FPS · CHECK / RECORD"
+
+                    scan.onSuccess { (report, mode) ->
+                        val selection = mode?.let {
+                            "\\n\\nRECORDING MODE READY\\n" +
+                                "Camera ID: ${it.cameraId}\\n" +
+                                "${it.size.width} × ${it.size.height} · ${it.frameRate} FPS\\n" +
+                                "Camera2 range: ${it.fpsRange.lower}–${it.fpsRange.upper} FPS\\n" +
+                                "AVC encoder: ${it.encoderName}\\n" +
+                                "Video bitrate target: ${it.videoBitrate / 1_000_000} Mbps\\n\\n" +
+                                "This uses a separate Camera2 constrained-high-speed recording session. " +
+                                "The actual Samsung camera HAL and sustained recording still need testing."
+                        } ?: "\\n\\nNo rear camera + AVC encoder combination passed the 120 FPS size/rate check."
+
+                        val reportText = report + selection
+                        val reportView = TextView(this).apply {
+                            text = reportText
+                            textSize = 12f
+                            setTextColor(Color.WHITE)
+                            setPadding(18, 12, 18, 12)
+                        }
+                        val dialog = AlertDialog.Builder(this)
+                            .setTitle("120 FPS · Camera2")
+                            .setView(ScrollView(this).apply { addView(reportView) })
+                            .setNeutralButton("COPY REPORT", null)
+                            .setPositiveButton(
+                                if (mode != null) "RECORD 720P 120 FPS" else "CLOSE",
+                                if (mode != null) { _, _ -> requestHighSpeedRecording(mode) } else null
+                            )
+                            .setNegativeButton(if (mode != null) "CANCEL" else "CLOSE", null)
+                            .create()
+                        dialog.setOnShowListener {
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("FusionCam 120 FPS report", reportText)
+                                )
+                                toast("120 FPS report copied")
+                            }
+                        }
+                        dialog.show()
+                    }.onFailure { error ->
+                        toast("Could not inspect high-speed video support: ${error.message ?: error.javaClass.simpleName}")
+                    }
                 }
             }
-            dialog.show()
-        } catch (error: Exception) {
-            toast("Could not inspect high-speed video support: ${error.message ?: "unknown error"}")
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            highSpeedSurveyButton.isEnabled = true
+            highSpeedSurveyButton.text = "120 FPS · CHECK / RECORD"
+            toast("120 FPS capability inspection could not be queued. Reopen the camera screen and retry.")
         }
     }
 
