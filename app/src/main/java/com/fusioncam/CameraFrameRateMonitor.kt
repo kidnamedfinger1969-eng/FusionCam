@@ -26,8 +26,11 @@ internal class CameraFrameRateMonitor(
         if (timestampNs == null || timestampNs <= 0L) return null
 
         val previous = timestamps.peekLast()
+        // Camera2 high-speed bursts can surface duplicate results for the same
+        // sensor frame. Ignore duplicates instead of discarding a valid window.
+        if (previous != null && timestampNs == previous) return null
         if (previous != null &&
-            (timestampNs <= previous || timestampNs - previous > resetAfterGapNs)
+            (timestampNs < previous || timestampNs - previous > resetAfterGapNs)
         ) {
             timestamps.clear()
         }
