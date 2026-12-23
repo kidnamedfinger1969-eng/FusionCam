@@ -3268,8 +3268,8 @@ class MainActivity : ComponentActivity() {
                                     CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA
                                 ) == true
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLogicalMultiCamera) {
-                                    chars.physicalCameraIds.sorted().forEach { physicalId ->
-                                        if (physicalId in cameraIds) return@forEach
+                                    chars.physicalCameraIds.sorted().forEach physicalLoop@ { physicalId ->
+                                        if (physicalId in cameraIds) return@physicalLoop
                                         try {
                                             val physical = manager.getCameraCharacteristics(physicalId)
                                             characteristicsByRoute[id to physicalId] = physical
