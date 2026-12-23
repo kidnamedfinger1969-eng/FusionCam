@@ -167,7 +167,12 @@ class MainActivity : ComponentActivity() {
     private var flashOn = false
     private var zoomRatio = 1f
     private var exposureIndex = 0
-    // Keep the Pro white-balance picker aligned with the last camera-accepted preset.
+    // Saved Pro values are reused only after the active rear camera advertises
+    // matching Camera2 capabilities and accepts the request.
+    private var selectedProIso: Int? = null
+    private var selectedProExposureTimeNs: Long? = null
+    // Zero means continuous autofocus; 1..100 runs from infinity toward closest focus.
+    private var selectedProFocusPercent = 0
     private var selectedWhiteBalanceMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
     private var exposureRequestId = 0
     private var pendingVideoStart = false
@@ -330,6 +335,9 @@ class MainActivity : ComponentActivity() {
             CaptureRequest.CONTROL_AWB_MODE_AUTO,
             CaptureRequest.CONTROL_AWB_MODE_SHADE
         )
+        selectedProIso = prefs.getInt("pro_iso", -1).takeIf { it > 0 }
+        selectedProExposureTimeNs = prefs.getLong("pro_shutter_ns", -1L).takeIf { it > 0L }
+        selectedProFocusPercent = prefs.getInt("pro_focus_percent", 0).coerceIn(0, 100)
 
         updateModeButtonLabel()
         setRecordingVisual(false)
@@ -377,6 +385,9 @@ class MainActivity : ComponentActivity() {
             })
             .putFloat("zoom_ratio", zoomRatio)
             .putInt("pro_white_balance_mode", selectedWhiteBalanceMode)
+            .putInt("pro_iso", selectedProIso ?: -1)
+            .putLong("pro_shutter_ns", selectedProExposureTimeNs ?: -1L)
+            .putInt("pro_focus_percent", selectedProFocusPercent)
             .apply()
     }
 
@@ -4318,9 +4329,10 @@ class MainActivity : ComponentActivity() {
                     "ISO · lower is cleaner, higher is brighter",
                     0,
                     isoValues.lastIndex,
-                    isoValues.indexOfFirst { it >= 400 }.let {
-                        if (it >= 0) it else isoValues.lastIndex
-                    }
+                    isoValues.indexOf(selectedProIso).takeIf { it >= 0 }
+                        ?: isoValues.indexOfFirst { it >= 400 }.let {
+                            if (it >= 0) it else isoValues.lastIndex
+                        }
                 ) { value -> isoValues[value].toString() }
 
                 supportedShutterTimesNs = CameraManualControlOptions.exposureTimesNs(
@@ -4339,9 +4351,10 @@ class MainActivity : ComponentActivity() {
                     "SHUTTER · photographic exposure time",
                     0,
                     shutterValues.lastIndex,
-                    shutterValues.indexOfFirst { it >= 10_000_000L }.let {
-                        if (it >= 0) it else shutterValues.lastIndex
-                    }
+                    shutterValues.indexOf(selectedProExposureTimeNs).takeIf { it >= 0 }
+                        ?: shutterValues.indexOfFirst { it >= 16_666_667L }.let {
+                            if (it >= 0) it else shutterValues.lastIndex
+                        }
                 ) { value -> shutterLabel(shutterValues[value]) }
             } else {
                 addStatusCard(
@@ -4355,13 +4368,22 @@ class MainActivity : ComponentActivity() {
             var focusPicker: NumberPicker? = null
             if (manualFocusSupported && minimumFocusDistance != null) {
                 addSection("MANUAL FOCUS")
+                val autoFocusMode = when {
+                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE in availableAfModes ->
+                        CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                    CaptureRequest.CONTROL_AF_MODE_AUTO in availableAfModes ->
+                        CaptureRequest.CONTROL_AF_MODE_AUTO
+                    else -> null
+                }
+                val focusMinimum = if (autoFocusMode != null) 0 else 1
+                val savedFocus = selectedProFocusPercent.coerceIn(focusMinimum, 100)
                 focusPicker = addPicker(
-                    "INFINITY TO CLOSE FOCUS",
-                    0,
+                    "FOCUS · AUTO OR MANUAL DISTANCE",
+                    focusMinimum,
                     100,
-                    0
+                    savedFocus
                 ) { value ->
-                    if (value == 0) "Infinity" else "$value% toward closest focus"
+                    if (value == 0) "Auto focus" else "$value% toward closest focus"
                 }
             } else {
                 addStatusCard(
@@ -4565,17 +4587,37 @@ class MainActivity : ComponentActivity() {
                                     appliedWhiteBalanceMode = selected.second
                                     appliedSettings.add("WB ${selected.first} (request accepted; photo output needs visual confirmation)")
                                 }
+                                var appliedFocusPercent: Int? = null
                                 if (manualFocusSupported && focusPicker != null && minimumFocusDistance != null) {
-                                    optionsBuilder
-                                        .setCaptureRequestOption(
-                                            CaptureRequest.CONTROL_AF_MODE,
-                                            CaptureRequest.CONTROL_AF_MODE_OFF
-                                        )
-                                        .setCaptureRequestOption(
-                                            CaptureRequest.LENS_FOCUS_DISTANCE,
-                                            minimumFocusDistance * focusPicker.value / 100f
-                                        )
-                                    appliedSettings.add("manual focus")
+                                    val focusPercent = focusPicker.value
+                                    if (focusPercent == 0) {
+                                        val autoMode = when {
+                                            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE in availableAfModes ->
+                                                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                                            CaptureRequest.CONTROL_AF_MODE_AUTO in availableAfModes ->
+                                                CaptureRequest.CONTROL_AF_MODE_AUTO
+                                            else -> null
+                                        }
+                                        if (autoMode != null) {
+                                            optionsBuilder.setCaptureRequestOption(
+                                                CaptureRequest.CONTROL_AF_MODE, autoMode
+                                            )
+                                            appliedSettings.add("continuous autofocus")
+                                            appliedFocusPercent = 0
+                                        }
+                                    } else {
+                                        optionsBuilder
+                                            .setCaptureRequestOption(
+                                                CaptureRequest.CONTROL_AF_MODE,
+                                                CaptureRequest.CONTROL_AF_MODE_OFF
+                                            )
+                                            .setCaptureRequestOption(
+                                                CaptureRequest.LENS_FOCUS_DISTANCE,
+                                                minimumFocusDistance * focusPercent / 100f
+                                            )
+                                        appliedSettings.add("manual focus $focusPercent%")
+                                        appliedFocusPercent = focusPercent
+                                    }
                                 }
 
                                 if (appliedSettings.isEmpty()) {
@@ -4599,10 +4641,17 @@ class MainActivity : ComponentActivity() {
                                                     if (dialog.isShowing) dialog.dismiss()
                                                     toast("Camera changed while Pro settings were applying. Reopen Pro Camera for the active lens.")
                                                 } else {
+                                                    supportedIsoValues?.getOrNull(isoPicker?.value ?: -1)?.let {
+                                                        selectedProIso = it
+                                                    }
+                                                    supportedShutterTimesNs?.getOrNull(shutterPicker?.value ?: -1)?.let {
+                                                        selectedProExposureTimeNs = it
+                                                    }
+                                                    appliedFocusPercent?.let { selectedProFocusPercent = it }
                                                     appliedWhiteBalanceMode?.let { mode ->
                                                         selectedWhiteBalanceMode = mode
-                                                        persistUserSettings()
                                                     }
+                                                    persistUserSettings()
                                                     proSettingsApplied = true
                                                     proCameraActive = true
                                                     aiAnalysisGeneration++
