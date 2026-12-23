@@ -3,12 +3,13 @@
 FusionCam is a native Android camera app built with Kotlin, CameraX, and an isolated Camera2 still-RAW path.
 
 ## Offline and privacy architecture
-- The app intentionally omits Android's `INTERNET` permission. Photo capture, the existing custom three-frame HDR fusion, ordinary JPEG enhancement, and local media storage execute on-device; no cloud image-processing service is used.
+- The app intentionally omits Android's `INTERNET` permission. Photo capture, the existing custom three-frame HDR fusion, ordinary JPEG enhancement, the offline AI scene meter, and local media storage execute on-device; no cloud image-processing service is used.
 - A Gradle verification task checks the merged debug manifest, not just the source manifest, and fails the normal `check` lifecycle if a dependency introduces the `INTERNET` permission. This guards the app's offline requirement against future manifest merging.
 - Advanced Night Mode, portrait/depth processing, and stronger denoise/deblur/reconstruction remain development goals unless explicitly listed as implemented below; they must also be implemented locally.
 
 ## Current implementation
 - Native Android camera preview (not a web page or PWA)
+- **Offline AI Camera Director — first live-preview stage:** CameraX feeds a low-cost Y-plane sample grid to a local scene meter. It estimates overall brightness, clipped highlights, and frame-to-frame motion, then gradually adjusts only the active camera's advertised automatic-exposure compensation range. It pauses automatic EV changes after the user moves the EV slider, can be toggled locally, and requires no internet permission, cloud model, or downloaded model. Face/object recognition, automatic focus/white-balance decisions, and deeper scene understanding are not implemented yet.
 - Photo capture saved to the device gallery
 - Video recording with audio, saved to the device gallery
 - User-selectable internal storage or a user-authorized SD card/USB folder through Android's Storage Access Framework
