@@ -198,12 +198,20 @@ internal object FusionHdrProcessor {
                 }
                 error /= sampleCount
                 if (error < bestError) {
+                    secondBestError = bestError
                     bestError = error
                     best = Shift(dx, dy)
+                } else if (error < secondBestError) {
+                    secondBestError = error
                 }
             }
         }
-        return best
+        // Low-texture/ambiguous previews are safer fused without a guessed shift.
+        return if (FusionHdrMath.isAlignmentReliable(bestError, secondBestError)) {
+            best
+        } else {
+            Shift(0, 0)
+        }
     }
 
     private fun fuseRegions(
