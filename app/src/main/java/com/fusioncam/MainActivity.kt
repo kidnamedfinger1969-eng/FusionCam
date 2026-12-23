@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.GestureDetector
@@ -51,6 +52,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.MediaStoreOutputOptions
@@ -72,6 +75,7 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
@@ -91,6 +95,15 @@ class MainActivity : ComponentActivity() {
     private var focusIndicatorHideRunnable: Runnable? = null
     private var focusRequestId = 0
     private lateinit var cameraExecutor: ExecutorService
+    private val sceneAnalysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val offlineSceneAnalyzer = OfflineSceneAnalyzer()
+    @Volatile private var aiDirectorEnabled = true
+    @Volatile private var lastAiAnalysisAtMs = 0L
+    private var aiExposureManualOverride = false
+    private var lastAiExposureApplyAtMs = 0L
+    private var latestAiSceneReading: OfflineSceneReading? = null
+    private var aiAnalysisAvailable = false
+    private var sceneAnalysisUseCase: ImageAnalysis? = null
     private val storageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     // Camera characteristics are queried off the UI thread and cached for this Activity.
     private val rawCapabilityExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -141,6 +154,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var zoomChoices: LinearLayout
     private lateinit var exposureLabel: TextView
     private lateinit var sensorReadoutLabel: TextView
+    private lateinit var aiDirectorButton: Button
+    private lateinit var aiDirectorStatusLabel: TextView
     private var liveSensorReadout = "SENSOR READOUT · WAITING"
     private var recentFlashCaptureReadouts: List<String> = emptyList()
     private lateinit var zoomSeekBar: SeekBar
@@ -263,6 +278,7 @@ class MainActivity : ComponentActivity() {
         frontCamera = prefs.getBoolean("front_camera", false)
         flashOn = prefs.getBoolean("flash_on", false)
         gridEnabled = prefs.getBoolean("grid_enabled", false)
+        aiDirectorEnabled = prefs.getBoolean("ai_director_enabled", true)
         selectedTimerSeconds = prefs.getInt("timer_seconds", 0).let {
             if (it in listOf(0, 3, 5, 10)) it else 0
         }
@@ -312,6 +328,7 @@ class MainActivity : ComponentActivity() {
         updateVideoBitrateLabel()
         updateVideoQualityLabel()
         updateVideoFpsLabel()
+        updateAiDirectorUi()
     }
 
     private fun persistUserSettings() {
@@ -320,6 +337,7 @@ class MainActivity : ComponentActivity() {
             .putBoolean("front_camera", frontCamera)
             .putBoolean("flash_on", flashOn)
             .putBoolean("grid_enabled", gridEnabled)
+            .putBoolean("ai_director_enabled", aiDirectorEnabled)
             .putInt("timer_seconds", selectedTimerSeconds)
             .putInt("jpeg_quality", selectedJpegQuality)
             .putInt("video_bitrate_mode", selectedBitrateMode)
@@ -496,7 +514,9 @@ class MainActivity : ComponentActivity() {
                 override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
                     if (user) {
                         val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange ?: return
+                        aiExposureManualOverride = true
                         setExposure(p + range.lower)
+                        updateAiDirectorUi()
                     }
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
@@ -518,6 +538,20 @@ class MainActivity : ComponentActivity() {
             }
         }
         cameraControlPanel.addView(sensorReadoutLabel, LinearLayout.LayoutParams(-1, dp(44)))
+
+        aiDirectorButton = pill("AI DIRECTOR · ON") { toggleAiDirector() }.apply {
+            contentDescription = "Toggle the offline AI Camera Director"
+        }
+        cameraControlPanel.addView(aiDirectorButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
+            topMargin = dp(4)
+        })
+        aiDirectorStatusLabel = text("AI · WAITING FOR LIVE VIEW", 8.5f, 0xFFB7C0C7.toInt()).apply {
+            gravity = Gravity.CENTER
+            maxLines = 2
+            contentDescription = "Offline AI scene analysis and automatic exposure status"
+        }
+        cameraControlPanel.addView(aiDirectorStatusLabel, LinearLayout.LayoutParams(-1, dp(30)))
+        updateAiDirectorUi()
 
         // Keep Pro Camera controls and RAW capture as two distinct features.
         val proActions = LinearLayout(this).apply {
@@ -986,7 +1020,43 @@ class MainActivity : ComponentActivity() {
                 videoCapture = VideoCapture.withOutput(recorder).also {
                     it.targetRotation = displayRotation
                 }
+                // Detach the previous analysis stream before rebuilding the use cases.
+                sceneAnalysisUseCase?.clearAnalyzer()
+                sceneAnalysisUseCase = null
+                aiAnalysisAvailable = false
+                latestAiSceneReading = null
+                offlineSceneAnalyzer.reset()
+                lastAiAnalysisAtMs = 0L
                 provider.unbindAll()
+
+                val imageAnalysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build().also { analysis ->
+                        analysis.targetRotation = displayRotation
+                        analysis.setAnalyzer(sceneAnalysisExecutor) { frame ->
+                            try {
+                                if (aiDirectorEnabled) {
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (now - lastAiAnalysisAtMs >= 450L) {
+                                        lastAiAnalysisAtMs = now
+                                        val samples = samplePreviewLuma(frame)
+                                        if (samples != null) {
+                                            val reading = offlineSceneAnalyzer.analyze(samples)
+                                            mainHandler.post {
+                                                applyLiveSceneReading(reading, requestId)
+                                            }
+                                        }
+                                    }
+                                }
+                            } catch (_: Exception) {
+                                // Scene analysis must never interrupt the camera preview.
+                            } finally {
+                                frame.close()
+                            }
+                        }
+                    }
+                sceneAnalysisUseCase = imageAnalysis
+
                 camera = if (!videoMode && selectedAdvancedPhotoMode != null) {
                     val managerForExtensions = extensionsManager
                         ?: throw IllegalStateException("Advanced photo extensions have not been initialized. Open ADV PHOTO and retry.")
@@ -1002,10 +1072,30 @@ class MainActivity : ComponentActivity() {
                     ).addUseCase(preview)
                         .addUseCase(imageCapture!!)
                         .build()
+                    imageAnalysis.clearAnalyzer()
+                    sceneAnalysisUseCase = null
+                    aiAnalysisAvailable = false
                     provider.bindToLifecycle(this, selector, extensionConfig)
                 } else {
-                    provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
+                    val analysedBinding = runCatching {
+                        provider.bindToLifecycle(
+                            this, selector, preview, imageCapture!!, videoCapture!!, imageAnalysis
+                        )
+                    }
+                    if (analysedBinding.isSuccess) {
+                        aiAnalysisAvailable = true
+                        analysedBinding.getOrThrow()
+                    } else {
+                        // Preserve camera availability if this HAL cannot stream all
+                        // use cases together; the ordinary preview/capture path wins.
+                        imageAnalysis.clearAnalyzer()
+                        sceneAnalysisUseCase = null
+                        runCatching { provider.unbindAll() }
+                        aiAnalysisAvailable = false
+                        provider.bindToLifecycle(this, selector, preview, imageCapture!!, videoCapture!!)
+                    }
                 }
+                updateAiDirectorUi()
                 if (selectedAdvancedPhotoMode == null || videoMode) restoreSavedWhiteBalance(camera)
                 refreshVideoFrameRateSupport()
                 if (videoMode) applyVideoFrameRateRequest()
@@ -1077,6 +1167,10 @@ class MainActivity : ComponentActivity() {
                 pendingVideoStartAfterCameraReady = false
                 // A failed bind may leave some use cases attached. Release the
                 // partial configuration and discard references before a retry.
+                sceneAnalysisUseCase?.clearAnalyzer()
+                sceneAnalysisUseCase = null
+                aiAnalysisAvailable = false
+                updateAiDirectorUi()
                 runCatching { provider.unbindAll() }
                 camera = null
                 previewUseCase = null
@@ -1090,6 +1184,103 @@ class MainActivity : ComponentActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+
+    /**
+     * Samples a tiny, evenly spaced grid from the Y plane. No RGB conversion,
+     * full-frame copy, face upload, or network request is involved.
+     */
+    private fun samplePreviewLuma(image: ImageProxy): ByteArray? {
+        val plane = image.planes.firstOrNull() ?: return null
+        val buffer = plane.buffer
+        val base = buffer.position()
+        val limit = buffer.limit()
+        val width = image.width
+        val height = image.height
+        if (width <= 0 || height <= 0 || plane.rowStride <= 0 || plane.pixelStride <= 0) return null
+
+        val columns = 24
+        val rows = 18
+        val samples = ByteArray(columns * rows)
+        var index = 0
+        for (row in 0 until rows) {
+            val y = ((row + 0.5) * height / rows).toInt().coerceIn(0, height - 1)
+            for (column in 0 until columns) {
+                val x = ((column + 0.5) * width / columns).toInt().coerceIn(0, width - 1)
+                val offset = base + y * plane.rowStride + x * plane.pixelStride
+                if (offset < base || offset >= limit) return null
+                samples[index++] = buffer.get(offset)
+            }
+        }
+        return samples
+    }
+
+    private fun applyLiveSceneReading(reading: OfflineSceneReading, requestId: Int) {
+        if (requestId != cameraStartRequestId || !aiAnalysisAvailable ||
+            !aiDirectorEnabled || isFinishing || isDestroyed
+        ) return
+
+        latestAiSceneReading = reading
+        if (!aiExposureManualOverride) {
+            val activeCamera = camera
+            val state = activeCamera?.cameraInfo?.exposureState
+            val stepEv = state?.exposureCompensationStep?.toFloat() ?: 0f
+            if (activeCamera != null && state != null && stepEv > 0f) {
+                val targetIndex = (reading.recommendedExposureEv / stepEv)
+                    .roundToInt()
+                    .coerceIn(state.exposureCompensationRange.lower, state.exposureCompensationRange.upper)
+                val now = SystemClock.elapsedRealtime()
+                // Hysteresis and a rate limit prevent visible exposure pumping.
+                if (kotlin.math.abs(targetIndex - exposureIndex) >= 2 &&
+                    now - lastAiExposureApplyAtMs >= 1_000L
+                ) {
+                    lastAiExposureApplyAtMs = now
+                    setExposure(targetIndex)
+                }
+            }
+        }
+        updateAiDirectorUi()
+    }
+
+    private fun toggleAiDirector() {
+        aiDirectorEnabled = !aiDirectorEnabled
+        if (aiDirectorEnabled) {
+            aiExposureManualOverride = false
+            latestAiSceneReading = null
+            offlineSceneAnalyzer.reset()
+            lastAiExposureApplyAtMs = 0L
+            if (camera != null) setExposure(0)
+        } else {
+            if (!aiExposureManualOverride && camera != null) setExposure(0)
+            latestAiSceneReading = null
+        }
+        getSharedPreferences("camera_settings", MODE_PRIVATE).edit()
+            .putBoolean("ai_director_enabled", aiDirectorEnabled)
+            .apply()
+        updateAiDirectorUi()
+    }
+
+    private fun updateAiDirectorUi() {
+        if (!::aiDirectorButton.isInitialized || !::aiDirectorStatusLabel.isInitialized) return
+        aiDirectorButton.text = when {
+            !aiDirectorEnabled -> "AI DIRECTOR · OFF"
+            aiExposureManualOverride -> "AI DIRECTOR · ON · EV HOLD"
+            else -> "AI DIRECTOR · ON"
+        }
+        aiDirectorButton.contentDescription = when {
+            !aiDirectorEnabled -> "Enable the fully offline AI Camera Director"
+            aiExposureManualOverride -> "AI scene analysis is active; automatic exposure is paused because you adjusted exposure manually"
+            else -> "Disable the fully offline AI Camera Director"
+        }
+
+        val reading = latestAiSceneReading
+        aiDirectorStatusLabel.text = when {
+            !aiDirectorEnabled -> "AI DIRECTOR · OFF"
+            !aiAnalysisAvailable -> "AI · LIVE ANALYSIS UNAVAILABLE IN THIS CAMERA MODE"
+            reading == null -> "AI · ANALYSING LIVE VIEW ON-DEVICE"
+            aiExposureManualOverride -> "AI · ${reading.sceneKind.label} · EXPOSURE MANUAL"
+            else -> "AI · ${reading.sceneKind.label} · TARGET ${String.format(Locale.US, "%+.1f", reading.recommendedExposureEv)} EV"
+        }
+    }
 
     /**
      * CameraX rebinds clear interop request options. Reapply a saved Pro
@@ -5002,7 +5193,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Explicitly release CameraX use cases while the activity is not visible.
+        // Stop preview analysis as well as the camera when the Activity backgrounds.
+        sceneAnalysisUseCase?.clearAnalyzer()
+        sceneAnalysisUseCase = null
+        aiAnalysisAvailable = false
         cameraProvider?.unbindAll()
         camera = null
         previewUseCase = null
@@ -5027,12 +5221,16 @@ class MainActivity : ComponentActivity() {
         recordingStartReceived = false
         rawCaptureController?.close()
         rawCaptureController = null
+        sceneAnalysisUseCase?.clearAnalyzer()
+        sceneAnalysisUseCase = null
+        aiAnalysisAvailable = false
         cameraProvider?.unbindAll()
         camera = null
         previewUseCase = null
         imageCapture = null
         videoCapture = null
         cameraProvider = null
+        sceneAnalysisExecutor.shutdown()
         cameraExecutor.shutdown()
         storageExecutor.shutdown()
         rawCapabilityExecutor.shutdown()
