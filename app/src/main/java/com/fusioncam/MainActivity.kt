@@ -3232,29 +3232,74 @@ class MainActivity : ComponentActivity() {
                 val scan = runCatching {
                     val manager = applicationContext.getSystemService(CAMERA_SERVICE) as CameraManager
                     var queryFailures = 0
-                    val characteristicsById = mutableMapOf<String, CameraCharacteristics>()
-                    val candidates = manager.cameraIdList.mapNotNull { id ->
+                    val cameraIds = manager.cameraIdList.toSet()
+                    val characteristicsByRoute =
+                        mutableMapOf<Pair<String, String?>, CameraCharacteristics>()
+                    val candidates = mutableListOf<RearRawCameraCandidate>()
+
+                    cameraIds.forEach { id ->
                         try {
                             val chars = manager.getCameraCharacteristics(id)
-                            characteristicsById[id] = chars
+                            characteristicsByRoute[id to null] = chars
                             val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
                                 CameraCharacteristics.LENS_FACING_BACK
-                            val hasRawCapability = chars.get(
-                                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
-                            )?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
-                            val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                                ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
-                                ?.filter { it.width > 0 && it.height > 0 }
-                                .orEmpty()
-                            RearRawCameraCandidate(
-                                cameraId = id,
-                                isRearCamera = isRear,
-                                rawCapabilityAdvertised = hasRawCapability,
-                                rawSizes = sizes.map { RawCameraOutputSize(it.width, it.height) }
-                            )
+                            if (isRear) {
+                                val hasRawCapability = chars.get(
+                                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                                )?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
+                                val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                                    ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                                    ?.filter { it.width > 0 && it.height > 0 }
+                                    .orEmpty()
+                                candidates += RearRawCameraCandidate(
+                                    cameraId = id,
+                                    isRearCamera = true,
+                                    rawCapabilityAdvertised = hasRawCapability,
+                                    rawSizes = sizes.map { RawCameraOutputSize(it.width, it.height) }
+                                )
+
+                                // Android 10+ can expose characteristics for physical
+                                // sensors that cannot be opened independently. Such
+                                // sensors may still provide RAW streams routed through
+                                // their parent logical camera's OutputConfiguration.
+                                val isLogicalMultiCamera = chars.get(
+                                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                                )?.contains(
+                                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA
+                                ) == true
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLogicalMultiCamera) {
+                                    chars.physicalCameraIds.sorted().forEach { physicalId ->
+                                        if (physicalId in cameraIds) return@forEach
+                                        try {
+                                            val physical = manager.getCameraCharacteristics(physicalId)
+                                            characteristicsByRoute[id to physicalId] = physical
+                                            val physicalHasRaw = physical.get(
+                                                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                                            )?.contains(
+                                                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW
+                                            ) == true
+                                            val physicalSizes = physical.get(
+                                                CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
+                                            )?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                                                ?.filter { it.width > 0 && it.height > 0 }
+                                                .orEmpty()
+                                            candidates += RearRawCameraCandidate(
+                                                cameraId = id,
+                                                isRearCamera = true,
+                                                rawCapabilityAdvertised = physicalHasRaw,
+                                                rawSizes = physicalSizes.map {
+                                                    RawCameraOutputSize(it.width, it.height)
+                                                },
+                                                physicalCameraId = physicalId
+                                            )
+                                        } catch (_: Exception) {
+                                            queryFailures++
+                                        }
+                                    }
+                                }
+                            }
                         } catch (_: Exception) {
                             queryFailures++
-                            null
                         }
                     }
                     val selection = CameraRawSupport.selectBestRearRawCamera(candidates)
@@ -3276,7 +3321,9 @@ class MainActivity : ComponentActivity() {
                         selection = selection,
                         queryFailures = queryFailures,
                         diagnosticReport = report,
-                        selectedCharacteristics = selection?.let { characteristicsById[it.cameraId] },
+                        selectedCharacteristics = selection?.let {
+                            characteristicsByRoute[it.cameraId to it.physicalCameraId]
+                        },
                         availability = availability
                     )
                 }
@@ -3314,6 +3361,7 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 showRawPhotoOptions(
                                     selected.cameraId,
+                                    selected.physicalCameraId,
                                     selected.rawSizes,
                                     chars
                                 )
@@ -3366,6 +3414,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showRawPhotoOptions(
         rawCameraId: String,
+        physicalCameraId: String?,
         availableRawSizes: List<RawCameraOutputSize>,
         chars: CameraCharacteristics
     ) {
@@ -3435,7 +3484,9 @@ class MainActivity : ComponentActivity() {
         })
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("RAW PHOTO · DNG")
+            .setTitle(
+                if (physicalCameraId == null) "RAW PHOTO · DNG" else "RAW PHOTO · PHYSICAL SENSOR"
+            )
             .setView(content)
             .setNegativeButton("CANCEL", null)
             .setPositiveButton("CAPTURE", null)
@@ -3445,7 +3496,7 @@ class MainActivity : ComponentActivity() {
                 val requestedSize = sizeChoices[sizePicker.value]
                 val exposureIndex = if (exposurePicker.isEnabled) exposurePicker.value else 0
                 dialog.dismiss()
-                startRawDngCapture(rawCameraId, requestedSize, exposureIndex)
+                startRawDngCapture(rawCameraId, requestedSize, exposureIndex, physicalCameraId)
             }
         }
         dialog.show()
@@ -3454,7 +3505,8 @@ class MainActivity : ComponentActivity() {
     private fun startRawDngCapture(
         rawCameraId: String,
         rawSize: android.util.Size,
-        exposureCompensation: Int
+        exposureCompensation: Int,
+        physicalCameraId: String? = null
     ) {
         // Recheck here because the user may have started a normal photo while
         // the RAW resolution dialog was open.
@@ -3540,7 +3592,8 @@ class MainActivity : ComponentActivity() {
                 }
             },
             rawSize,
-            exposureCompensation
+            exposureCompensation,
+            physicalCameraId
         )
         rawCaptureController = controller
         toast("Preparing RAW camera…")
