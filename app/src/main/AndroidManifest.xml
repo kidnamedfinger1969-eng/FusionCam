@@ -9,7 +9,11 @@
         android:label="FusionCam"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
-        <activity android:name=".MainActivity" android:screenOrientation="fullSensor" android:exported="true">
+        <activity
+            android:name=".MainActivity"
+            android:screenOrientation="fullSensor"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
