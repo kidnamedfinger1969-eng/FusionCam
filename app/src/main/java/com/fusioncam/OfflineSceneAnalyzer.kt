@@ -40,14 +40,27 @@ internal class OfflineSceneAnalyzer {
         val motionScore = if (previous == null || previous.size != samples.size) {
             0.0
         } else {
-            var difference = 0L
+            // First estimate the frame-wide brightness shift. Auto-exposure,
+            // a passing cloud, or light flicker can change most pixels without
+            // any subject movement, so remove that common-mode change before
+            // measuring local frame-to-frame differences.
+            var totalLuminanceDelta = 0L
             for (index in samples.indices) {
-                difference += kotlin.math.abs(
+                totalLuminanceDelta +=
                     (samples[index].toInt() and 0xFF) -
-                        (previous[index].toInt() and 0xFF)
-                )
+                    (previous[index].toInt() and 0xFF)
             }
-            difference.toDouble() / samples.size / 255.0
+            val globalLuminanceDelta =
+                totalLuminanceDelta.toDouble() / samples.size
+
+            var localDifference = 0.0
+            for (index in samples.indices) {
+                val delta =
+                    (samples[index].toInt() and 0xFF) -
+                    (previous[index].toInt() and 0xFF)
+                localDifference += kotlin.math.abs(delta - globalLuminanceDelta)
+            }
+            (localDifference / samples.size / 255.0).coerceIn(0.0, 1.0)
         }
         previousSamples = samples.copyOf()
 
