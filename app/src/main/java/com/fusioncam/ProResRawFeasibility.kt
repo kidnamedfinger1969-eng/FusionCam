@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.os.Build
 import android.util.Size
 import java.util.Locale
 
@@ -112,10 +113,41 @@ internal object ProResRawFeasibility {
             return "PRORES RAW · HARDWARE SURVEY\nNo rear-facing Camera2 cameras are reported."
         }
 
+        val physicalOnlySensors = mutableListOf<Pair<String, String>>()
+        val physicalQueryFailures = mutableListOf<Pair<String, String>>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            rearIds.forEach { logicalId ->
+                try {
+                    val logical = manager.getCameraCharacteristics(logicalId)
+                    val logicalMulti = logical.get(
+                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                    )?.contains(
+                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA
+                    ) == true
+                    if (logicalMulti) {
+                        logical.physicalCameraIds.sorted().forEach physicalLoop@ { physicalId ->
+                            // Standalone IDs are already inspected above. Only
+                            // enumerate physical-only sensors through this route.
+                            if (physicalId in cameraIds) return@physicalLoop
+                            try {
+                                manager.getCameraCharacteristics(physicalId)
+                                physicalOnlySensors += logicalId to physicalId
+                            } catch (_: Exception) {
+                                physicalQueryFailures += logicalId to physicalId
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    physicalQueryFailures += logicalId to "<physical ID enumeration>"
+                }
+            }
+        }
+
         return buildString {
             appendLine("PRORES RAW · ALL REAR CAMERA SURVEY")
             appendLine("Camera IDs reported: ${cameraIds.size}")
             appendLine("Rear cameras identified: ${rearIds.size}")
+            appendLine("Physical-only sensors identified: ${physicalOnlySensors.size}")
             appendLine("Camera IDs whose facing could not be inspected: ${failedIds.size}")
             appendLine("This is a hardware survey only; it does not record or encode ProRes RAW.")
             rearIds.forEachIndexed { index, id ->
@@ -128,12 +160,34 @@ internal object ProResRawFeasibility {
                     appendLine("This camera's RAW support is unknown; it is not counted as unsupported.")
                 }
             }
-            if (failedIds.isNotEmpty()) {
+            if (physicalOnlySensors.isNotEmpty()) {
+                appendLine()
+                appendLine("PHYSICAL SENSORS ROUTED THROUGH LOGICAL REAR CAMERAS")
+                physicalOnlySensors.forEachIndexed { index, (parentId, physicalId) ->
+                    appendLine()
+                    appendLine("=== PHYSICAL SENSOR ${index + 1} · ID $physicalId · PARENT $parentId ===")
+                    appendLine("This sensor cannot be opened directly; capture must route each output through its parent logical camera.")
+                    try {
+                        append(inspect(context, physicalId).toDisplayText())
+                    } catch (error: Exception) {
+                        appendLine("Inspection failed: ${error.javaClass.simpleName}: ${error.message ?: "no details"}")
+                        appendLine("This physical sensor's RAW support remains unknown.")
+                    }
+                }
+            }
+            if (failedIds.isNotEmpty() || physicalQueryFailures.isNotEmpty()) {
                 appendLine()
                 appendLine("CAMERA METADATA ERRORS")
                 failedIds.forEach { id ->
                     appendLine("Camera ID $id: facing/capability query failed; support is unknown.")
                 }
+                physicalQueryFailures.forEach { (parentId, physicalId) ->
+                    appendLine("Parent $parentId / physical ID $physicalId: physical metadata query failed; support is unknown.")
+                }
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                appendLine()
+                appendLine("Physical-only sensor metadata enumeration requires Android 10 or newer.")
             }
         }
     }
