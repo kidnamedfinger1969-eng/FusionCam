@@ -551,32 +551,7 @@ class MainActivity : ComponentActivity() {
         cameraControlPanel.addView(videoToolsRow)
 
         rawVideoSurveyButton = pill("RAW VIDEO · DIAGNOSTICS") {
-            runCatching { ProResRawFeasibility.inspectAllRearCameras(this) }
-                .onSuccess { report ->
-                    val reportView = TextView(this).apply {
-                        text = report
-                        textSize = 12f
-                        setTextColor(Color.WHITE)
-                        setPadding(18, 12, 18, 12)
-                    }
-                    val dialog = AlertDialog.Builder(this)
-                        .setTitle("RAW Video · Capability Report")
-                        .setView(ScrollView(this).apply { addView(reportView) })
-                        .setNeutralButton("COPY REPORT", null)
-                        .setPositiveButton("CLOSE", null)
-                        .create()
-                    dialog.setOnShowListener {
-                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FusionCam RAW video report", report))
-                            toast("RAW video report copied")
-                        }
-                    }
-                    dialog.show()
-                }
-                .onFailure { error ->
-                    toast("Could not inspect RAW video support: ${error.message ?: "unknown error"}")
-                }
+            runRawVideoSurvey()
         }
         rawVideoSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
         cameraControlPanel.addView(rawVideoSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
@@ -3149,6 +3124,62 @@ class MainActivity : ComponentActivity() {
      * sensor frame plus CaptureResult as a DNG. CameraX is unbound first because
      * this isolated RAW session owns the camera device while the capture runs.
      */
+    /**
+     * Camera2 metadata enumeration can involve several vendor camera IDs.
+     * Run this diagnostic away from the preview/UI thread and keep the button
+     * disabled until the result has been returned to the main looper.
+     */
+    private fun runRawVideoSurvey() {
+        if (!::rawVideoSurveyButton.isInitialized || !rawVideoSurveyButton.isEnabled) return
+        rawVideoSurveyButton.isEnabled = false
+        rawVideoSurveyButton.text = "RAW VIDEO · SCANNING"
+
+        try {
+            rawCapabilityExecutor.execute {
+                val result = runCatching {
+                    ProResRawFeasibility.inspectAllRearCameras(applicationContext)
+                }
+                mainHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    if (::rawVideoSurveyButton.isInitialized) {
+                        rawVideoSurveyButton.isEnabled = true
+                        rawVideoSurveyButton.text = "RAW VIDEO · DIAGNOSTICS"
+                    }
+                    result.onSuccess { report ->
+                        val reportView = TextView(this).apply {
+                            text = report
+                            textSize = 12f
+                            setTextColor(Color.WHITE)
+                            setPadding(18, 12, 18, 12)
+                        }
+                        val dialog = AlertDialog.Builder(this)
+                            .setTitle("RAW Video · Capability Report")
+                            .setView(ScrollView(this).apply { addView(reportView) })
+                            .setNeutralButton("COPY REPORT", null)
+                            .setPositiveButton("CLOSE", null)
+                            .create()
+                        dialog.setOnShowListener {
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("FusionCam RAW video report", report)
+                                )
+                                toast("RAW video report copied")
+                            }
+                        }
+                        dialog.show()
+                    }.onFailure { error ->
+                        toast("Could not inspect RAW video support: ${error.message ?: "unknown error"}")
+                    }
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            rawVideoSurveyButton.isEnabled = true
+            rawVideoSurveyButton.text = "RAW VIDEO · DIAGNOSTICS"
+            toast("RAW video diagnostics could not be queued. Please reopen the camera screen.")
+        }
+    }
+
     private fun captureRawDng() {
         if (rawAvailabilityScanInProgress) {
             toast("Checking rear-camera RAW support. Please try again in a moment.")
