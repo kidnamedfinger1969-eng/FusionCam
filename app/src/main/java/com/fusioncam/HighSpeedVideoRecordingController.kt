@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureFailure
@@ -161,9 +162,25 @@ internal class HighSpeedVideoRecordingController(
                             }
                         session = highSpeedSession
                         try {
+                            val antibandingMode = runCatching {
+                                val characteristics = cameraManager.getCameraCharacteristics(mode.cameraId)
+                                val requestKeys = characteristics
+                                    .get(CameraCharacteristics.REQUEST_AVAILABLE_REQUEST_KEYS)
+                                    .orEmpty()
+                                if (requestKeys.contains(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE)) {
+                                    HighSpeedVideoAntibandingSupport.preferredMode(
+                                        characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES)
+                                    )
+                                } else {
+                                    null
+                                }
+                            }.getOrNull()
                             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                                 addTarget(previewSurface)
                                 addTarget(recorderSurface)
+                                antibandingMode?.let {
+                                    set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, it)
+                                }
                                 set(
                                     CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
                                     Range(mode.fpsRange.lower, mode.fpsRange.upper)
