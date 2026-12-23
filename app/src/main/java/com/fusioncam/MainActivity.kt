@@ -1584,6 +1584,8 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        aiFaceMeteringResumeRunnable?.let(mainHandler::removeCallbacks)
+        aiFaceMeteringResumeRunnable = null
         aiUserFocusOverrideUntilMs = SystemClock.elapsedRealtime() +
             TimeUnit.SECONDS.toMillis(3)
         aiFaceMeteringGeneration++
@@ -1614,6 +1616,7 @@ class MainActivity : ComponentActivity() {
                 aiFaceMeteringResumeRunnable?.let(mainHandler::removeCallbacks)
                 val resume = Runnable {
                     aiFaceMeteringResumeRunnable = null
+                    if (focusId != focusRequestId) return@Runnable
                     aiUserFocusOverrideUntilMs = 0L
                     if (camera === activeCamera && aiDirectorEnabled && !proCameraActive) {
                         updateAiFaceMetering(
