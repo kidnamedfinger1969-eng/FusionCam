@@ -10,10 +10,13 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.util.Range
 import android.view.Surface
 import androidx.core.content.ContextCompat
@@ -38,6 +41,8 @@ internal class HighSpeedVideoRecordingController(
 
     interface Listener {
         fun onStarted()
+        /** Rolling camera sensor cadence from SENSOR_TIMESTAMP, not encoded-file FPS. */
+        fun onCaptureRate(fps: Double)
         fun onStopped(file: File, success: Boolean, errorMessage: String?)
         fun onError(message: String)
     }
@@ -53,6 +58,8 @@ internal class HighSpeedVideoRecordingController(
     private var session: CameraConstrainedHighSpeedCaptureSession? = null
     private var mediaRecorder: MediaRecorder? = null
     private var errorDelivered = false
+    private val captureFrameRateMonitor = CameraFrameRateMonitor()
+    private var lastCaptureRateCallbackMs = 0L
 
     fun start() {
         handler.post {
@@ -189,6 +196,21 @@ internal class HighSpeedVideoRecordingController(
                             highSpeedSession.setRepeatingBurst(
                                 highSpeedRequests,
                                 object : CameraCaptureSession.CaptureCallback() {
+                                    override fun onCaptureCompleted(
+                                        session: CameraCaptureSession,
+                                        request: CaptureRequest,
+                                        result: TotalCaptureResult
+                                    ) {
+                                        val fps = captureFrameRateMonitor.addTimestamp(
+                                            result.get(CaptureResult.SENSOR_TIMESTAMP)
+                                        ) ?: return
+                                        val nowMs = SystemClock.elapsedRealtime()
+                                        if (nowMs - lastCaptureRateCallbackMs >= SENSOR_RATE_REPORT_INTERVAL_MS) {
+                                            lastCaptureRateCallbackMs = nowMs
+                                            listener.onCaptureRate(fps)
+                                        }
+                                    }
+
                                     override fun onCaptureFailed(
                                         session: CameraCaptureSession,
                                         request: CaptureRequest,
@@ -285,5 +307,9 @@ internal class HighSpeedVideoRecordingController(
             runCatching { outputFile.delete() }
             thread.quitSafely()
         }
+    }
+
+    private companion object {
+        const val SENSOR_RATE_REPORT_INTERVAL_MS = 750L
     }
 }
