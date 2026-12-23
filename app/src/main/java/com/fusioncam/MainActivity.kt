@@ -3180,6 +3180,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private data class RearRawCameraInventory(
+        val selection: RearRawCameraSelection?,
+        val queryFailures: Int,
+        val diagnosticReport: String,
+        val selectedCharacteristics: CameraCharacteristics?
+    )
+
+    /**
+     * CameraManager enumeration can block on vendor camera-service metadata.
+     * Keep it off the UI thread; only the resulting picker/dialog is created
+     * after the inventory has returned to the main looper.
+     */
     private fun captureRawDng() {
         if (rawAvailabilityScanInProgress) {
             toast("Checking rear-camera RAW support. Please try again in a moment.")
@@ -3206,153 +3218,220 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        try {
-            val manager = getSystemService(CAMERA_SERVICE) as CameraManager
-            // Camera ID order is vendor-defined. Prefer the rear RAW sensor with
-            // the largest advertised output rather than blindly taking the first.
-            var cameraQueryFailures = 0
-            val candidates = manager.cameraIdList.mapNotNull { id ->
-                try {
-                    val chars = manager.getCameraCharacteristics(id)
-                    val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
-                        CameraCharacteristics.LENS_FACING_BACK
-                    val hasRawCapability = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
-                        ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
-                    val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                        ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
-                        ?.toList()
-                        .orEmpty()
-                    RearRawCameraCandidate(
-                        cameraId = id,
-                        isRearCamera = isRear,
-                        rawCapabilityAdvertised = hasRawCapability,
-                        rawSizes = sizes.map { RawCameraOutputSize(it.width, it.height) }
-                    )
-                } catch (_: Exception) {
-                    // One inaccessible camera ID must not hide a usable rear RAW camera.
-                    cameraQueryFailures++
-                    null
-                }
-            }
-            val selectedCamera = CameraRawSupport.selectBestRearRawCamera(candidates)
+        val activeCameraId = camera?.let {
+            runCatching {
+                androidx.camera.camera2.interop.Camera2CameraInfo.from(it.cameraInfo).cameraId
+            }.getOrNull()
+        }.orEmpty()
 
-            if (selectedCamera == null) {
-                val activeCameraId = camera?.let {
-                    runCatching {
-                        androidx.camera.camera2.interop.Camera2CameraInfo
-                            .from(it.cameraInfo).cameraId
-                    }.getOrNull()
-                }.orEmpty()
-                val report = buildRearCameraCapabilityReport(manager, activeCameraId)
-                val availabilityMessage = if (cameraQueryFailures > 0) {
-                    "FusionCam could not inspect every Camera2 ID ($cameraQueryFailures query failure(s)), so RAW availability is unconfirmed. No usable rear RAW_SENSOR path was found among the cameras that could be inspected."
-                } else {
-                    "Android does not currently advertise a rear camera with usable RAW_SENSOR output sizes."
+        rawCaptureButton.isEnabled = false
+        rawCaptureButton.text = "RAW · CHECKING"
+        try {
+            rawCapabilityExecutor.execute {
+                val scan = runCatching {
+                    val manager = applicationContext.getSystemService(CAMERA_SERVICE) as CameraManager
+                    var queryFailures = 0
+                    val characteristicsById = mutableMapOf<String, CameraCharacteristics>()
+                    val candidates = manager.cameraIdList.mapNotNull { id ->
+                        try {
+                            val chars = manager.getCameraCharacteristics(id)
+                            characteristicsById[id] = chars
+                            val isRear = chars.get(CameraCharacteristics.LENS_FACING) ==
+                                CameraCharacteristics.LENS_FACING_BACK
+                            val hasRawCapability = chars.get(
+                                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
+                            )?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
+                            val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                                ?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)
+                                ?.filter { it.width > 0 && it.height > 0 }
+                                .orEmpty()
+                            RearRawCameraCandidate(
+                                cameraId = id,
+                                isRearCamera = isRear,
+                                rawCapabilityAdvertised = hasRawCapability,
+                                rawSizes = sizes.map { RawCameraOutputSize(it.width, it.height) }
+                            )
+                        } catch (_: Exception) {
+                            queryFailures++
+                            null
+                        }
+                    }
+                    val selection = CameraRawSupport.selectBestRearRawCamera(candidates)
+                    val report = if (selection == null) {
+                        runCatching {
+                            buildRearCameraCapabilityReport(manager, activeCameraId)
+                        }.getOrElse { error ->
+                            "FusionCam Camera2 capability report could not be completed: " +
+                                (error.message ?: error.javaClass.simpleName)
+                        }
+                    } else ""
+                    RearRawCameraInventory(
+                        selection = selection,
+                        queryFailures = queryFailures,
+                        diagnosticReport = report,
+                        selectedCharacteristics = selection?.let { characteristicsById[it.cameraId] }
+                    )
                 }
-                val reportView = TextView(this).apply {
-                    text = "$availabilityMessage\n\nFusionCam cannot create genuine DNG files from processed JPEG images.\n\n$report"
-                    textSize = 12f
-                    setTextColor(Color.WHITE)
-                    setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
-                }
-                AlertDialog.Builder(this)
-                    .setTitle(if (cameraQueryFailures > 0) "RAW / DNG · check required" else "RAW / DNG unavailable · diagnostics")
-                    .setView(ScrollView(this).apply { addView(reportView) })
-                    .setNeutralButton("COPY REPORT", null)
-                    .setPositiveButton("CLOSE", null)
-                    .create().also { dialog ->
-                        dialog.setOnShowListener {
-                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FusionCam camera capabilities", report))
-                                toast("Camera capability report copied")
+
+                mainHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    rawCaptureButton.isEnabled = true
+                    refreshRawCaptureButton()
+
+                    if (photoCaptureInProgress || videoMode || recording != null || frontCamera) {
+                        toast("Camera mode changed while RAW support was being checked. Try again from rear photo mode.")
+                        return@post
+                    }
+
+                    scan.onSuccess { inventory ->
+                        val selected = inventory.selection
+                        if (selected == null) {
+                            showRawCameraUnavailable(
+                                inventory.queryFailures,
+                                inventory.diagnosticReport
+                            )
+                        } else {
+                            val chars = inventory.selectedCharacteristics
+                            if (chars == null) {
+                                toast("The selected rear camera's characteristics could not be retained. Please retry.")
+                            } else {
+                                showRawPhotoOptions(
+                                    selected.cameraId,
+                                    selected.rawSizes,
+                                    chars
+                                )
                             }
                         }
-                    }.show()
-                return
-            }
-
-            val rawCameraId = selectedCamera.cameraId
-            val rawSizes = selectedCamera.rawSizes.map { android.util.Size(it.width, it.height) }
-            // Keep every advertised RAW size available: limiting the picker to
-            // the five largest can hide smaller, memory-friendlier modes on
-            // devices whose camera HAL exposes many output sizes.
-            val sizeChoices = rawSizes.distinctBy { it.width to it.height }
-            val sizeLabels = sizeChoices.map { size ->
-                val megapixels = size.width.toLong() * size.height.toLong() / 1_000_000.0
-                // Conservative 16-bit sample payload estimate; row padding,
-                // JPEG and camera buffers make actual peak memory use higher.
-                val sampleMegabytes = estimateRawSampleMemoryMiB(size.width, size.height) ?: 0L
-                "${size.width} × ${size.height} · ${String.format(Locale.US, "%.1f MP", megapixels)} · ~${sampleMegabytes} MB"
-            }
-            val chars = manager.getCameraCharacteristics(rawCameraId)
-            val compensationRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
-            val compensationStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
-            val content = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dpForPro(20), dpForPro(8), dpForPro(20), dpForPro(4))
-            }
-            content.addView(TextView(this).apply {
-                text = "DNG RESOLUTION"
-                textSize = 12f
-                setTextColor(Color.LTGRAY)
-            })
-            val sizePicker = NumberPicker(this).apply {
-                minValue = 0
-                maxValue = sizeChoices.lastIndex
-                displayedValues = sizeLabels.toTypedArray()
-                wrapSelectorWheel = false
-                content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(112)))
-            }
-            content.addView(TextView(this).apply {
-                text = "Approximate 16-bit RAW sample data only. Actual memory use is higher because of row padding and the companion JPEG."
-                textSize = 10f
-                setTextColor(Color.LTGRAY)
-            })
-            content.addView(TextView(this).apply {
-                text = "EXPOSURE COMPENSATION"
-                textSize = 12f
-                setTextColor(Color.LTGRAY)
-                setPadding(0, dpForPro(8), 0, 0)
-            })
-            val exposurePicker = NumberPicker(this).apply {
-                val range = compensationRange
-                minValue = range?.lower ?: 0
-                maxValue = range?.upper ?: 0
-                value = 0.coerceIn(minValue, maxValue)
-                wrapSelectorWheel = false
-                setFormatter { index ->
-                    val ev = index * (compensationStep?.toFloat() ?: 0f)
-                    String.format(Locale.US, "%+.1f EV", ev)
-                }
-                isEnabled = compensationRange != null && compensationStep != null
-                content.addView(this, LinearLayout.LayoutParams(-1, dpForPro(104)))
-            }
-            content.addView(TextView(this).apply {
-                text = "RAW files preserve sensor data and are larger than JPEGs. Exposure compensation changes automatic exposure before the DNG is written."
-                textSize = 11f
-                setTextColor(Color.LTGRAY)
-                setPadding(0, dpForPro(8), 0, 0)
-            })
-
-            val dialog = AlertDialog.Builder(this)
-                .setTitle("RAW PHOTO · DNG")
-                .setView(content)
-                .setNegativeButton("CANCEL", null)
-                .setPositiveButton("CAPTURE", null)
-                .create()
-            dialog.setOnShowListener {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val requestedSize = sizeChoices[sizePicker.value]
-                    val exposureIndex = if (exposurePicker.isEnabled) exposurePicker.value else 0
-                    dialog.dismiss()
-                    startRawDngCapture(rawCameraId, requestedSize, exposureIndex)
+                    }.onFailure { error ->
+                        toast("Could not inspect RAW cameras: ${error.message ?: error.javaClass.simpleName}")
+                    }
                 }
             }
-            dialog.show()
-        } catch (error: Exception) {
-            toast("Could not inspect RAW camera: ${error.message ?: "camera unavailable"}")
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            rawCaptureButton.isEnabled = true
+            refreshRawCaptureButton()
+            toast("RAW camera inspection could not be queued. Please reopen the camera screen.")
         }
+    }
+
+    private fun showRawCameraUnavailable(
+        cameraQueryFailures: Int,
+        report: String
+    ) {
+        val availabilityMessage = if (cameraQueryFailures > 0) {
+            "FusionCam could not inspect every Camera2 ID ($cameraQueryFailures query failure(s)), so RAW availability is unconfirmed. No usable rear RAW_SENSOR path was found among the cameras that could be inspected."
+        } else {
+            "Android does not currently advertise a rear camera with usable RAW_SENSOR output sizes."
+        }
+        val reportView = TextView(this).apply {
+            text = "$availabilityMessage\\n\\nFusionCam cannot create genuine DNG files from processed JPEG images.\\n\\n$report"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(dpForPro(18), dpForPro(12), dpForPro(18), dpForPro(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (cameraQueryFailures > 0) "RAW / DNG · check required" else "RAW / DNG unavailable · diagnostics")
+            .setView(ScrollView(this).apply { addView(reportView) })
+            .setNeutralButton("COPY REPORT", null)
+            .setPositiveButton("CLOSE", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(
+                            android.content.ClipData.newPlainText("FusionCam camera capabilities", report)
+                        )
+                        toast("Camera capability report copied")
+                    }
+                }
+            }.show()
+    }
+
+    private fun showRawPhotoOptions(
+        rawCameraId: String,
+        availableRawSizes: List<RawCameraOutputSize>,
+        chars: CameraCharacteristics
+    ) {
+        val sizeChoices = availableRawSizes
+            .filter { it.width > 0 && it.height > 0 }
+            .distinctBy { it.width to it.height }
+            .sortedByDescending { it.width.toLong() * it.height.toLong() }
+            .map { android.util.Size(it.width, it.height) }
+        if (sizeChoices.isEmpty()) {
+            toast("The selected rear camera no longer reports a usable RAW_SENSOR size.")
+            return
+        }
+
+        val sizeLabels = sizeChoices.map { size ->
+            val megapixels = size.width.toLong() * size.height.toLong() / 1_000_000.0
+            // Conservative 16-bit sample payload estimate; row padding,
+            // JPEG and camera buffers make actual peak memory use higher.
+            val sampleMegabytes = estimateRawSampleMemoryMiB(size.width, size.height) ?: 0L
+            "${size.width} × ${size.height} · ${String.format(Locale.US, "%.1f MP", megapixels)} · ~${sampleMegabytes} MB"
+        }
+        val compensationRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        val compensationStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpForPro(20), dpForPro(8), dpForPro(20), dpForPro(4))
+        }
+        content.addView(TextView(this).apply {
+            text = "DNG RESOLUTION"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+        })
+        val sizePicker = NumberPicker(this).apply {
+            minValue = 0
+            maxValue = sizeChoices.lastIndex
+            displayedValues = sizeLabels.toTypedArray()
+            wrapSelectorWheel = false
+        }
+        content.addView(sizePicker, LinearLayout.LayoutParams(-1, dpForPro(112)))
+        content.addView(TextView(this).apply {
+            text = "Approximate 16-bit RAW sample data only. Actual memory use is higher because of row padding and the companion JPEG."
+            textSize = 10f
+            setTextColor(Color.LTGRAY)
+        })
+        content.addView(TextView(this).apply {
+            text = "EXPOSURE COMPENSATION"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dpForPro(8), 0, 0)
+        })
+        val exposurePicker = NumberPicker(this).apply {
+            minValue = compensationRange?.lower ?: 0
+            maxValue = compensationRange?.upper ?: 0
+            value = 0.coerceIn(minValue, maxValue)
+            wrapSelectorWheel = false
+            setFormatter { index ->
+                val ev = index * (compensationStep?.toFloat() ?: 0f)
+                String.format(Locale.US, "%+.1f EV", ev)
+            }
+            isEnabled = compensationRange != null && compensationStep != null
+        }
+        content.addView(exposurePicker, LinearLayout.LayoutParams(-1, dpForPro(104)))
+        content.addView(TextView(this).apply {
+            text = "RAW files preserve sensor data and are larger than JPEGs. Exposure compensation changes automatic exposure before the DNG is written."
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dpForPro(8), 0, 0)
+        })
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("RAW PHOTO · DNG")
+            .setView(content)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("CAPTURE", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val requestedSize = sizeChoices[sizePicker.value]
+                val exposureIndex = if (exposurePicker.isEnabled) exposurePicker.value else 0
+                dialog.dismiss()
+                startRawDngCapture(rawCameraId, requestedSize, exposureIndex)
+            }
+        }
+        dialog.show()
     }
 
     private fun startRawDngCapture(
