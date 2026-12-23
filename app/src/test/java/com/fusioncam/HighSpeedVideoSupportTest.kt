@@ -1,5 +1,6 @@
 package com.fusioncam
 
+import android.hardware.camera2.CameraMetadata
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -92,12 +93,35 @@ class HighSpeedVideoSupportTest {
             size = HighSpeedVideoSize(1280, 720),
             fpsRange = HighSpeedFpsRange(120, 120),
             encoderName = "test.avc.encoder",
-            videoBitrate = 18_000_000
+            videoBitrate = 18_000_000,
+            requestedFps = 120
         )
         assertEquals(120, mode.frameRate)
         assertEquals(1280, mode.size.width)
         assertEquals("100", mode.cameraId)
         assertEquals(18_000_000, mode.videoBitrate)
+    }
+
+
+    @Test
+    fun prefers50HzAntibandingAndFallsBackToAutoOnlyWhenNeeded() {
+        assertEquals(
+            CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_50HZ,
+            HighSpeedVideoAntibandingSupport.preferredMode(
+                intArrayOf(
+                    CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO,
+                    CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_50HZ
+                )
+            )
+        )
+        assertEquals(
+            CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO,
+            HighSpeedVideoAntibandingSupport.preferredMode(
+                intArrayOf(CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO)
+            )
+        )
+        assertEquals(null, HighSpeedVideoAntibandingSupport.preferredMode(intArrayOf()))
+        assertEquals(null, HighSpeedVideoAntibandingSupport.preferredMode(null))
     }
 
     @Test
