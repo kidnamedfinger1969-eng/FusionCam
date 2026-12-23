@@ -41,7 +41,8 @@ This checklist separates automated build verification from tests that require th
 - [ ] Confirm whether the AVC encoder reports the same size/rate combination as supported.
 - [ ] A dedicated Camera2 constrained-high-speed recorder is now implemented for the matching rear-camera/AVC size and FPS mode. Verify that it actually starts and writes a playable 720p/120 FPS MP4 on this A54.
 - [ ] Validate actual encoded frame timestamps, dropped frames, audio synchronization, playback speed, and sustained thermal stability; an advertised mode or successful file write alone is not proof of correct 120 FPS output.
-- [ ] Once that pipeline exists, validate actual recorded frame timestamps and dropped-frame behavior; a selected request value alone is not proof of 120 captured frames per second.
+- [ ] Compare the live SENSOR FPS displayed during 120 FPS recording with Samsung Gallery's reported FPS for the saved clip. The live figure is Camera2 sensor timestamp cadence, not encoded MP4 track FPS. If sensor cadence is near 120 but Gallery reports less, inspect encoder output timestamps; if both are low, investigate camera capture cadence or HAL delivery.
+- [ ] Repeat indoor-light tests with the 50 Hz anti-banding preference enabled where advertised, then compare against an outdoor daylight clip. This is best-effort only; high-speed exposure timing can still allow flicker.
 
 ## RAW/DNG
 
