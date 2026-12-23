@@ -2,6 +2,11 @@
 
 FusionCam is a native Android camera app built with Kotlin, CameraX, and an isolated Camera2 still-RAW path.
 
+## Offline and privacy architecture
+- The app intentionally omits Android's `INTERNET` permission. Photo capture, the existing custom three-frame HDR fusion, ordinary JPEG enhancement, and local media storage execute on-device; no cloud image-processing service is used.
+- A Gradle verification task checks the merged debug manifest, not just the source manifest, and fails the normal `check` lifecycle if a dependency introduces the `INTERNET` permission. This guards the app's offline requirement against future manifest merging.
+- Advanced Night Mode, portrait/depth processing, and stronger denoise/deblur/reconstruction remain development goals unless explicitly listed as implemented below; they must also be implemented locally.
+
 ## Current implementation
 - Native Android camera preview (not a web page or PWA)
 - Photo capture saved to the device gallery
@@ -35,7 +40,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - Video output is saved to Movies/FusionCam through MediaStore.
 
 ### Video format limits
-- The current CameraX 1.4.1 Recorder path uses the codec/container selected by CameraX; this app version does not expose a selectable HEVC/ProRes codec setting.
+- The current CameraX 1.6.2 Recorder path uses the codec/container selected by CameraX; this app version does not expose a selectable HEVC/ProRes codec setting.
 - ProRes, ProRes RAW, and uncompressed RAW video are not implemented. They must not be inferred from a high-bitrate MP4 setting.
 - The experimental RAW_SENSOR acquisition path now records a bounded subset of Camera2 capture metadata (sensor timestamp, exposure time, ISO, frame duration, rolling-shutter skew, lens aperture/focal length, and AE/AF/AWB states) and joins results to RAW images using exact sensor timestamps. If an image arrives first, its exact-timestamp metadata can be attached later while the frame remains queued; callback order is never used to guess a match. Frames already consumed or evicted cannot receive late metadata.
 - Each staged RAW frame also carries a camera-static sensor descriptor: pixel-array and active-array bounds, CFA/color-filter arrangement, per-site black-level offsets, white level, and selected RAW output dimensions. Plane row/pixel strides are validated against frame geometry before large allocations.
@@ -52,7 +57,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - Pro Camera manual controls and RAW/DNG are separate features. The new metadata join is groundwork only; ProRes/ProRes RAW video is not implemented or claimed.
 
 ## Build
-Pushes to `main` trigger the GitHub Actions Android build workflow. The workflow runs the JVM unit tests first, then builds the debug APK. It uploads the test reports and APK as separate workflow artifacts and publishes the APK as the `app-debug.apk` asset on the `dev-build` prerelease. This is a development/debug build, not a signed production release. A successful CI build verifies compilation and unit tests only; it does not verify camera HAL behavior, sustained performance, or image quality on a physical phone.
+Pushes to `main` trigger the GitHub Actions Android build workflow. The workflow runs the JVM unit tests and the offline merged-manifest verification first, then builds the debug APK. It uploads the test reports and APK as separate workflow artifacts and publishes the APK as the `app-debug.apk` asset on the `dev-build` prerelease. This is a development/debug build, not a signed production release. A successful CI build verifies compilation and unit tests only; it does not verify camera HAL behavior, sustained performance, or image quality on a physical phone.
 
 ## Device
 Target testing device: Samsung Galaxy A54. Camera capabilities are queried at runtime; actual resolutions, frame rates, RAW formats, and vendor extensions depend on the device firmware and active camera.
