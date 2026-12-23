@@ -27,6 +27,7 @@ This checklist separates automated build verification from tests that require th
 
 - [ ] Test every quality actually advertised by the active rear lens (UHD/FHD/HD/SD where available).
 - [ ] Record for at least 10 minutes at FHD, then check playback, audio/video sync, file duration, and thermal behavior.
+- [ ] Observe the live FRAME CADENCE readout in Photo and Video modes; compare it across cool and warm device states. Treat it as Camera2 capture-result cadence only, then separately inspect actual encoded video timestamps for recorded FPS and dropped frames.
 - [ ] Test pause/resume and confirm paused time is excluded from recorded duration.
 - [ ] Test stopping a recording after repeated pause/resume cycles.
 - [ ] Verify microphone-denied behavior is clear and does not leave the UI stuck.

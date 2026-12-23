@@ -726,15 +726,20 @@ class MainActivity : ComponentActivity() {
                 Camera2Interop.Extender(previewBuilder).setSessionCaptureCallback(
                     object : CameraCaptureSession.CaptureCallback() {
                         private var lastReadout = ""
+                        private val frameRateMonitor = CameraFrameRateMonitor()
 
                         override fun onCaptureCompleted(
                             session: CameraCaptureSession,
                             request: CaptureRequest,
                             result: TotalCaptureResult
                         ) {
+                            val captureCadenceFps = frameRateMonitor.addTimestamp(
+                                result.get(CaptureResult.SENSOR_TIMESTAMP)
+                            )
                             val readout = CameraSensorReadout.format(
                                 iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
-                                exposureTimeNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                                exposureTimeNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                                captureCadenceFps = captureCadenceFps
                             )
                             if (readout == lastReadout) return
                             lastReadout = readout
@@ -745,7 +750,7 @@ class MainActivity : ComponentActivity() {
                                 ) {
                                     sensorReadoutLabel.text = readout
                                     sensorReadoutLabel.contentDescription =
-                                        "Read-only sensor exposure information. $readout"
+                                        "Read-only ISO/shutter metadata and sensor-timestamp capture cadence. Capture cadence is not the encoded video's frame rate. $readout"
                                 }
                             }
                         }

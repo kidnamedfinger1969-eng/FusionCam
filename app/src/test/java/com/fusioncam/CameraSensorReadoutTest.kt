@@ -33,6 +33,30 @@ class CameraSensorReadoutTest {
     }
 
     @Test
+    fun appendsCaptureCadenceWithoutClaimingEncodedVideoFrameRate() {
+        assertEquals(
+            "SENSOR READOUT · ISO 400 · 1/125 s · FRAME CADENCE ~29.9 FPS",
+            CameraSensorReadout.format(
+                iso = 400,
+                exposureTimeNs = 8_000_000L,
+                captureCadenceFps = 29.9
+            )
+        )
+    }
+
+    @Test
+    fun ignoresInvalidCaptureCadence() {
+        assertEquals(
+            "SENSOR READOUT · ISO 400",
+            CameraSensorReadout.format(iso = 400, exposureTimeNs = null, captureCadenceFps = 0.0)
+        )
+        assertEquals(
+            "SENSOR READOUT · ISO 400",
+            CameraSensorReadout.format(iso = 400, exposureTimeNs = null, captureCadenceFps = Double.NaN)
+        )
+    }
+
+    @Test
     fun ignoresMissingAndInvalidReadbackValues() {
         assertEquals(
             "SENSOR READOUT · NOT REPORTED",

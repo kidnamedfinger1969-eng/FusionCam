@@ -21,6 +21,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - Rear-camera 120 FPS capability survey: checks Camera2 constrained-high-speed size/FPS combinations and matching AVC encoder size/rate support. This is diagnostic only; the normal CameraX recorder is not presented as a 120 FPS recorder. A dedicated constrained-high-speed recording session and sustained A54 validation are still required.
 - MP4 recording through CameraX Recorder with microphone audio when permission is granted.
 - Runtime-supported quality selection (UHD/FHD/HD/SD when reported by the active lens).
+- Live Camera2 capture-cadence estimate derived from sensor timestamps, alongside read-only ISO/shutter data. The estimate describes camera capture-result cadence, not the encoded MP4 frame rate or screen presentation rate.
 - Five-second (and other supported) start countdown.
 - Pause and resume during an active recording.
 - Live recording status showing bytes written and recorded duration; duration is based on CameraX recording statistics so paused time is not counted as captured footage.

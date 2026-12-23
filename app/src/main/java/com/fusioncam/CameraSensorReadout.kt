@@ -9,10 +9,17 @@ import java.util.Locale
  * They do not imply that the app can request or control those values.
  */
 internal object CameraSensorReadout {
-    fun format(iso: Int?, exposureTimeNs: Long?): String {
+    fun format(
+        iso: Int?,
+        exposureTimeNs: Long?,
+        captureCadenceFps: Double? = null
+    ): String {
         val parts = buildList {
             iso?.takeIf { it > 0 }?.let { add("ISO $it") }
             formatShutterSpeed(exposureTimeNs)?.let { add(it) }
+            captureCadenceFps
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { add("FRAME CADENCE ~${String.format(Locale.US, "%.1f", it)} FPS") }
         }
         return if (parts.isEmpty()) {
             "SENSOR READOUT · NOT REPORTED"
