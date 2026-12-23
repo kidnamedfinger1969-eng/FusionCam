@@ -83,7 +83,8 @@ class FlashExposureMathTest {
                 baseIndex = -3,
                 lower = -4,
                 upper = 4,
-                stepEv = 1f
+                stepEv = 1f,
+                biasEv = -2f
             )
         )
     }
