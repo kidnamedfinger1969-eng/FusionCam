@@ -103,6 +103,8 @@ class MainActivity : ComponentActivity() {
     private var selectedAdvancedPhotoMode: Int? = null
     // JPEG_R output is kept untouched; the ordinary JPEG enhancer would remove its gain map.
     private var selectedUltraHdrPhotos = false
+    // Fusion HDR uses a custom three-frame exposure bracket on the rear camera.
+    private var selectedFusionHdrPhotos = false
     private var advancedPhotoProbeInProgress = false
     private var rawCaptureController: RawCamera2CaptureController? = null
     // CameraX must not rebind until an exclusive Camera2 RAW session has fully closed.
@@ -1828,6 +1830,10 @@ class MainActivity : ComponentActivity() {
                         contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
                     ).build()
                 }
+                if (selectedFusionHdrPhotos) {
+                    captureFusionHdrSequence(capture, output, externalPhotoFile, recoverAfterFlash)
+                    return
+                }
                 capture.takePicture(output, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
                     override fun onImageSaved(result: ImageCapture.OutputFileResults) {
                         // Process the completed JPEG away from the UI and camera callback threads.
@@ -1927,6 +1933,10 @@ class MainActivity : ComponentActivity() {
 
     private fun updateAdvancedPhotoButton() {
         if (!::advancedPhotoButton.isInitialized) return
+        if (selectedFusionHdrPhotos) {
+            advancedPhotoButton.text = "ADV PHOTO · FUSION HDR"
+            return
+        }
         if (selectedUltraHdrPhotos) {
             advancedPhotoButton.text = "ADV PHOTO · ULTRA HDR"
             return
@@ -2018,6 +2028,13 @@ class MainActivity : ComponentActivity() {
             ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR in
                 ImageCapture.getImageCaptureCapabilities(provider.getCameraInfo(selector)).supportedOutputFormats
         }.getOrDefault(false)
+        val exposureState = runCatching { provider.getCameraInfo(selector).exposureState }.getOrNull()
+        val fusionHdrBracket = exposureState?.let { state ->
+            val step = state.exposureCompensationStep.toFloat()
+            val range = state.exposureCompensationRange
+            FusionHdrMath.createBracket(exposureIndex, range.lower, range.upper, step)
+        }
+        val fusionHdrSupported = fusionHdrBracket != null
         val availability = candidates.map { (mode, label) ->
             val available = runCatching { manager.isExtensionAvailable(selector, mode) }.getOrDefault(false)
             Triple(mode, label, available)
@@ -2028,6 +2045,7 @@ class MainActivity : ComponentActivity() {
             appendLine("Lens: rear camera")
             appendLine("CameraX Extensions API: available")
             appendLine("Ultra HDR JPEG_R (standard rear camera): " + if (ultraHdrSupported) "SUPPORTED" else "NOT REPORTED")
+            appendLine("FusionCam custom 3-frame exposure bracket: " + if (fusionHdrSupported) "SUPPORTED" else "NOT AVAILABLE")
             availability.forEach { (_, label, supported) ->
                 appendLine("$label: ${if (supported) "SUPPORTED" else "NOT REPORTED"}")
             }
@@ -2041,6 +2059,11 @@ class MainActivity : ComponentActivity() {
             labels += label
             chosenModes += mode
         }
+        val fusionHdrChoiceIndex = if (fusionHdrSupported) {
+            labels += "FusionCam HDR · 3-frame custom exposure fusion"
+            chosenModes += null
+            labels.lastIndex
+        } else -1
         val ultraHdrChoiceIndex = if (ultraHdrSupported) {
             labels += "Ultra HDR photo · JPEG_R"
             chosenModes += null
@@ -2049,11 +2072,15 @@ class MainActivity : ComponentActivity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle("ADVANCED PHOTO PROCESSING")
             .setItems(labels.toTypedArray()) { _, index ->
+                selectedFusionHdrPhotos = index == fusionHdrChoiceIndex
                 selectedUltraHdrPhotos = index == ultraHdrChoiceIndex
-                selectedAdvancedPhotoMode = if (index == ultraHdrChoiceIndex) null else chosenModes[index]
+                selectedAdvancedPhotoMode = if (selectedFusionHdrPhotos || selectedUltraHdrPhotos) {
+                    null
+                } else chosenModes[index]
                 updateAdvancedPhotoButton()
                 if (camera != null) startCamera()
                 toast(when {
+                    selectedFusionHdrPhotos -> "Fusion HDR selected. Shutter will capture a three-frame bracket and fuse it on-device."
                     selectedUltraHdrPhotos -> "Ultra HDR JPEG_R capture selected. Original gain-map data will be preserved."
                     selectedAdvancedPhotoMode == null -> "Standard FusionCam photo processing selected."
                     else -> "Applying ${labels[index]} to the rear-camera preview and still capture."
@@ -2070,6 +2097,247 @@ class MainActivity : ComponentActivity() {
             }
         }
         dialog.show()
+    }
+
+    /**
+     * Captures a centre exposure followed by under- and over-exposed frames.
+     * The first JPEG is written to the normal destination immediately so the
+     * user still keeps a valid photo if bracketing or fusion later fails.
+     */
+    private fun captureFusionHdrSequence(
+        capture: ImageCapture,
+        firstOutput: ImageCapture.OutputFileOptions,
+        externalPhotoFile: File?,
+        recoverAfterFlash: Boolean
+    ) {
+        if (flashOn) {
+            photoCaptureInProgress = false
+            shutterButton.isEnabled = true
+            shutterButton.text = ""
+            toast("Disable flash before using Fusion HDR.")
+            return
+        }
+        val activeCamera = camera
+        val exposureState = activeCamera?.cameraInfo?.exposureState
+        val range = exposureState?.exposureCompensationRange
+        val stepEv = exposureState?.exposureCompensationStep?.toFloat() ?: 0f
+        val bracket = if (range != null) {
+            FusionHdrMath.createBracket(exposureIndex, range.lower, range.upper, stepEv)
+        } else null
+        if (activeCamera == null || bracket == null) {
+            photoCaptureInProgress = false
+            shutterButton.isEnabled = true
+            shutterButton.text = ""
+            toast("Fusion HDR is unavailable at the current exposure setting. The camera needs room to bracket both sides.")
+            return
+        }
+
+        val token = java.util.UUID.randomUUID().toString()
+        val frames = listOf(
+            File(cacheDir, "fusioncam-hdr-centre-" + token + ".jpg"),
+            File(cacheDir, "fusioncam-hdr-under-" + token + ".jpg"),
+            File(cacheDir, "fusioncam-hdr-over-" + token + ".jpg")
+        )
+        var savedUri: Uri? = null
+        var sequenceFinishing = false
+        var sequenceCompleted = false
+
+        fun completeUi(fused: Boolean, message: String) {
+            if (sequenceCompleted) return
+            sequenceCompleted = true
+            frames.forEach { it.delete() }
+            runOnUiThread {
+                photoCaptureInProgress = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                shutterButton.isEnabled = true
+                shutterButton.text = ""
+                toast(message)
+                if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
+            }
+        }
+
+        fun finishSequence(shouldFuse: Boolean, failureMessage: String? = null) {
+            if (sequenceFinishing || sequenceCompleted) return
+            sequenceFinishing = true
+            val restoreFuture = runCatching {
+                activeCamera.cameraControl.setExposureCompensationIndex(exposureIndex)
+            }.getOrNull()
+
+            val queueProcessing = {
+                val task = Runnable {
+                    var fused = false
+                    var detail = failureMessage ?: "HDR fusion could not complete."
+                    if (shouldFuse) {
+                        fused = try {
+                            if (externalPhotoFile != null) {
+                                FusionHdrProcessor.fuseFiles(
+                                    frames, externalPhotoFile, cacheDir,
+                                    bracket[1].offsetEv, bracket[2].offsetEv
+                                )
+                            } else {
+                                val uri = savedUri
+                                val fusedFile = File(cacheDir, "fusioncam-hdr-result-" + token + ".jpg")
+                                val rendered = FusionHdrProcessor.fuseFiles(
+                                    frames, fusedFile, cacheDir,
+                                    bracket[1].offsetEv, bracket[2].offsetEv
+                                )
+                                if (rendered && uri != null) {
+                                    replaceMediaStoreImageFromFile(uri, fusedFile, frames[0])
+                                } else false
+                            }
+                        } catch (_: Exception) {
+                            false
+                        } catch (_: OutOfMemoryError) {
+                            false
+                        }
+                        detail = if (fused) {
+                            "Fusion HDR photo saved · 3 frames aligned and fused"
+                        } else {
+                            "HDR fusion unavailable; the original centre-exposure photo was kept."
+                        }
+                    }
+                    completeUi(fused, detail)
+                }
+                try {
+                    storageExecutor.execute(task)
+                } catch (_: java.util.concurrent.RejectedExecutionException) {
+                    completeUi(false, "Photo saved; HDR fusion was skipped and the original was preserved.")
+                }
+            }
+
+            if (restoreFuture != null) {
+                restoreFuture.addListener({
+                    runCatching { restoreFuture.get() }
+                    queueProcessing()
+                }, ContextCompat.getMainExecutor(this))
+            } else {
+                queueProcessing()
+            }
+        }
+
+        fun captureBracketFrame(position: Int) {
+            if (position >= bracket.size) {
+                finishSequence(shouldFuse = true)
+                return
+            }
+            val adjustment = try {
+                activeCamera.cameraControl.setExposureCompensationIndex(
+                    bracket[position].compensationIndex
+                )
+            } catch (error: Exception) {
+                finishSequence(false, "HDR bracket stopped; original photo preserved. " +
+                    (error.message ?: "Exposure adjustment failed."))
+                return
+            }
+            adjustment.addListener({
+                val applied = runCatching { adjustment.get() }.isSuccess
+                if (!applied) {
+                    finishSequence(false, "HDR bracket stopped; original centre-exposure photo was kept.")
+                    return@addListener
+                }
+                mainHandler.postDelayed({
+                    if (isFinishing || isDestroyed) {
+                        finishSequence(false, "HDR capture was interrupted; original photo was kept.")
+                        return@postDelayed
+                    }
+                    try {
+                        val options = ImageCapture.OutputFileOptions.Builder(frames[position]).build()
+                        capture.takePicture(options, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
+                            override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                                if (!frames[position].isFile || frames[position].length() <= 0L) {
+                                    finishSequence(false, "HDR frame was empty; original centre-exposure photo was kept.")
+                                } else {
+                                    captureBracketFrame(position + 1)
+                                }
+                            }
+
+                            override fun onError(exception: ImageCaptureException) {
+                                finishSequence(false, "HDR bracket stopped; original photo was kept. " +
+                                    (exception.message ?: "Frame capture failed."))
+                            }
+                        })
+                    } catch (error: Exception) {
+                        finishSequence(false, "HDR bracket stopped; original photo was kept. " +
+                            (error.message ?: "Camera capture failed."))
+                    }
+                }, 180L)
+            }, ContextCompat.getMainExecutor(this))
+        }
+
+        try {
+            capture.takePicture(firstOutput, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                    savedUri = result.savedUri
+                    try {
+                        storageExecutor.execute {
+                            val copied = try {
+                                if (externalPhotoFile != null) {
+                                    externalPhotoFile.copyTo(frames[0], overwrite = true)
+                                    frames[0].length() > 0L
+                                } else {
+                                    val uri = savedUri
+                                    val input = uri?.let { contentResolver.openInputStream(it) }
+                                    if (input == null) false else {
+                                        input.use { source ->
+                                            frames[0].outputStream().use { destination -> source.copyTo(destination) }
+                                        }
+                                        frames[0].length() > 0L
+                                    }
+                                }
+                            } catch (_: Exception) {
+                                false
+                            }
+                            runOnUiThread {
+                                if (copied) {
+                                    captureBracketFrame(1)
+                                } else {
+                                    finishSequence(false, "Could not stage the centre frame; original photo was preserved.")
+                                }
+                            }
+                        }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        finishSequence(false, "Photo saved; HDR bracket could not be queued.")
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    finishSequence(false, "Fusion HDR capture failed: " +
+                        (exception.message ?: "Centre exposure could not be saved."))
+                }
+            })
+        } catch (error: Exception) {
+            finishSequence(false, "Could not start Fusion HDR: " +
+                (error.message ?: "Camera unavailable."))
+        }
+    }
+
+    /** Replaces the saved centre JPEG only after the fused file is fully copied. */
+    private fun replaceMediaStoreImageFromFile(uri: Uri, replacement: File, rollback: File): Boolean {
+        if (!replacement.isFile || replacement.length() <= 0L ||
+            !rollback.isFile || rollback.length() <= 0L
+        ) return false
+        return try {
+            val copied = contentResolver.openOutputStream(uri, "wt")?.use { destination ->
+                replacement.inputStream().use { source -> source.copyTo(destination) }
+            } ?: return false
+            if (copied == replacement.length()) {
+                true
+            } else {
+                runCatching {
+                    contentResolver.openOutputStream(uri, "wt")?.use { destination ->
+                        rollback.inputStream().use { source -> source.copyTo(destination) }
+                    }
+                }
+                false
+            }
+        } catch (_: Exception) {
+            runCatching {
+                contentResolver.openOutputStream(uri, "wt")?.use { destination ->
+                    rollback.inputStream().use { source -> source.copyTo(destination) }
+                }
+            }
+            false
+        }
     }
 
     private fun toggleMode() {
@@ -2509,9 +2777,10 @@ class MainActivity : ComponentActivity() {
         cancelPendingTimer()
         if (recording != null) { toast("Stop recording before switching cameras"); return }
         frontCamera = !frontCamera
-        if (frontCamera && (selectedAdvancedPhotoMode != null || selectedUltraHdrPhotos)) {
+        if (frontCamera && (selectedAdvancedPhotoMode != null || selectedUltraHdrPhotos || selectedFusionHdrPhotos)) {
             selectedAdvancedPhotoMode = null
             selectedUltraHdrPhotos = false
+            selectedFusionHdrPhotos = false
             updateAdvancedPhotoButton()
         }
         refreshRawCaptureButton()
