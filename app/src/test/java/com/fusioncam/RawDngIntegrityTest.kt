@@ -33,6 +33,12 @@ class RawDngIntegrityTest {
     }
 
     @Test
+    fun aNonEmptyPayloadIsNotAcceptedAsDngWithoutTiffHeader() {
+        assertFalse(hasValidTiffDngHeader(byteArrayOf(0x01, 0x02, 0x03, 0x04), 1024L))
+        assertFalse(hasValidTiffDngHeader(byteArrayOf(0x49, 0x49, 0x2A, 0x00), 0L))
+    }
+
+    @Test
     fun emptyPayloadIsRejectedBeforeMediaStoreItemCreation() {
         assertFalse(isNonEmptyCapturePayload(0))
         assertFalse(isNonEmptyCapturePayload(-1))
