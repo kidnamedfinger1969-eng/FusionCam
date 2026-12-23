@@ -79,9 +79,11 @@ internal object RawDngWriter {
         try {
             val output = resolver.openOutputStream(uri, "w")
                 ?: throw IOException("Could not open the DNG destination.")
-            output.use {
-                creator.writeImage(it, image)
-                it.flush()
+            output.use { stream ->
+                val verifyingStream = DngVerifyingOutputStream(stream)
+                creator.writeImage(verifyingStream, image)
+                verifyingStream.flush()
+                verifyingStream.requireValidDng()
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -156,6 +158,65 @@ internal object RawDngWriter {
     }
 
 }
+
+/**
+ * Confirms that DngCreator produced a TIFF container before the MediaStore
+ * item is made visible. DNG is TIFF-based; a non-empty byte stream alone is
+ * not enough to call a file a DNG.
+ */
+internal fun hasValidTiffDngHeader(header: ByteArray, byteCount: Long): Boolean {
+    if (byteCount < 8L || header.size < 4) return false
+    val littleEndian = header[0] == 0x49.toByte() &&
+        header[1] == 0x49.toByte() &&
+        header[2] == 0x2A.toByte() &&
+        header[3] == 0x00.toByte()
+    val bigEndian = header[0] == 0x4D.toByte() &&
+        header[1] == 0x4D.toByte() &&
+        header[2] == 0x00.toByte() &&
+        header[3] == 0x2A.toByte()
+    return littleEndian || bigEndian
+}
+
+/** Captures the TIFF header and byte count while streaming without buffering the DNG. */
+private class DngVerifyingOutputStream(
+    private val destination: OutputStream
+) : OutputStream() {
+    private val header = ByteArray(4)
+    private var headerBytes = 0
+    private var byteCount = 0L
+
+    override fun write(value: Int) {
+        destination.write(value)
+        if (headerBytes < header.size) {
+            header[headerBytes++] = value.toByte()
+        }
+        byteCount++
+    }
+
+    override fun write(buffer: ByteArray, offset: Int, length: Int) {
+        require(offset >= 0 && length >= 0 && offset <= buffer.size - length) {
+            "Invalid DNG output buffer range."
+        }
+        destination.write(buffer, offset, length)
+        val copyLength = minOf(header.size - headerBytes, length)
+        if (copyLength > 0) {
+            buffer.copyInto(header, headerBytes, offset, offset + copyLength)
+            headerBytes += copyLength
+        }
+        byteCount += length.toLong()
+    }
+
+    override fun flush() = destination.flush()
+
+    override fun close() = destination.close()
+
+    fun requireValidDng() {
+        if (!hasValidTiffDngHeader(header, byteCount)) {
+            throw IOException("DNG encoder output did not contain a valid TIFF/DNG header.")
+        }
+    }
+}
+
 
 /**
  * Writes a camera-owned ByteBuffer with bounded temporary memory.
