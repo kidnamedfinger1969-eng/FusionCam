@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
     private val sceneAnalysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val offlineSceneAnalyzer = OfflineSceneAnalyzer()
     @Volatile private var aiDirectorEnabled = true
+    @Volatile private var proCameraActive = false
     @Volatile private var lastAiAnalysisAtMs = 0L
     private var aiExposureManualOverride = false
     private var lastAiExposureApplyAtMs = 0L
@@ -1179,6 +1180,10 @@ class MainActivity : ComponentActivity() {
 
     private fun attachAiSceneAnalyzer(imageAnalysis: ImageAnalysis, requestId: Int) {
         lastAiAnalysisAtMs = 0L
+        if (!aiDirectorEnabled || proCameraActive) {
+            imageAnalysis.clearAnalyzer()
+            return
+        }
         imageAnalysis.setAnalyzer(sceneAnalysisExecutor) { frame ->
             try {
                 if (aiDirectorEnabled) {
@@ -1233,7 +1238,7 @@ class MainActivity : ComponentActivity() {
 
     private fun applyLiveSceneReading(reading: OfflineSceneReading, requestId: Int) {
         if (requestId != cameraStartRequestId || !aiAnalysisAvailable ||
-            !aiDirectorEnabled || isFinishing || isDestroyed
+            !aiDirectorEnabled || proCameraActive || isFinishing || isDestroyed
         ) return
 
         latestAiSceneReading = reading
@@ -1267,7 +1272,7 @@ class MainActivity : ComponentActivity() {
             lastAiExposureApplyAtMs = 0L
             if (camera != null) setExposure(0)
             sceneAnalysisUseCase?.let { analysis ->
-                if (aiAnalysisAvailable) attachAiSceneAnalyzer(analysis, cameraStartRequestId)
+                if (aiAnalysisAvailable && !proCameraActive) attachAiSceneAnalyzer(analysis, cameraStartRequestId)
             }
         } else {
             sceneAnalysisUseCase?.clearAnalyzer()
@@ -1283,11 +1288,13 @@ class MainActivity : ComponentActivity() {
     private fun updateAiDirectorUi() {
         if (!::aiDirectorButton.isInitialized || !::aiDirectorStatusLabel.isInitialized) return
         aiDirectorButton.text = when {
+            proCameraActive -> "AI DIRECTOR · PAUSED IN PRO"
             !aiDirectorEnabled -> "AI DIRECTOR · OFF"
             aiExposureManualOverride -> "AI DIRECTOR · ON · EV HOLD"
             else -> "AI DIRECTOR · ON"
         }
         aiDirectorButton.contentDescription = when {
+            proCameraActive -> "The AI Camera Director is fully paused while Pro Camera controls are active"
             !aiDirectorEnabled -> "Enable the fully offline AI Camera Director"
             aiExposureManualOverride -> "AI scene analysis is active; automatic exposure is paused because you adjusted exposure manually"
             else -> "Disable the fully offline AI Camera Director"
@@ -1295,6 +1302,7 @@ class MainActivity : ComponentActivity() {
 
         val reading = latestAiSceneReading
         aiDirectorStatusLabel.text = when {
+            proCameraActive -> "PRO MODE · ALL CAMERA SETTINGS UNDER YOUR CONTROL · AI PAUSED"
             !aiDirectorEnabled -> "AI DIRECTOR · OFF"
             !aiAnalysisAvailable && camera == null -> "AI · WAITING FOR CAMERA"
             !aiAnalysisAvailable -> "AI · LIVE ANALYSIS UNAVAILABLE IN THIS CAMERA MODE"
@@ -3637,6 +3645,20 @@ class MainActivity : ComponentActivity() {
                 .setNegativeButton("CLOSE", null)
                 .setPositiveButton("APPLY", null)
                 .create().also { dialog ->
+                    // Pro Camera is a fully manual-control session: stop AI
+                    // analysis before the user can apply any Pro requests.
+                    proCameraActive = true
+                    sceneAnalysisUseCase?.clearAnalyzer()
+                    updateAiDirectorUi()
+                    dialog.setOnDismissListener {
+                        proCameraActive = false
+                        if (aiDirectorEnabled && aiAnalysisAvailable) {
+                            sceneAnalysisUseCase?.let { analysis ->
+                                attachAiSceneAnalyzer(analysis, cameraStartRequestId)
+                            }
+                        }
+                        updateAiDirectorUi()
+                    }
                     dialog.setOnShowListener {
                         dialog.window?.let { window ->
                             window.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
