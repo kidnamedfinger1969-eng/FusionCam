@@ -1579,9 +1579,7 @@ class MainActivity : ComponentActivity() {
         action: FocusMeteringAction,
         focusId: Int
     ) {
-        if (!aiFaceMeteringSupported || !aiDirectorEnabled || proCameraActive ||
-            (appliedAiFaceMeteringRegion == null && !aiFaceMeteringInFlight)
-        ) {
+        if (!aiFaceMeteringSupported || !aiDirectorEnabled || proCameraActive) {
             startUserFocusAction(activeCamera, action, focusId)
             return
         }
