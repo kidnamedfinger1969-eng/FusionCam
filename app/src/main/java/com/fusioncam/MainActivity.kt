@@ -139,6 +139,8 @@ class MainActivity : ComponentActivity() {
     private var videoFpsRequestId = 0
     private var selectedBitrateMode = 0 // 0 = CameraX automatic, 1 = high, 2 = maximum target
     private var recordingPaused = false
+    private var recordingStartReceived = false
+    private var recordingStopRequested = false
     private var recordedDurationNanos = 0L
     private val externalStoragePicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -924,6 +926,7 @@ class MainActivity : ComponentActivity() {
             timerTriggered = false
             shutterButton.isEnabled = false
             shutterButton.text = "…"
+            recordingStopRequested = true
             recording?.stop()
             return
         }
@@ -966,6 +969,7 @@ class MainActivity : ComponentActivity() {
             if (recording != null) {
                 shutterButton.isEnabled = false
                 shutterButton.text = "…"
+                recordingStopRequested = true
                 recording?.stop()
                 return
             }
@@ -1011,11 +1015,14 @@ class MainActivity : ComponentActivity() {
                 return
             }
             try {
+                recordingStartReceived = false
+                recordingStopRequested = false
                 recording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
                 // Ignore non-finalization events once this screen has been destroyed.
                 // Finalize still runs its resource cleanup in the branch below.
                 if ((isFinishing || isDestroyed) && event !is VideoRecordEvent.Finalize) return@start
                 if (event is VideoRecordEvent.Start) {
+                    recordingStartReceived = true
                     recordingPaused = false
                     videoPauseButton.isEnabled = true
                     videoPauseButton.alpha = 1f
@@ -1055,6 +1062,22 @@ class MainActivity : ComponentActivity() {
                     recordingTimerRunnable?.let { mainHandler.removeCallbacks(it) }
                     recordingTimerRunnable = null
                     camera?.cameraControl?.enableTorch(videoMode && flashOn)
+                    val attemptHadStarted = recordingStartReceived
+                    val stopWasRequested = recordingStopRequested
+                    val encoderFailure = event.error == VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED ||
+                        event.error == VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR ||
+                        event.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA
+                    val retryWithAutoBitrate = event.hasError() &&
+                        !isFinishing && !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                        VideoBitrateOptions.shouldRetryWithAutomatic(
+                            recordingStarted = attemptHadStarted,
+                            stopRequested = stopWasRequested,
+                            selectedMode = selectedBitrateMode,
+                            encoderFailure = encoderFailure
+                        )
+                    recordingStartReceived = false
+                    recordingStopRequested = false
                     recording = null
                     recordingPaused = false
                     recordedDurationNanos = 0L
@@ -1089,7 +1112,19 @@ class MainActivity : ComponentActivity() {
                         event.outputResults.outputUri.takeIf { it != Uri.EMPTY }?.let { failedUri ->
                             runCatching { contentResolver.delete(failedUri, null, null) }
                         }
-                        toast("Video failed: ${event.error}")
+                        if (retryWithAutoBitrate) {
+                            selectedBitrateMode = 0
+                            persistUserSettings()
+                            updateVideoBitrateLabel()
+                            pendingVideoStartAfterCameraReady = true
+                            recordingStatsLabel.text = "RETRYING · AUTO BITRATE"
+                            toast("The selected bitrate could not start on this camera. Retrying once with Auto bitrate.")
+                            startCamera()
+                            return@start
+                        }
+                        val cause = event.cause?.message?.takeIf { it.isNotBlank() }
+                            ?.let { " · $it" }.orEmpty()
+                        toast("Video failed · ${videoRecordingErrorDescription(event.error)} (${event.error})$cause")
                     }
                     // If the user returned while finalization was pending, resume the preview now.
                     if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
@@ -1099,6 +1134,8 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (e: Exception) {
                 recording = null
+                recordingStartReceived = false
+                recordingStopRequested = false
                 pendingVideoStart = false
                 // start() failed before a recording was established, so this
                 // partial staging output is not a recoverable capture.
@@ -1526,6 +1563,20 @@ class MainActivity : ComponentActivity() {
                 startCamera()
             }
         }
+    }
+
+    private fun videoRecordingErrorDescription(error: Int): String = when (error) {
+        VideoRecordEvent.Finalize.ERROR_UNKNOWN -> "Unknown recording error"
+        VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED -> "Recording file-size limit reached"
+        VideoRecordEvent.Finalize.ERROR_INSUFFICIENT_STORAGE -> "Not enough storage space"
+        VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE -> "Camera source became inactive"
+        VideoRecordEvent.Finalize.ERROR_INVALID_OUTPUT_OPTIONS -> "Invalid video output settings"
+        VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED -> "Video or audio encoder failed"
+        VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR -> "Recorder entered an unrecoverable error state"
+        VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA -> "Encoder produced no playable video data"
+        VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED -> "Recording duration limit reached"
+        VideoRecordEvent.Finalize.ERROR_RECORDING_GARBAGE_COLLECTED -> "Recording session was released unexpectedly"
+        else -> "Unrecognized recording error"
     }
 
     private fun targetVideoBitrate(): Int {
@@ -3366,6 +3417,8 @@ class MainActivity : ComponentActivity() {
         // Leaving the camera screen cancels its countdown silently; a toast
         // here would be confusing when the user intentionally switches apps.
         cancelPendingTimer(notifyUser = false)
+        // Lifecycle stop is not a bitrate retry opportunity.
+        if (recording != null) recordingStopRequested = true
         // Finish an active recording cleanly when the camera screen leaves foreground.
         recording?.stop()
         // Release an in-flight exclusive Camera2 RAW session when leaving the screen.
@@ -3404,8 +3457,10 @@ class MainActivity : ComponentActivity() {
         timerRunnable = null
         recordingTimerRunnable?.let { mainHandler.removeCallbacks(it) }
         recordingTimerRunnable = null
+        if (recording != null) recordingStopRequested = true
         recording?.stop()
         recording = null
+        recordingStartReceived = false
         rawCaptureController?.close()
         rawCaptureController = null
         cameraProvider?.unbindAll()

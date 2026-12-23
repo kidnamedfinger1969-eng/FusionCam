@@ -17,4 +17,19 @@ internal object VideoBitrateOptions {
             .toInt()
             .coerceAtLeast(1)
     }
+
+    /**
+     * Retry an encoder-related startup failure once with CameraX's automatic
+     * bitrate. Never restart a recording after frames have started or after a
+     * user/lifecycle stop request; selectedMode becomes AUTO before retry.
+     */
+    fun shouldRetryWithAutomatic(
+        recordingStarted: Boolean,
+        stopRequested: Boolean,
+        selectedMode: Int,
+        encoderFailure: Boolean
+    ): Boolean {
+        return !recordingStarted && !stopRequested &&
+            selectedMode in 1..2 && encoderFailure
+    }
 }

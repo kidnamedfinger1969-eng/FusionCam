@@ -29,6 +29,72 @@ class VideoBitrateOptionsTest {
     }
 
     @Test
+    fun retriesEncoderStartupFailureWithAutomaticBitrate() {
+        assertEquals(
+            true,
+            VideoBitrateOptions.shouldRetryWithAutomatic(
+                recordingStarted = false,
+                stopRequested = false,
+                selectedMode = 1,
+                encoderFailure = true
+            )
+        )
+        assertEquals(
+            true,
+            VideoBitrateOptions.shouldRetryWithAutomatic(
+                recordingStarted = false,
+                stopRequested = false,
+                selectedMode = 2,
+                encoderFailure = true
+            )
+        )
+    }
+
+    @Test
+    fun doesNotRetryAfterRecordingHasStartedOrUserStopped() {
+        assertEquals(
+            false,
+            VideoBitrateOptions.shouldRetryWithAutomatic(
+                recordingStarted = true,
+                stopRequested = false,
+                selectedMode = 2,
+                encoderFailure = true
+            )
+        )
+        assertEquals(
+            false,
+            VideoBitrateOptions.shouldRetryWithAutomatic(
+                recordingStarted = false,
+                stopRequested = true,
+                selectedMode = 2,
+                encoderFailure = true
+            )
+        )
+    }
+
+    @Test
+    fun doesNotRetryStorageOrOutputErrorsOrWhenAlreadyAutomatic() {
+        assertEquals(
+            false,
+            VideoBitrateOptions.shouldRetryWithAutomatic(
+                recordingStarted = false,
+                stopRequested = false,
+                selectedMode = 1,
+                encoderFailure = false
+            )
+        )
+        assertEquals(
+            false,
+            VideoBitrateOptions.shouldRetryWithAutomatic(
+                recordingStarted = false,
+                stopRequested = false,
+                selectedMode = 0,
+                encoderFailure = true
+            )
+        )
+    }
+
+    @Test
     fun veryLargeTargetSaturatesInsteadOfOverflowing() {
         assertEquals(Int.MAX_VALUE, VideoBitrateOptions.targetBitrate(Int.MAX_VALUE, 2))
     }
