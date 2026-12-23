@@ -1036,7 +1036,11 @@ class MainActivity : ComponentActivity() {
                         0.coerceIn(range.lower, range.upper)
                     }
                     exposureSeekBar.progress = exposureIndex - range.lower
-                    camera?.cameraControl?.setExposureCompensationIndex(exposureIndex)
+                    camera?.let { active ->
+                        active.cameraControl.setExposureCompensationIndex(
+                            cameraExposureCompensationIndex(active, exposureIndex)
+                        )
+                    }
                     updateExposureLabel()
                     exposureSeekBar.isEnabled = range.lower != range.upper
                 } else {
@@ -2786,7 +2790,14 @@ class MainActivity : ComponentActivity() {
         flashOn = !flashOn
         updateFlashButtonState(hasFlashOverride = true)
         imageCapture?.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
-        camera?.cameraControl?.enableTorch(videoMode && flashOn)
+        camera?.let { active ->
+            // In still-photo mode, lower exposure modestly while the rear flash
+            // is active. The user's exposure slider value is kept separately.
+            active.cameraControl.setExposureCompensationIndex(
+                cameraExposureCompensationIndex(active, exposureIndex)
+            )
+            active.cameraControl.enableTorch(videoMode && flashOn)
+        }
     }
 
     private fun switchCamera() {
@@ -2936,12 +2947,35 @@ class MainActivity : ComponentActivity() {
         updateZoomPresetSelection()
     }
 
+    /**
+     * Derives the camera-applied exposure index from the user's base setting.
+     * A small negative bias is used only for rear-camera stills with flash on;
+     * no-flash photos, front-camera photos, and video torch operation are unchanged.
+     */
+    private fun cameraExposureCompensationIndex(activeCamera: Camera, baseIndex: Int): Int {
+        val state = activeCamera.cameraInfo.exposureState
+        val range = state.exposureCompensationRange
+        val boundedBase = baseIndex.coerceIn(range.lower, range.upper)
+        if (!flashOn || videoMode || frontCamera || !activeCamera.cameraInfo.hasFlashUnit()) {
+            return boundedBase
+        }
+        val stepEv = state.exposureCompensationStep.toFloat()
+        return FlashExposureMath.compensatedIndex(
+            baseIndex = boundedBase,
+            lower = range.lower,
+            upper = range.upper,
+            stepEv = stepEv
+        ) ?: boundedBase
+    }
+
     private fun setExposure(index: Int) {
         val activeCamera = camera ?: return
         val state = activeCamera.cameraInfo.exposureState
         val range = state.exposureCompensationRange
         val actual = index.coerceIn(range.lower, range.upper)
-        val previousIndex = state.exposureCompensationIndex
+        // exposureIndex stores the user's requested value; the camera may be
+        // applying the temporary rear-flash bias derived from that base value.
+        val previousIndex = exposureIndex
         val requestId = ++exposureRequestId
 
         // Update the UI immediately while CameraX applies the compensation.
@@ -2949,7 +2983,8 @@ class MainActivity : ComponentActivity() {
         exposureSeekBar.progress = actual - range.lower
         updateExposureLabel()
 
-        val future = activeCamera.cameraControl.setExposureCompensationIndex(actual)
+        val appliedIndex = cameraExposureCompensationIndex(activeCamera, actual)
+        val future = activeCamera.cameraControl.setExposureCompensationIndex(appliedIndex)
         future.addListener({
             val succeeded = runCatching { future.get() }.isSuccess
             if (!succeeded && requestId == exposureRequestId && camera === activeCamera &&
