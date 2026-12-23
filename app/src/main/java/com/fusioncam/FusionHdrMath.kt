@@ -38,6 +38,17 @@ internal object FusionHdrMath {
         }
     }
 
+    /**
+     * Rejects ambiguous thumbnail alignment. A flat or low-texture scene can
+     * produce almost identical errors for many shifts; accepting one of those
+     * arbitrary offsets would create avoidable ghosting in the full-size fuse.
+     */
+    fun isAlignmentReliable(bestError: Float, secondBestError: Float): Boolean {
+        if (!bestError.isFinite() || !secondBestError.isFinite()) return false
+        if (bestError < 0f || secondBestError < bestError) return false
+        return bestError <= 0.35f && (secondBestError - bestError) >= 0.0015f
+    }
+
     /** Returns centre, under-exposed, and over-exposed settings only when both sides are available. */
     fun createBracket(
         baseIndex: Int,
