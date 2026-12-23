@@ -4201,8 +4201,11 @@ class MainActivity : ComponentActivity() {
         ) ?: boundedBase
     }
 
-    private fun setExposure(index: Int) {
-        val activeCamera = camera ?: return
+    private fun setExposure(index: Int, onApplied: ((Boolean) -> Unit)? = null) {
+        val activeCamera = camera ?: run {
+            onApplied?.invoke(false)
+            return
+        }
         val state = activeCamera.cameraInfo.exposureState
         val range = state.exposureCompensationRange
         val actual = index.coerceIn(range.lower, range.upper)
@@ -4229,6 +4232,7 @@ class MainActivity : ComponentActivity() {
                 updateExposureLabel()
                 toast("Exposure adjustment could not be applied.")
             }
+            onApplied?.invoke(succeeded)
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -4447,6 +4451,11 @@ class MainActivity : ComponentActivity() {
                 setPadding(0, dpForPro(8), 0, 0)
             })
 
+            val proExposureState = activeCamera.cameraInfo.exposureState
+            val proEvRange = proExposureState.exposureCompensationRange
+            val proEvStep = proExposureState.exposureCompensationStep.toFloat()
+            val proEvAvailable = proEvRange.lower != proEvRange.upper && proEvStep > 0f
+            var evPicker: NumberPicker? = null
             var supportedIsoValues: IntArray? = null
             var supportedShutterTimesNs: LongArray? = null
             var isoPicker: NumberPicker? = null
@@ -4490,9 +4499,21 @@ class MainActivity : ComponentActivity() {
                 addStatusCard(
                     "MANUAL ISO + SHUTTER",
                     "NOT AVAILABLE",
-                    "This camera firmware does not expose the Camera2 manual-sensor request controls to FusionCam. Automatic exposure remains active; use exposure compensation instead.",
+                    "The active rear camera does not expose Camera2 manual-sensor controls to FusionCam. Use the supported EV control below; no simulated ISO or shutter values are shown.",
                     false
                 )
+                if (proEvAvailable) {
+                    addSection("EXPOSURE COMPENSATION")
+                    evPicker = addPicker(
+                        "EV · AUTO EXPOSURE BIAS",
+                        proEvRange.lower,
+                        proEvRange.upper,
+                        exposureIndex
+                    ) { value ->
+                        val ev = value * proEvStep
+                        (if (ev > 0f) "+" else "") + String.format(Locale.US, "%.1f EV", ev)
+                    }
+                }
             }
 
             var focusPicker: NumberPicker? = null
@@ -4750,6 +4771,15 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
+                                val requestedEvIndex = evPicker?.value
+                                if (requestedEvIndex != null) {
+                                    val ev = requestedEvIndex * proEvStep
+                                    appliedSettings.add(
+                                        "EV " + (if (ev > 0f) "+" else "") +
+                                            String.format(Locale.US, "%.1f", ev)
+                                    )
+                                }
+
                                 if (appliedSettings.isEmpty()) {
                                     toast("No adjustable Pro controls are advertised by this camera.")
                                     dialog.dismiss()
@@ -4788,7 +4818,16 @@ class MainActivity : ComponentActivity() {
                                                     sceneAnalysisUseCase?.clearAnalyzer()
                                                     updateAiDirectorUi()
                                                     updateModeButtonLabel()
-                                                    toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}. Take a test photo to confirm the visible result.")
+                                                    if (requestedEvIndex != null) {
+                                                        setExposure(requestedEvIndex) { succeeded ->
+                                                            if (succeeded) {
+                                                                toast("Pro EV applied · " + exposureLabel.text.toString())
+                                                            } else {
+                                                                toast("Pro EV could not be applied by this camera.")
+                                                            }
+                                                        }
+                                                    }
+                                                    toast("Camera accepted Pro requests · ${appliedSettings.joinToString(" · ")}. Live sensor readout shows the resulting exposure.")
                                                     if (dialog.isShowing) dialog.dismiss()
                                                 }
                                             }
@@ -4819,9 +4858,14 @@ class MainActivity : ComponentActivity() {
                                         resetFuture.get()
                                         runOnUiThread {
                                             selectedWhiteBalanceMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
+                                            selectedProIso = null
+                                            selectedProExposureTimeNs = null
+                                            selectedProFocusPercent = 0
+                                            exposureIndex = 0
                                             proSettingsApplied = false
                                             proCameraActive = false
                                             persistUserSettings()
+                                            setExposure(0)
                                             updateAiDirectorUi()
                                             updateModeButtonLabel()
                                             toast("Automatic camera controls restored")
