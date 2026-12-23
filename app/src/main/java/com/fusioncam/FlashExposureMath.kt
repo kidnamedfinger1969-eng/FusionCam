@@ -12,6 +12,17 @@ import kotlin.math.roundToInt
 internal object FlashExposureMath {
     const val DEFAULT_FLASH_BIAS_EV = -0.7f
 
+    /**
+     * Ambient preview metering can ask for positive EV in a dark room, but a
+     * direct flash supplies additional illumination at capture time. Do not
+     * carry a positive ambient-only recommendation into a flash exposure.
+     * Negative highlight-protection recommendations remain available.
+     */
+    fun directorExposureEv(recommendedEv: Float, flashEnabled: Boolean): Float {
+        if (!recommendedEv.isFinite()) return 0f
+        return if (flashEnabled) recommendedEv.coerceAtMost(0f) else recommendedEv
+    }
+
     fun compensatedIndex(
         baseIndex: Int,
         lower: Int,
