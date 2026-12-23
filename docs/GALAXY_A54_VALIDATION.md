@@ -36,10 +36,11 @@ This checklist separates automated build verification from tests that require th
 - [ ] Confirm a failure after recording has begun, a user stop, and an insufficient-storage error do not trigger a bitrate retry.
 
 ## High-speed video (120 FPS)
-- [ ] Run VIDEO → 120 FPS · CHECK DEVICE and save the full rear-camera report with the Android/One UI version.
+- [ ] Run VIDEO → 120 FPS · CHECK / RECORD and save the full rear-camera report with the Android/One UI version.
 - [ ] Confirm whether each rear Camera2 ID advertises constrained-high-speed sizes and ranges that include 120 FPS.
 - [ ] Confirm whether the AVC encoder reports the same size/rate combination as supported.
-- [ ] Treat a positive survey as a candidate only. Do not expose 120 FPS recording until FusionCam has a dedicated CameraConstrainedHighSpeedCaptureSession recorder, successful capture/mux validation, and sustained thermal testing on the A54.
+- [ ] A dedicated Camera2 constrained-high-speed recorder is now implemented for the matching rear-camera/AVC size and FPS mode. Verify that it actually starts and writes a playable 720p/120 FPS MP4 on this A54.
+- [ ] Validate actual encoded frame timestamps, dropped frames, audio synchronization, playback speed, and sustained thermal stability; an advertised mode or successful file write alone is not proof of correct 120 FPS output.
 - [ ] Once that pipeline exists, validate actual recorded frame timestamps and dropped-frame behavior; a selected request value alone is not proof of 120 captured frames per second.
 
 ## RAW/DNG

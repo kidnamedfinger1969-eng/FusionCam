@@ -231,7 +231,7 @@ internal object HighSpeedVideoFeasibility {
             appendLine()
             appendLine("IMPORTANT")
             appendLine("Camera2 high-speed modes and encoder capability queries are necessary checks, not proof of a stable recording pipeline.")
-            appendLine("FusionCam still needs a dedicated CameraConstrainedHighSpeedCaptureSession path and on-device validation before 120 FPS can be offered as a recording option.")
+            appendLine("FusionCam now includes a dedicated CameraConstrainedHighSpeedCaptureSession recording path. Successful operation, encoded frame rate, dropped frames and sustained thermal stability still require validation on the physical A54.")
             appendLine("The existing CameraX normal-speed recorder remains unchanged.")
         }
     }

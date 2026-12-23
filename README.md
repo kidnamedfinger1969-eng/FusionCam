@@ -18,7 +18,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - **Genuine RAW/DNG still-capture implementation:** the app selects the rear Camera2 sensor with the largest advertised RAW output, offers up to five advertised DNG sizes, supports the sensor's advertised automatic-exposure compensation range, temporarily releases CameraX, opens a dedicated RAW_SENSOR session, matches the received RAW image to its CaptureResult timestamp, writes a DNG with Android's DngCreator, then restores the normal CameraX preview.
 
 ## Video recording
-- Rear-camera 120 FPS capability survey: checks Camera2 constrained-high-speed size/FPS combinations and matching AVC encoder size/rate support. This is diagnostic only; the normal CameraX recorder is not presented as a 120 FPS recorder. A dedicated constrained-high-speed recording session and sustained A54 validation are still required.
+- Rear-camera 120 FPS video recording uses a dedicated Camera2 constrained-high-speed session, a matching AVC encoder, and a 720p output mode when the active rear camera advertises the size/rate combination. The normal CameraX recorder remains independent. Actual A54 capture stability, file timestamps, dropped frames and thermal behavior still require physical-device validation.
 - MP4 recording through CameraX Recorder with microphone audio when permission is granted.
 - Runtime-supported quality selection (UHD/FHD/HD/SD when reported by the active lens).
 - Live Camera2 capture-cadence estimate derived from sensor timestamps, alongside read-only ISO/shutter data. The estimate describes camera capture-result cadence, not the encoded MP4 frame rate or screen presentation rate.

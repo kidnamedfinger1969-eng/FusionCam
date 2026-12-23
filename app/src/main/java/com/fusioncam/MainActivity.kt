@@ -185,8 +185,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result[Manifest.permission.CAMERA] == true && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) startCamera()
-        else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
         val requestedHighSpeedMode = pendingHighSpeedModeAfterPermission
         if (requestedHighSpeedMode != null) {
             pendingHighSpeedModeAfterPermission = null
@@ -201,6 +199,10 @@ class MainActivity : ComponentActivity() {
             }
             return@register
         }
+        if (result[Manifest.permission.CAMERA] == true &&
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        ) startCamera()
+        else if (!hasCameraPermission()) toast("Camera permission is required for FusionCam.")
         if (pendingVideoStart) {
             pendingVideoStart = false
             if (result[Manifest.permission.RECORD_AUDIO] == true &&
@@ -1088,6 +1090,11 @@ class MainActivity : ComponentActivity() {
         zoomSeekBar.isEnabled = false
         exposureSeekBar.isEnabled = false
         highSpeedSurveyButton.text = "120 FPS · STARTING"
+        videoQualityButton.text = "VIDEO QUALITY · 720P 120 FPS"
+        videoQualityButton.isEnabled = false
+        videoBitrateButton.isEnabled = false
+        videoFpsButton.isEnabled = false
+        highSpeedSurveyButton.isEnabled = false
         recordingStatsLabel.text = "PREPARING · 720P 120 FPS"
         shutterButton.isEnabled = false
         setRecordingVisual(false)
@@ -1124,7 +1131,8 @@ class MainActivity : ComponentActivity() {
             val outputFile = createExternalStagingFile(displayName)
             highSpeedDisplayName = displayName
             highSpeedOutputFile = outputFile
-            val controller = HighSpeedVideoRecordingController(
+            lateinit var controller: HighSpeedVideoRecordingController
+            controller = HighSpeedVideoRecordingController(
                 context = this,
                 mode = mode,
                 previewSurface = previewSurface,
@@ -1232,6 +1240,11 @@ class MainActivity : ComponentActivity() {
         highSpeedPreviewView.visibility = View.GONE
         previewView.visibility = View.VISIBLE
         highSpeedSurveyButton.text = "120 FPS · CHECK / RECORD"
+        videoQualityButton.isEnabled = true
+        videoBitrateButton.isEnabled = true
+        videoFpsButton.isEnabled = true
+        highSpeedSurveyButton.isEnabled = true
+        updateVideoQualityLabel()
 
         if (success && output.isFile && output.length() > 0L) {
             recordingStatsLabel.text = "SAVED · 720P 120 FPS"
@@ -1669,6 +1682,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleMode() {
+        if (highSpeedController != null || activeHighSpeedMode != null) {
+            toast("Stop 120 FPS recording before changing camera mode.")
+            return
+        }
         if (photoCaptureInProgress || rawCaptureController != null) {
             toast("Wait for the current camera capture to finish before changing modes.")
             return
@@ -1872,6 +1889,10 @@ class MainActivity : ComponentActivity() {
 
     private fun showVideoFpsOptions() {
         if (!videoMode) return
+        if (highSpeedController != null || activeHighSpeedMode != null) {
+            toast("Stop 120 FPS recording before changing frame rate.")
+            return
+        }
         if (photoCaptureInProgress || recording != null || rawCaptureController != null) {
             toast("Stop the current capture before changing video frame rate.")
             return
@@ -2000,6 +2021,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cycleVideoBitrate() {
+        if (highSpeedController != null || activeHighSpeedMode != null) {
+            toast("Stop 120 FPS recording before changing bitrate.")
+            return
+        }
         if (photoCaptureInProgress || rawCaptureController != null) {
             toast("Wait for the current camera capture to finish before changing bitrate.")
             return
@@ -2024,6 +2049,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cycleVideoQuality() {
+        if (highSpeedController != null || activeHighSpeedMode != null) {
+            toast("Stop 120 FPS recording before changing video quality.")
+            return
+        }
         if (photoCaptureInProgress || rawCaptureController != null) {
             toast("Wait for the current camera capture to finish before changing video quality.")
             return
@@ -2076,6 +2105,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun switchCamera() {
+        if (highSpeedController != null || activeHighSpeedMode != null) {
+            toast("Stop 120 FPS recording before switching cameras.")
+            return
+        }
         if (photoCaptureInProgress || rawCaptureController != null) {
             toast("Wait for the current camera capture to finish before switching cameras.")
             return
