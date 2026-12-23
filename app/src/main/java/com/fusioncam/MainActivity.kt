@@ -8,6 +8,7 @@ import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureResult
 import android.content.ContentValues
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.MediaCodec
@@ -72,6 +73,14 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var highSpeedPreviewView: TextureView
+    private lateinit var cameraRootView: FrameLayout
+    private lateinit var cameraControlScroll: ScrollView
+    private lateinit var cameraControlPanel: LinearLayout
+    private lateinit var cameraTopBar: LinearLayout
+    private lateinit var cameraPrimaryControls: LinearLayout
+    private var lastCameraUiLandscape: Boolean? = null
+    private var cameraUiLastWidth = 0
+    private var previewUseCase: Preview? = null
     private lateinit var gridOverlay: CameraGridOverlay
     private lateinit var gridButton: Button
     private var gridEnabled = false
@@ -325,7 +334,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        cameraRootView = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val root = cameraRootView
         previewView = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -386,7 +396,7 @@ class MainActivity : ComponentActivity() {
         root.addView(focusIndicator, FrameLayout.LayoutParams(dp(64), dp(64)))
 
         // Floating top controls over the live camera preview.
-        val top = LinearLayout(this).apply {
+        cameraTopBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(10))
@@ -402,10 +412,10 @@ class MainActivity : ComponentActivity() {
             textSize = 22f
             contentDescription = "Switch between front and rear cameras"
         }
-        top.addView(flashButton, LinearLayout.LayoutParams(0, dp(44), 1f))
-        top.addView(title, LinearLayout.LayoutParams(0, dp(44), 1.4f))
-        top.addView(switch, LinearLayout.LayoutParams(0, dp(44), 1f))
-        root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        cameraTopBar.addView(flashButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        cameraTopBar.addView(title, LinearLayout.LayoutParams(0, dp(44), 1.4f))
+        cameraTopBar.addView(switch, LinearLayout.LayoutParams(0, dp(44), 1f))
+        root.addView(cameraTopBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         // Compact zoom choices sit just above the main camera controls.
         zoomChoices = LinearLayout(this).apply {
@@ -418,7 +428,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         updateZoomPresets()
-        val panel = LinearLayout(this).apply {
+        cameraControlPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(12), dp(16), dp(16))
@@ -437,11 +447,11 @@ class MainActivity : ComponentActivity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(zoomChoices, android.view.ViewGroup.LayoutParams(-2, dp(38)))
         }
-        panel.addView(zoomScroll, LinearLayout.LayoutParams(-1, dp(38)))
+        cameraControlPanel.addView(zoomScroll, LinearLayout.LayoutParams(-1, dp(38)))
         zoomLabel = text("1.0×", 12f, Color.WHITE)
         zoomLabel.alpha = 0.9f
         zoomLabel.contentDescription = "Current camera zoom: 1 times"
-        panel.addView(zoomLabel)
+        cameraControlPanel.addView(zoomLabel)
         zoomSeekBar = SeekBar(this).apply {
             contentDescription = "Camera zoom control. Swipe to adjust zoom."
             max = 1000
@@ -458,11 +468,11 @@ class MainActivity : ComponentActivity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        panel.addView(zoomSeekBar, LinearLayout.LayoutParams(-1, dp(26)))
+        cameraControlPanel.addView(zoomSeekBar, LinearLayout.LayoutParams(-1, dp(26)))
 
         exposureLabel = text("EXPOSURE  0.0 EV", 11f, Color.LTGRAY)
         exposureLabel.contentDescription = "Exposure compensation: zero EV"
-        panel.addView(exposureLabel)
+        cameraControlPanel.addView(exposureLabel)
         exposureSeekBar = SeekBar(this).apply {
             contentDescription = "Exposure compensation control. Swipe to adjust exposure."
             max = 12
@@ -478,13 +488,13 @@ class MainActivity : ComponentActivity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        panel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, dp(25)))
+        cameraControlPanel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, dp(25)))
         sensorReadoutLabel = text("SENSOR READOUT · WAITING", 9f, 0xFFB7C0C7.toInt()).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.04f
             contentDescription = "Read-only camera sensor exposure information is waiting for the first preview frame."
         }
-        panel.addView(sensorReadoutLabel, LinearLayout.LayoutParams(-1, dp(18)))
+        cameraControlPanel.addView(sensorReadoutLabel, LinearLayout.LayoutParams(-1, dp(18)))
 
         // Keep Pro Camera controls and RAW capture as two distinct features.
         val proActions = LinearLayout(this).apply {
@@ -504,7 +514,7 @@ class MainActivity : ComponentActivity() {
         proActions.addView(storageButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             marginStart = dp(3)
         })
-        panel.addView(proActions, LinearLayout.LayoutParams(-1, dp(40)).apply {
+        cameraControlPanel.addView(proActions, LinearLayout.LayoutParams(-1, dp(40)).apply {
             topMargin = dp(6)
             bottomMargin = dp(8)
         })
@@ -521,7 +531,7 @@ class MainActivity : ComponentActivity() {
         quickSettings.addView(gridButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
         quickSettings.addView(photoQualityButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
         quickSettings.addView(videoQualityButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
-        panel.addView(quickSettings)
+        cameraControlPanel.addView(quickSettings)
 
         videoToolsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -538,7 +548,7 @@ class MainActivity : ComponentActivity() {
         videoToolsRow.addView(videoBitrateButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(3) })
         videoToolsRow.addView(videoFpsButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
         videoToolsRow.addView(videoPauseButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(3) })
-        panel.addView(videoToolsRow)
+        cameraControlPanel.addView(videoToolsRow)
 
         rawVideoSurveyButton = pill("RAW VIDEO · DIAGNOSTICS") {
             runCatching { ProResRawFeasibility.inspectAllRearCameras(this) }
@@ -569,7 +579,7 @@ class MainActivity : ComponentActivity() {
                 }
         }
         rawVideoSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
-        panel.addView(rawVideoSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
+        cameraControlPanel.addView(rawVideoSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
             topMargin = dp(4)
         })
 
@@ -577,14 +587,14 @@ class MainActivity : ComponentActivity() {
             showHighSpeedVideoOptions()
         }
         highSpeedSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
-        panel.addView(highSpeedSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
+        cameraControlPanel.addView(highSpeedSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
             topMargin = dp(4)
         })
 
         recordingStatsLabel = text("READY · MP4", 10f, Color.LTGRAY)
         recordingStatsLabel.gravity = Gravity.CENTER
         recordingStatsLabel.visibility = if (videoMode) View.VISIBLE else View.GONE
-        panel.addView(recordingStatsLabel, LinearLayout.LayoutParams(-1, dp(22)))
+        cameraControlPanel.addView(recordingStatsLabel, LinearLayout.LayoutParams(-1, dp(22)))
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -626,9 +636,27 @@ class MainActivity : ComponentActivity() {
             marginStart = dp(14); marginEnd = dp(14)
         })
         controls.addView(modeButton, LinearLayout.LayoutParams(0, dp(48), 1f))
-        panel.addView(controls)
-        root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        cameraPrimaryControls = controls
+        cameraControlPanel.addView(controls)
+
+        // Scrolling keeps every advanced setting reachable on the shorter landscape
+        // display while the primary shutter controls can stay pinned at the top.
+        cameraControlScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = false
+            addView(cameraControlPanel, ScrollView.LayoutParams(-1, -2))
+        }
+        root.addView(cameraControlScroll, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
+        root.addOnLayoutChangeListener { _, _, _, right, bottom, _, _, _, _ ->
+            updateCameraUiForCurrentOrientation(right, bottom)
+        }
+        root.post {
+            updateCameraUiForCurrentOrientation(root.width, root.height)
+            updateCameraUseCaseTargetRotation()
+        }
 
         val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -676,6 +704,77 @@ class MainActivity : ComponentActivity() {
             scaleDetector.onTouchEvent(event)
             true
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!::cameraRootView.isInitialized) return
+        cameraRootView.post {
+            updateCameraUiForCurrentOrientation(cameraRootView.width, cameraRootView.height)
+            updateCameraUseCaseTargetRotation()
+        }
+    }
+
+    /**
+     * Portrait keeps the familiar bottom control tray. Landscape moves the same
+     * controls into a scrollable side rail, leaving most of the viewfinder clear.
+     */
+    private fun updateCameraUiForCurrentOrientation(width: Int, height: Int) {
+        if (!::cameraRootView.isInitialized || !::cameraControlScroll.isInitialized ||
+            width <= 0 || height <= 0
+        ) return
+        val landscape = width > height
+        if (lastCameraUiLandscape == landscape && cameraUiLastWidth == width) return
+
+        lastCameraUiLandscape = landscape
+        cameraUiLastWidth = width
+        val sideWidth = minOf(dp(292), (width * 0.46f).toInt()).coerceAtLeast(dp(232))
+
+        val controlsParams = cameraControlScroll.layoutParams as FrameLayout.LayoutParams
+        controlsParams.width = if (landscape) sideWidth else FrameLayout.LayoutParams.MATCH_PARENT
+        controlsParams.height = if (landscape) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT
+        controlsParams.gravity = if (landscape) Gravity.END or Gravity.TOP else Gravity.BOTTOM
+        controlsParams.setMargins(0, 0, 0, 0)
+        cameraControlScroll.layoutParams = controlsParams
+        cameraControlScroll.isFillViewport = landscape
+
+        val topParams = cameraTopBar.layoutParams as FrameLayout.LayoutParams
+        topParams.width = if (landscape) (width - sideWidth).coerceAtLeast(0) else FrameLayout.LayoutParams.MATCH_PARENT
+        topParams.height = FrameLayout.LayoutParams.WRAP_CONTENT
+        topParams.gravity = Gravity.TOP or Gravity.START
+        cameraTopBar.layoutParams = topParams
+
+        // Keep shutter/gallery/mode and the recording state visible without scrolling.
+        cameraControlPanel.removeView(cameraPrimaryControls)
+        cameraControlPanel.removeView(recordingStatsLabel)
+        if (landscape) {
+            cameraControlPanel.addView(cameraPrimaryControls, 0)
+            cameraControlPanel.addView(recordingStatsLabel, 1)
+            cameraControlPanel.setPadding(dp(12), dp(10), dp(12), dp(12))
+        } else {
+            cameraControlPanel.addView(recordingStatsLabel)
+            cameraControlPanel.addView(cameraPrimaryControls)
+            cameraControlPanel.setPadding(dp(16), dp(12), dp(16), dp(16))
+        }
+
+        (cameraControlPanel.background as? android.graphics.drawable.GradientDrawable)?.cornerRadii =
+            if (landscape) {
+                val radius = dp(22).toFloat()
+                floatArrayOf(radius, radius, 0f, 0f, 0f, 0f, radius, radius)
+            } else {
+                val radius = dp(22).toFloat()
+                floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            }
+        cameraControlScroll.scrollTo(0, 0)
+        cameraControlScroll.requestLayout()
+    }
+
+    /** Update CameraX metadata rotation without rebinding or stopping a recording. */
+    private fun updateCameraUseCaseTargetRotation() {
+        val rotation = windowManager.defaultDisplay.rotation
+        runCatching { previewUseCase?.targetRotation = rotation }
+        runCatching { imageCapture?.targetRotation = rotation }
+        runCatching { videoCapture?.targetRotation = rotation }
     }
 
     override fun onStart() {
@@ -831,10 +930,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
+                val displayRotation = windowManager.defaultDisplay.rotation
                 val preview = previewBuilder.build().also {
+                    it.targetRotation = displayRotation
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
+                previewUseCase = preview
                 imageCapture = ImageCapture.Builder()
+                    .setTargetRotation(displayRotation)
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .setJpegQuality(selectedJpegQuality)
                     .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
@@ -863,7 +966,9 @@ class MainActivity : ComponentActivity() {
                 val targetBitrate = targetVideoBitrate()
                 if (targetBitrate > 0) recorderBuilder.setTargetVideoEncodingBitRate(targetBitrate)
                 val recorder = recorderBuilder.build()
-                videoCapture = VideoCapture.withOutput(recorder)
+                videoCapture = VideoCapture.withOutput(recorder).also {
+                    it.targetRotation = displayRotation
+                }
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
                 restoreSavedWhiteBalance(camera)
@@ -935,6 +1040,7 @@ class MainActivity : ComponentActivity() {
                 // partial configuration and discard references before a retry.
                 runCatching { provider.unbindAll() }
                 camera = null
+                previewUseCase = null
                 imageCapture = null
                 videoCapture = null
                 supportedVideoQualities = emptyList()
@@ -1085,6 +1191,7 @@ class MainActivity : ComponentActivity() {
         cameraStartRequestId++
         runCatching { cameraProvider?.unbindAll() }
         camera = null
+        previewUseCase = null
         imageCapture = null
         videoCapture = null
         previewView.visibility = View.GONE
@@ -3926,6 +4033,7 @@ class MainActivity : ComponentActivity() {
         // Explicitly release CameraX use cases while the activity is not visible.
         cameraProvider?.unbindAll()
         camera = null
+        previewUseCase = null
         super.onStop()
     }
 
@@ -3949,6 +4057,7 @@ class MainActivity : ComponentActivity() {
         rawCaptureController = null
         cameraProvider?.unbindAll()
         camera = null
+        previewUseCase = null
         imageCapture = null
         videoCapture = null
         cameraProvider = null
