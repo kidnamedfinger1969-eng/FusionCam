@@ -715,13 +715,12 @@ class MainActivity : ComponentActivity() {
             cameraControlPanel.removeViewAt(1)
             cameraAdvancedPanel.addView(child)
         }
-        val moreControlsButton = pill("MORE CONTROLS  ⌃") {
+        lateinit var moreControlsButton: Button
+        moreControlsButton = pill("MORE CONTROLS  ⌃") {
             val expand = cameraAdvancedPanel.visibility != View.VISIBLE
             cameraAdvancedPanel.visibility = if (expand) View.VISIBLE else View.GONE
-            moreControlsButtonLabel@ run {
-                // Keep the label in sync without changing the current camera mode.
-                moreControlsButton.text = if (expand) "LESS CONTROLS  ⌄" else "MORE CONTROLS  ⌃"
-            }
+            // Keep the label in sync without changing the current camera mode.
+            moreControlsButton.text = if (expand) "LESS CONTROLS  ⌄" else "MORE CONTROLS  ⌃"
         }
         cameraControlPanel.addView(moreControlsButton, 1, LinearLayout.LayoutParams(-1, dp(34)).apply {
             topMargin = dp(3)
