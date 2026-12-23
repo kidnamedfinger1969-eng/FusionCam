@@ -115,6 +115,75 @@ class CameraRawSupportTest {
     }
 
     @Test
+    fun selectsPhysicalOnlyRearRawSensorThroughItsLogicalCameraRoute() {
+        val selected = CameraRawSupport.selectBestRearRawCamera(
+            listOf(
+                RearRawCameraCandidate(
+                    cameraId = "logical-rear",
+                    isRearCamera = true,
+                    rawCapabilityAdvertised = false,
+                    rawSizes = emptyList()
+                ),
+                RearRawCameraCandidate(
+                    cameraId = "logical-rear",
+                    isRearCamera = true,
+                    rawCapabilityAdvertised = true,
+                    rawSizes = listOf(RawCameraOutputSize(4_032, 3_024)),
+                    physicalCameraId = "physical-main"
+                )
+            )
+        )
+
+        assertEquals("logical-rear", selected?.cameraId)
+        assertEquals("physical-main", selected?.physicalCameraId)
+        assertEquals(
+            listOf(RawCameraOutputSize(4_032, 3_024)),
+            selected?.rawSizes
+        )
+    }
+
+    @Test
+    fun prefersDirectlyOpenableCameraWhenDirectAndPhysicalRoutesHaveEqualResolution() {
+        val selected = CameraRawSupport.selectBestRearRawCamera(
+            listOf(
+                RearRawCameraCandidate(
+                    cameraId = "logical-parent",
+                    isRearCamera = true,
+                    rawCapabilityAdvertised = true,
+                    rawSizes = listOf(RawCameraOutputSize(4_000, 3_000)),
+                    physicalCameraId = "physical-main"
+                ),
+                RearRawCameraCandidate(
+                    cameraId = "standalone-main",
+                    isRearCamera = true,
+                    rawCapabilityAdvertised = true,
+                    rawSizes = listOf(RawCameraOutputSize(4_000, 3_000))
+                )
+            )
+        )
+
+        assertEquals("standalone-main", selected?.cameraId)
+        assertEquals(null, selected?.physicalCameraId)
+    }
+
+    @Test
+    fun ignoresPhysicalRawRouteWhenItsParentIsNotRearFacing() {
+        val selected = CameraRawSupport.selectBestRearRawCamera(
+            listOf(
+                RearRawCameraCandidate(
+                    cameraId = "front-logical",
+                    isRearCamera = false,
+                    rawCapabilityAdvertised = true,
+                    rawSizes = listOf(RawCameraOutputSize(8_000, 6_000)),
+                    physicalCameraId = "front-physical"
+                )
+            )
+        )
+
+        assertEquals(null, selected)
+    }
+
+    @Test
     fun returnsNoRawSelectionWhenOnlyFrontCameraAdvertisesRaw() {
         val selected = CameraRawSupport.selectBestRearRawCamera(
             listOf(
