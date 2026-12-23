@@ -1217,27 +1217,18 @@ class MainActivity : ComponentActivity() {
      */
     private fun samplePreviewLuma(image: ImageProxy): ByteArray? {
         val plane = image.planes.firstOrNull() ?: return null
-        val buffer = plane.buffer
-        val base = buffer.position()
-        val limit = buffer.limit()
-        val width = image.width
-        val height = image.height
-        if (width <= 0 || height <= 0 || plane.rowStride <= 0 || plane.pixelStride <= 0) return null
-
-        val columns = 24
-        val rows = 18
-        val samples = ByteArray(columns * rows)
-        var index = 0
-        for (row in 0 until rows) {
-            val y = ((row + 0.5) * height / rows).toInt().coerceIn(0, height - 1)
-            for (column in 0 until columns) {
-                val x = ((column + 0.5) * width / columns).toInt().coerceIn(0, width - 1)
-                val offset = base + y * plane.rowStride + x * plane.pixelStride
-                if (offset < base || offset >= limit) return null
-                samples[index++] = buffer.get(offset)
-            }
-        }
-        return samples
+        val crop = image.cropRect
+        return PreviewLumaSampler.sample(
+            buffer = plane.buffer,
+            imageWidth = image.width,
+            imageHeight = image.height,
+            rowStride = plane.rowStride,
+            pixelStride = plane.pixelStride,
+            cropLeft = crop.left,
+            cropTop = crop.top,
+            cropRight = crop.right,
+            cropBottom = crop.bottom
+        )
     }
 
     private fun applyLiveSceneReading(
