@@ -74,11 +74,19 @@ internal class RawCamera2CaptureController(
     private var completedResult: CaptureResult? = null
     private var receivedImage: Image? = null
     private var receivedJpeg: Image? = null
+    private var setupTimeout: Runnable? = null
+    private var setupFailed = false
     private var captureTimeout: Runnable? = null
 
     fun start() {
         handler.post {
             if (closed.get()) return@post
+            setupTimeout?.let(handler::removeCallbacks)
+            setupTimeout = Runnable {
+                if (session == null && !setupFailed && !closed.get()) {
+                    fail("Timed out while opening the camera or configuring its RAW session. Please retry.")
+                }
+            }.also { handler.postDelayed(it, SESSION_SETUP_TIMEOUT_MS) }
             try {
                 if (ContextCompat.checkSelfPermission(
                         appContext, Manifest.permission.CAMERA
@@ -188,10 +196,12 @@ internal class RawCamera2CaptureController(
         try {
             val callback = object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(configured: CameraCaptureSession) {
-                    if (closed.get()) {
+                    if (closed.get() || setupFailed) {
                         configured.close()
                         return
                     }
+                    setupTimeout?.let(handler::removeCallbacks)
+                    setupTimeout = null
                     session = configured
                     listener.onReady(rawSize)
                 }
@@ -508,6 +518,9 @@ internal class RawCamera2CaptureController(
     }
 
     private fun fail(message: String) {
+        setupFailed = true
+        setupTimeout?.let(handler::removeCallbacks)
+        setupTimeout = null
         captureTimeout?.let(handler::removeCallbacks)
         captureTimeout = null
         captureInProgress = false
@@ -576,6 +589,8 @@ internal class RawCamera2CaptureController(
         runCatching { receivedJpeg?.close() }
         receivedJpeg = null
         completedResult = null
+        setupTimeout?.let(handler::removeCallbacks)
+        setupTimeout = null
         captureTimeout?.let(handler::removeCallbacks)
         captureTimeout = null
         runCatching { reader?.setOnImageAvailableListener(null, null) }
@@ -596,6 +611,7 @@ internal class RawCamera2CaptureController(
     }
 
     private companion object {
+        const val SESSION_SETUP_TIMEOUT_MS = 15_000L
         const val CAPTURE_TIMEOUT_MS = 15_000L
     }
 }
