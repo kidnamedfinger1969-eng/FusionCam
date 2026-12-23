@@ -167,6 +167,8 @@ class MainActivity : ComponentActivity() {
     private var flashOn = false
     private var zoomRatio = 1f
     private var exposureIndex = 0
+    // Preserve EV as an exposure value so it survives sensor-step changes and app restarts.
+    private var preferredExposureEv = 0f
     // Saved Pro values are reused only after the active rear camera advertises
     // matching Camera2 capabilities and accepts the request.
     private var selectedProIso: Int? = null
@@ -338,6 +340,7 @@ class MainActivity : ComponentActivity() {
         selectedProIso = prefs.getInt("pro_iso", -1).takeIf { it > 0 }
         selectedProExposureTimeNs = prefs.getLong("pro_shutter_ns", -1L).takeIf { it > 0L }
         selectedProFocusPercent = prefs.getInt("pro_focus_percent", 0).coerceIn(0, 100)
+        preferredExposureEv = prefs.getFloat("exposure_ev", 0f).takeIf { it.isFinite() } ?: 0f
 
         updateModeButtonLabel()
         setRecordingVisual(false)
@@ -388,6 +391,7 @@ class MainActivity : ComponentActivity() {
             .putInt("pro_iso", selectedProIso ?: -1)
             .putLong("pro_shutter_ns", selectedProExposureTimeNs ?: -1L)
             .putInt("pro_focus_percent", selectedProFocusPercent)
+            .putFloat("exposure_ev", preferredExposureEv)
             .apply()
     }
 
@@ -1360,7 +1364,7 @@ class MainActivity : ComponentActivity() {
                 exposureRequestId++
                 val exposureState = camera?.cameraInfo?.exposureState
                 val range = exposureState?.exposureCompensationRange
-                val previousExposureEv = exposureIndex * exposureStepEv
+                val previousExposureEv = preferredExposureEv
                 exposureStepEv = exposureState?.exposureCompensationStep?.toFloat() ?: 0f
                 if (range != null) {
                     exposureSeekBar.max = (range.upper - range.lower).coerceAtLeast(0)
@@ -1370,6 +1374,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         0.coerceIn(range.lower, range.upper)
                     }
+                    preferredExposureEv = exposureIndex * exposureStepEv
                     exposureSeekBar.progress = exposureIndex - range.lower
                     camera?.let { active ->
                         active.cameraControl.setExposureCompensationIndex(
@@ -4189,7 +4194,7 @@ class MainActivity : ComponentActivity() {
         val state = activeCamera.cameraInfo.exposureState
         val range = state.exposureCompensationRange
         val boundedBase = baseIndex.coerceIn(range.lower, range.upper)
-        if (!flashOn || videoMode || frontCamera || !activeCamera.cameraInfo.hasFlashUnit()) {
+        if (proCameraActive || !flashOn || videoMode || frontCamera || !activeCamera.cameraInfo.hasFlashUnit()) {
             return boundedBase
         }
         val stepEv = state.exposureCompensationStep.toFloat()
@@ -4216,6 +4221,10 @@ class MainActivity : ComponentActivity() {
 
         // Update the UI immediately while CameraX applies the compensation.
         exposureIndex = actual
+        preferredExposureEv = actual * exposureStepEv
+        getSharedPreferences("camera_settings", MODE_PRIVATE).edit()
+            .putFloat("exposure_ev", preferredExposureEv)
+            .apply()
         exposureSeekBar.progress = actual - range.lower
         updateExposureLabel()
 
