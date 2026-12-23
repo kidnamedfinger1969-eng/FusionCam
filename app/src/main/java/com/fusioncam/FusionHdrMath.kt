@@ -19,6 +19,25 @@ internal object FusionHdrMath {
         (gaussian * clippingPenalty).coerceAtLeast(0.0005f)
     }
 
+    /**
+     * Widens the bracket when the live preview contains both deep shadows and
+     * clipped highlights. The result is deliberately conservative so it can
+     * still fit typical mid-range Camera2 exposure-compensation ranges.
+     */
+    fun recommendedBracketOffsetEv(
+        shadowFraction: Double,
+        highlightFraction: Double
+    ): Float {
+        if (!shadowFraction.isFinite() || !highlightFraction.isFinite()) return 1f
+        val shadows = shadowFraction.coerceIn(0.0, 1.0)
+        val highlights = highlightFraction.coerceIn(0.0, 1.0)
+        return when {
+            shadows >= 0.18 && highlights >= 0.04 -> 1.33f
+            shadows >= 0.25 || highlights >= 0.08 -> 1.15f
+            else -> 1f
+        }
+    }
+
     /** Returns centre, under-exposed, and over-exposed settings only when both sides are available. */
     fun createBracket(
         baseIndex: Int,
