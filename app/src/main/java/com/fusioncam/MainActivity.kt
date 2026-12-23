@@ -1077,10 +1077,14 @@ class MainActivity : ComponentActivity() {
                     aiAnalysisAvailable = false
                     provider.bindToLifecycle(this, selector, extensionConfig)
                 } else {
+                    // Bind only the active capture use case. This keeps the
+                    // preview + capture + analysis combination to three streams.
                     val analysedBinding = runCatching {
-                        provider.bindToLifecycle(
-                            this, selector, preview, imageCapture!!, videoCapture!!, imageAnalysis
-                        )
+                        if (videoMode) {
+                            provider.bindToLifecycle(this, selector, preview, videoCapture!!, imageAnalysis)
+                        } else {
+                            provider.bindToLifecycle(this, selector, preview, imageCapture!!, imageAnalysis)
+                        }
                     }
                     if (analysedBinding.isSuccess) {
                         aiAnalysisAvailable = true
@@ -1092,7 +1096,11 @@ class MainActivity : ComponentActivity() {
                         sceneAnalysisUseCase = null
                         runCatching { provider.unbindAll() }
                         aiAnalysisAvailable = false
-                        provider.bindToLifecycle(this, selector, preview, imageCapture!!, videoCapture!!)
+                        if (videoMode) {
+                            provider.bindToLifecycle(this, selector, preview, videoCapture!!)
+                        } else {
+                            provider.bindToLifecycle(this, selector, preview, imageCapture!!)
+                        }
                     }
                 }
                 updateAiDirectorUi()
@@ -1275,6 +1283,7 @@ class MainActivity : ComponentActivity() {
         val reading = latestAiSceneReading
         aiDirectorStatusLabel.text = when {
             !aiDirectorEnabled -> "AI DIRECTOR · OFF"
+            !aiAnalysisAvailable && camera == null -> "AI · WAITING FOR CAMERA"
             !aiAnalysisAvailable -> "AI · LIVE ANALYSIS UNAVAILABLE IN THIS CAMERA MODE"
             reading == null -> "AI · ANALYSING LIVE VIEW ON-DEVICE"
             aiExposureManualOverride -> "AI · ${reading.sceneKind.label} · EXPOSURE MANUAL"
