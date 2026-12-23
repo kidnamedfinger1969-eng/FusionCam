@@ -117,6 +117,9 @@ class MainActivity : ComponentActivity() {
     @Volatile private var aiFaceAfMeteringSupported = false
     @Volatile private var aiFaceMeteringSupported = false
     @Volatile private var latestDetectedAiFaceRegion: FaceMeteringRegion? = null
+    @Volatile private var latestAiAfState: Int? = null
+    @Volatile private var latestAiAfMode: Int? = null
+    @Volatile private var latestAiAfStateAtMs = 0L
     @Volatile private var aiUserFocusOverrideUntilMs = 0L
     private var aiFaceSensorBounds: FaceSensorBounds? = null
     private var appliedAiFaceMeteringRegion: FaceMeteringRegion? = null
@@ -1043,6 +1046,15 @@ class MainActivity : ComponentActivity() {
                             val captureCadenceFps = frameRateMonitor.addTimestamp(
                                 result.get(CaptureResult.SENSOR_TIMESTAMP)
                             )
+                            if (aiDirectorEnabled && !proCameraActive) {
+                                latestAiAfState = result.get(CaptureResult.CONTROL_AF_STATE)
+                                latestAiAfMode = result.get(CaptureResult.CONTROL_AF_MODE)
+                                latestAiAfStateAtMs = SystemClock.elapsedRealtime()
+                            } else {
+                                latestAiAfState = null
+                                latestAiAfMode = null
+                                latestAiAfStateAtMs = 0L
+                            }
                             val detectedFaces = if (
                                 aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF &&
                                 aiDirectorEnabled && !proCameraActive
@@ -1565,6 +1577,9 @@ class MainActivity : ComponentActivity() {
         desiredAiFaceMeteringRegion = null
         appliedAiFaceMeteringRegion = null
         latestDetectedAiFaceRegion = null
+        latestAiAfState = null
+        latestAiAfMode = null
+        latestAiAfStateAtMs = 0L
         aiUserFocusOverrideUntilMs = 0L
         aiFaceMeteringResumeRunnable?.let(mainHandler::removeCallbacks)
         aiFaceMeteringResumeRunnable = null
@@ -2363,6 +2378,68 @@ class MainActivity : ComponentActivity() {
      * is used as a practical default. A bounded timeout prevents a bad HAL focus
      * callback from leaving the shutter disabled indefinitely.
      */
+    /**
+     * When the director already has a face-weighted AF region active, avoid
+     * replacing it with a centre-of-preview AF target. Continuous-picture AF
+     * runs on that face region; wait for a fresh focused result, bounded by the
+     * same preflight timeout. A recent deliberate tap continues to take priority.
+     */
+    private fun waitForAppliedFaceAutofocus(
+        activeCamera: Camera,
+        focusId: Int,
+        captureAction: () -> Unit
+    ) {
+        val startedAt = SystemClock.elapsedRealtime()
+        val deadline = startedAt + FlashFocusPolicy.FOCUS_TIMEOUT_MS
+        var completed = false
+        lateinit var poll: Runnable
+
+        fun finish(successful: Boolean) {
+            if (completed) return
+            completed = true
+            mainHandler.removeCallbacks(poll)
+            if (camera !== activeCamera || focusId != focusRequestId ||
+                isFinishing || isDestroyed
+            ) {
+                photoCaptureInProgress = false
+                return
+            }
+            if (successful) {
+                mainHandler.postDelayed({
+                    if (camera === activeCamera && focusId == focusRequestId &&
+                        !isFinishing && !isDestroyed
+                    ) captureAction() else photoCaptureInProgress = false
+                }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
+            } else {
+                toast("Face autofocus could not confirm focus. Keep the subject still or tap to focus.")
+                captureAction()
+            }
+        }
+
+        poll = object : Runnable {
+            override fun run() {
+                if (camera !== activeCamera || focusId != focusRequestId ||
+                    isFinishing || isDestroyed
+                ) {
+                    finish(false)
+                    return
+                }
+                val freshState = latestAiAfStateAtMs >= startedAt
+                val focused = freshState && FlashFocusPolicy.isAfConverged(latestAiAfState)
+                if (focused) {
+                    finish(true)
+                } else if (SystemClock.elapsedRealtime() >= deadline) {
+                    finish(false)
+                } else {
+                    mainHandler.postDelayed(this, FlashFocusPolicy.AF_STATE_POLL_INTERVAL_MS)
+                }
+            }
+        }
+
+        shutterButton.text = "FACE FOCUS…"
+        mainHandler.post(poll)
+    }
+
     private fun captureAfterFlashAutofocus(captureAction: () -> Unit) {
         val activeCamera = camera
         if (activeCamera == null || !FlashFocusPolicy.shouldRunPreCaptureFocus(
@@ -2381,6 +2458,20 @@ class MainActivity : ComponentActivity() {
             nowElapsedMs = now,
             lastTapElapsedMs = lastUserFocusAtMs
         )
+        val faceAfAlreadyActive = FlashFocusPolicy.shouldUseAppliedFaceAf(
+            faceRegionApplied = appliedAiFaceMeteringRegion != null &&
+                aiDirectorEnabled && !proCameraActive,
+            faceAfSupported = aiFaceAfMeteringSupported,
+            continuousAfActive = latestAiAfMode ==
+                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+            recentTapFocus = useRecentTap
+        )
+        val focusId = ++focusRequestId
+        if (faceAfAlreadyActive) {
+            waitForAppliedFaceAutofocus(activeCamera, focusId, captureAction)
+            return
+        }
+
         val targetX = if (useRecentTap) {
             lastUserFocusXFraction * previewView.width
         } else previewView.width * 0.5f
@@ -2391,7 +2482,6 @@ class MainActivity : ComponentActivity() {
         val focusAction = FocusMeteringAction.Builder(
             point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
         ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-        val focusId = ++focusRequestId
         var completed = false
         var timeout: Runnable? = null
 
