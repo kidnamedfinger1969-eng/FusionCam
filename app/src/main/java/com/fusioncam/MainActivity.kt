@@ -2661,7 +2661,14 @@ class MainActivity : ComponentActivity() {
         val fusionHdrBracket = exposureState?.let { state ->
             val step = state.exposureCompensationStep.toFloat()
             val range = state.exposureCompensationRange
-            FusionHdrMath.createBracket(exposureIndex, range.lower, range.upper, step)
+            FusionHdrMath.createBracket(
+                exposureIndex, range.lower, range.upper, step,
+                latestAiSceneReading?.let {
+                    FusionHdrMath.recommendedBracketOffsetEv(
+                        it.shadowFraction, it.highlightFraction
+                    )
+                } ?: 1f
+            )
         }
         val fusionHdrSupported = fusionHdrBracket != null
         val availability = candidates.map { (mode, label) ->
@@ -2752,7 +2759,14 @@ class MainActivity : ComponentActivity() {
         val range = exposureState?.exposureCompensationRange
         val stepEv = exposureState?.exposureCompensationStep?.toFloat() ?: 0f
         val bracket = if (range != null) {
-            FusionHdrMath.createBracket(exposureIndex, range.lower, range.upper, stepEv)
+            FusionHdrMath.createBracket(
+                exposureIndex, range.lower, range.upper, stepEv,
+                latestAiSceneReading?.let {
+                    FusionHdrMath.recommendedBracketOffsetEv(
+                        it.shadowFraction, it.highlightFraction
+                    )
+                } ?: 1f
+            )
         } else null
         if (activeCamera == null || bracket == null) {
             photoCaptureInProgress = false
