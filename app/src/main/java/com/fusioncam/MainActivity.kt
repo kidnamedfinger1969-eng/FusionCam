@@ -101,6 +101,8 @@ class MainActivity : ComponentActivity() {
     private var cameraProvider: ProcessCameraProvider? = null
     private var extensionsManager: ExtensionsManager? = null
     private var selectedAdvancedPhotoMode: Int? = null
+    // JPEG_R output is kept untouched; the ordinary JPEG enhancer would remove its gain map.
+    private var selectedUltraHdrPhotos = false
     private var advancedPhotoProbeInProgress = false
     private var rawCaptureController: RawCamera2CaptureController? = null
     // CameraX must not rebind until an exclusive Camera2 RAW session has fully closed.
@@ -919,6 +921,17 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
+                val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                val outputFormats = runCatching {
+                    ImageCapture.getImageCaptureCapabilities(provider.getCameraInfo(selector)).supportedOutputFormats
+                }.getOrDefault(setOf(ImageCapture.OUTPUT_FORMAT_JPEG))
+                if (selectedUltraHdrPhotos &&
+                    ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR !in outputFormats
+                ) {
+                    selectedUltraHdrPhotos = false
+                    updateAdvancedPhotoButton()
+                    toast("Ultra HDR is no longer advertised by this camera. Standard JPEG will be used.")
+                }
                 val displayRotation = windowManager.defaultDisplay.rotation
                 val preview = previewBuilder.build().also {
                     it.targetRotation = displayRotation
@@ -929,9 +942,12 @@ class MainActivity : ComponentActivity() {
                     .setTargetRotation(displayRotation)
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .setJpegQuality(selectedJpegQuality)
+                    .setOutputFormat(
+                        if (selectedUltraHdrPhotos) ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR
+                        else ImageCapture.OUTPUT_FORMAT_JPEG
+                    )
                     .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
                     .build()
-                val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 supportedVideoQualities = QualitySelector.getSupportedQualities(provider.getCameraInfo(selector))
                 if (supportedVideoQualities.isEmpty()) {
                     selectedVideoQuality = Quality.FHD
@@ -1822,9 +1838,15 @@ class MainActivity : ComponentActivity() {
                         // Snapshot the user's setting for this exposure; a later UI change
                         // must not alter the quality of a photo already being processed.
                         val jpegOutputQuality = selectedJpegQuality
+                        // Vendor extensions and JPEG_R already contain the camera's
+                        // computational result. Do not re-encode them through the SDR enhancer.
+                        val preserveCameraProcessedOutput = selectedAdvancedPhotoMode != null
+                        val preserveUltraHdrGainMap = selectedUltraHdrPhotos
                         try {
                             storageExecutor.execute {
-                                val enhanced = try {
+                                val enhanced = if (preserveCameraProcessedOutput || preserveUltraHdrGainMap) {
+                                    false
+                                } else try {
                                     when {
                                         externalPhotoFile != null ->
                                             GeneralPhotoProcessor.processFileInPlace(
@@ -1848,15 +1870,21 @@ class MainActivity : ComponentActivity() {
                                         copyExternalCaptureAsync(
                                             externalPhotoFile, "Pictures/FusionCam",
                                             values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME), "image/jpeg",
-                                            if (enhanced) "Enhanced photo saved to selected external storage"
-                                            else "Photo saved; original preserved (enhancement skipped)",
+                                            when {
+                                                preserveUltraHdrGainMap -> "Ultra HDR photo saved to selected external storage"
+                                                preserveCameraProcessedOutput -> "Camera-processed photo saved to selected external storage"
+                                                enhanced -> "Enhanced photo saved to selected external storage"
+                                                else -> "Photo saved; original preserved (enhancement skipped)"
+                                            },
                                             "Photo captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
                                         )
                                     } else {
-                                        toast(
-                                            if (enhanced) "Enhanced photo saved to Pictures/FusionCam"
-                                            else "Photo saved to Pictures/FusionCam · original preserved"
-                                        )
+                                        toast(when {
+                                            preserveUltraHdrGainMap -> "Ultra HDR photo saved to Pictures/FusionCam"
+                                            preserveCameraProcessedOutput -> "Camera-processed photo saved to Pictures/FusionCam"
+                                            enhanced -> "Enhanced photo saved to Pictures/FusionCam"
+                                            else -> "Photo saved to Pictures/FusionCam · original preserved"
+                                        })
                                     }
                                     if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
                                 }
@@ -1899,6 +1927,10 @@ class MainActivity : ComponentActivity() {
 
     private fun updateAdvancedPhotoButton() {
         if (!::advancedPhotoButton.isInitialized) return
+        if (selectedUltraHdrPhotos) {
+            advancedPhotoButton.text = "ADV PHOTO · ULTRA HDR"
+            return
+        }
         val label = when (selectedAdvancedPhotoMode) {
             ExtensionMode.AUTO -> "AUTO"
             ExtensionMode.HDR -> "HDR"
@@ -1979,6 +2011,13 @@ class MainActivity : ComponentActivity() {
             ExtensionMode.BOKEH to "Vendor Portrait / Bokeh",
             ExtensionMode.FACE_RETOUCH to "Face retouch"
         )
+        val provider = cameraProvider ?: return
+        // Ultra HDR support is queried from the standard rear-camera session.
+        // Extension-enabled cameras can expose a different output-format set.
+        val ultraHdrSupported = runCatching {
+            ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR in
+                ImageCapture.getImageCaptureCapabilities(provider.getCameraInfo(selector)).supportedOutputFormats
+        }.getOrDefault(false)
         val availability = candidates.map { (mode, label) ->
             val available = runCatching { manager.isExtensionAvailable(selector, mode) }.getOrDefault(false)
             Triple(mode, label, available)
@@ -1988,6 +2027,7 @@ class MainActivity : ComponentActivity() {
             appendLine("FUSIONCAM · ADVANCED PHOTO CAPABILITY REPORT")
             appendLine("Lens: rear camera")
             appendLine("CameraX Extensions API: available")
+            appendLine("Ultra HDR JPEG_R (standard rear camera): " + if (ultraHdrSupported) "SUPPORTED" else "NOT REPORTED")
             availability.forEach { (_, label, supported) ->
                 appendLine("$label: ${if (supported) "SUPPORTED" else "NOT REPORTED"}")
             }
@@ -1995,18 +2035,28 @@ class MainActivity : ComponentActivity() {
             appendLine("These are manufacturer-provided processing modes. Availability does not yet prove image quality; each mode needs sample-photo validation on this A54.")
             append("FusionCam's own multi-frame HDR and Night processing are separate features and are not represented by this vendor-extension survey.")
         }
-        val labels = (listOf("Standard · FusionCam processing") + available.map { it.second }).toTypedArray()
-        val chosenModes: List<Int?> = listOf(null) + available.map { it.first }
+        val labels = mutableListOf("Standard · FusionCam processing")
+        val chosenModes = mutableListOf<Int?>(null)
+        available.forEach { (mode, label, _) ->
+            labels += label
+            chosenModes += mode
+        }
+        val ultraHdrChoiceIndex = if (ultraHdrSupported) {
+            labels += "Ultra HDR photo · JPEG_R"
+            chosenModes += null
+            labels.lastIndex
+        } else -1
         val dialog = AlertDialog.Builder(this)
             .setTitle("ADVANCED PHOTO PROCESSING")
-            .setItems(labels) { _, index ->
-                selectedAdvancedPhotoMode = chosenModes[index]
+            .setItems(labels.toTypedArray()) { _, index ->
+                selectedUltraHdrPhotos = index == ultraHdrChoiceIndex
+                selectedAdvancedPhotoMode = if (index == ultraHdrChoiceIndex) null else chosenModes[index]
                 updateAdvancedPhotoButton()
                 if (camera != null) startCamera()
-                toast(if (selectedAdvancedPhotoMode == null) {
-                    "Standard FusionCam photo processing selected."
-                } else {
-                    "Applying ${labels[index]} to the rear-camera preview and still capture."
+                toast(when {
+                    selectedUltraHdrPhotos -> "Ultra HDR JPEG_R capture selected. Original gain-map data will be preserved."
+                    selectedAdvancedPhotoMode == null -> "Standard FusionCam photo processing selected."
+                    else -> "Applying ${labels[index]} to the rear-camera preview and still capture."
                 })
             }
             .setNeutralButton("COPY CAPABILITY REPORT", null)
@@ -2459,8 +2509,9 @@ class MainActivity : ComponentActivity() {
         cancelPendingTimer()
         if (recording != null) { toast("Stop recording before switching cameras"); return }
         frontCamera = !frontCamera
-        if (frontCamera && selectedAdvancedPhotoMode != null) {
+        if (frontCamera && (selectedAdvancedPhotoMode != null || selectedUltraHdrPhotos)) {
             selectedAdvancedPhotoMode = null
+            selectedUltraHdrPhotos = false
             updateAdvancedPhotoButton()
         }
         refreshRawCaptureButton()
