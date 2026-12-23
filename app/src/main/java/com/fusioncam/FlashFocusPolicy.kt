@@ -6,6 +6,7 @@ package com.fusioncam
  */
 internal object FlashFocusPolicy {
     const val FOCUS_TIMEOUT_MS = 2_200L
+    const val POST_FOCUS_SETTLE_MS = 200L
     private const val RECENT_TAP_FOCUS_MAX_AGE_MS = 5_000L
 
     fun shouldRunPreCaptureFocus(
