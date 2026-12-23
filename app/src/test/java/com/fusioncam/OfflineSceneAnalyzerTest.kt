@@ -115,6 +115,29 @@ class OfflineSceneAnalyzerTest {
     }
 
     @Test
+    fun motionSceneAdaptsExposureRecommendationFasterThanStaticScene() {
+        val firstFrame = ByteArray(24 * 18) { 118 }
+        val changedFrame = ByteArray(24 * 18) { 35 }
+        for (index in 0 until changedFrame.size / 4) {
+            changedFrame[index] = 235.toByte()
+        }
+
+        val movingAnalyzer = OfflineSceneAnalyzer()
+        movingAnalyzer.analyze(firstFrame)
+        val movingReading = movingAnalyzer.analyze(changedFrame)
+
+        val staticAnalyzer = OfflineSceneAnalyzer()
+        staticAnalyzer.analyze(changedFrame)
+        val staticReading = staticAnalyzer.analyze(changedFrame)
+
+        assertTrue(movingReading.motionScore >= 0.22)
+        assertTrue(
+            "Motion should make the exposure recommendation respond faster",
+            movingReading.recommendedExposureEv < staticReading.recommendedExposureEv
+        )
+    }
+
+    @Test
     fun midtoneSceneStaysNearZero() {
         val reading = OfflineSceneAnalyzer().analyze(ByteArray(24 * 18) { 118 })
 
