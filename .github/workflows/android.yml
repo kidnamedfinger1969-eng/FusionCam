@@ -34,7 +34,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
       - name: Run unit tests
-        run: gradle --no-daemon --console=plain testDebugUnitTest --stacktrace
+        run: gradle --no-daemon --console=plain verifyOfflineManifest testDebugUnitTest --stacktrace
       - name: Build debug APK
         run: gradle --no-daemon --console=plain assembleDebug --stacktrace
       - name: Preserve test reports when build fails
