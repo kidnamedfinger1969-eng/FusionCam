@@ -60,9 +60,13 @@ internal data class HighSpeedVideoRecordingMode(
     val size: HighSpeedVideoSize,
     val fpsRange: HighSpeedFpsRange,
     val encoderName: String,
-    val videoBitrate: Int
+    val videoBitrate: Int,
+    val requestedFps: Int
 ) {
-    val frameRate: Int get() = fpsRange.upper
+    // The advertised range upper bound is not the user's requested recording rate.
+    // Keep the target explicit so a 30–240 FPS range does not configure the
+    // MediaRecorder for 240 FPS when FusionCam is recording in 120 FPS mode.
+    val frameRate: Int get() = requestedFps
 }
 
 /** Read-only survey and mode selection for a future/active high-speed recorder. */
@@ -129,7 +133,8 @@ internal object HighSpeedVideoFeasibility {
                                 size = mode.size,
                                 fpsRange = mode.fpsRange,
                                 encoderName = encoder.name,
-                                videoBitrate = bitrate
+                                videoBitrate = bitrate,
+                                requestedFps = targetFps
                             )
                         }
                     }
