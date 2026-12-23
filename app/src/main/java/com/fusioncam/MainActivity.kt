@@ -106,6 +106,8 @@ class MainActivity : ComponentActivity() {
     private var lastAiExposureApplyAtMs = 0L
     private var latestAiSceneReading: OfflineSceneReading? = null
     private var aiAnalysisAvailable = false
+    @Volatile private var latestAiFaceCount = 0
+    private var aiFaceDetectionMode = CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
     private var sceneAnalysisUseCase: ImageAnalysis? = null
     private val storageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     // Camera characteristics are queried off the UI thread and cached for this Activity.
@@ -938,10 +940,36 @@ class MainActivity : ComponentActivity() {
                 // escape the provider callback and crash the camera screen.
                 liveSensorReadout = "SENSOR READOUT · WAITING"
                 updateSensorReadoutLabel()
+                val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                aiFaceDetectionMode = if (aiDirectorEnabled && !proCameraActive) {
+                    runCatching {
+                        val cameraId = Camera2CameraInfo.from(provider.getCameraInfo(selector)).cameraId
+                        val characteristics = (getSystemService(CAMERA_SERVICE) as CameraManager)
+                            .getCameraCharacteristics(cameraId)
+                        OfflineFaceDetectionSupport.selectMode(
+                            availableModes = characteristics.get(
+                                CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES
+                            ),
+                            hasRequestKey = CaptureRequest.STATISTICS_FACE_DETECT_MODE in
+                                characteristics.availableCaptureRequestKeys.orEmpty(),
+                            hasResultKey = CaptureResult.STATISTICS_FACES in
+                                characteristics.availableCaptureResultKeys.orEmpty()
+                        )
+                    }.getOrDefault(CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF)
+                } else CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
+                latestAiFaceCount = 0
                 val previewBuilder = Preview.Builder()
-                Camera2Interop.Extender(previewBuilder).setSessionCaptureCallback(
+                val previewInterop = Camera2Interop.Extender(previewBuilder)
+                if (aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF) {
+                    previewInterop.setCaptureRequestOption(
+                        CaptureRequest.STATISTICS_FACE_DETECT_MODE,
+                        aiFaceDetectionMode
+                    )
+                }
+                previewInterop.setSessionCaptureCallback(
                     object : CameraCaptureSession.CaptureCallback() {
                         private var lastReadout = ""
+                        private var lastFaceCount = -1
                         private val frameRateMonitor = CameraFrameRateMonitor()
 
                         override fun onCaptureCompleted(
@@ -952,6 +980,27 @@ class MainActivity : ComponentActivity() {
                             val captureCadenceFps = frameRateMonitor.addTimestamp(
                                 result.get(CaptureResult.SENSOR_TIMESTAMP)
                             )
+                            val faceCount = if (
+                                aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF &&
+                                aiDirectorEnabled && !proCameraActive
+                            ) {
+                                OfflineFaceDetectionSupport.countConfidentFaces(
+                                    result.get(CaptureResult.STATISTICS_FACES)
+                                        ?.map { it.score }.orEmpty()
+                                )
+                            } else 0
+                            if (faceCount != lastFaceCount) {
+                                lastFaceCount = faceCount
+                                mainHandler.post {
+                                    if (!isFinishing && !isDestroyed &&
+                                        requestId == cameraStartRequestId &&
+                                        aiDirectorEnabled && !proCameraActive
+                                    ) {
+                                        latestAiFaceCount = faceCount
+                                        updateAiDirectorUi()
+                                    }
+                                }
+                            }
                             val readout = CameraSensorReadout.format(
                                 iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
                                 exposureTimeNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
@@ -971,7 +1020,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
-                val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 val outputFormats = runCatching {
                     ImageCapture.getImageCaptureCapabilities(provider.getCameraInfo(selector)).supportedOutputFormats
                 }.getOrDefault(setOf(ImageCapture.OUTPUT_FORMAT_JPEG))
@@ -1176,6 +1224,7 @@ class MainActivity : ComponentActivity() {
         sceneAnalysisUseCase = null
         aiAnalysisAvailable = false
         latestAiSceneReading = null
+        latestAiFaceCount = 0
         offlineSceneAnalyzer.reset()
         lastAiAnalysisAtMs = 0L
         updateAiDirectorUi()
@@ -1268,6 +1317,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         aiDirectorEnabled = !aiDirectorEnabled
+        latestAiFaceCount = 0
+        updateAiFaceDetectionRequest(aiDirectorEnabled)
         if (aiDirectorEnabled) {
             aiExposureManualOverride = false
             latestAiSceneReading = null
@@ -1304,14 +1355,36 @@ class MainActivity : ComponentActivity() {
         }
 
         val reading = latestAiSceneReading
+        val faceLabel = if (latestAiFaceCount > 0 && aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF) {
+            " · FACE ×$latestAiFaceCount"
+        } else ""
         aiDirectorStatusLabel.text = when {
             proCameraActive -> "PRO MODE · ALL CAMERA SETTINGS UNDER YOUR CONTROL · AI PAUSED"
             !aiDirectorEnabled -> "AI DIRECTOR · OFF"
             !aiAnalysisAvailable && camera == null -> "AI · WAITING FOR CAMERA"
             !aiAnalysisAvailable -> "AI · LIVE ANALYSIS UNAVAILABLE IN THIS CAMERA MODE"
-            reading == null -> "AI · ANALYSING LIVE VIEW ON-DEVICE"
-            aiExposureManualOverride -> "AI · ${reading.sceneKind.label} · EXPOSURE MANUAL"
-            else -> "AI · ${reading.sceneKind.label} · TARGET ${String.format(Locale.US, "%+.1f", reading.recommendedExposureEv)} EV"
+            reading == null -> "AI · ANALYSING LIVE VIEW ON-DEVICE$faceLabel"
+            aiExposureManualOverride -> "AI · ${reading.sceneKind.label}$faceLabel · EXPOSURE MANUAL"
+            else -> "AI · ${reading.sceneKind.label}$faceLabel · TARGET ${String.format(Locale.US, "%+.1f", reading.recommendedExposureEv)} EV"
+        }
+    }
+
+    /**
+     * Keep face statistics strictly inside the automatic camera director.
+     * Additive Camera2 options preserve unrelated camera controls.
+     */
+    private fun updateAiFaceDetectionRequest(enabled: Boolean) {
+        val activeCamera = camera ?: return
+        if (aiFaceDetectionMode == CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF) return
+        val mode = if (enabled && aiDirectorEnabled && !proCameraActive) {
+            aiFaceDetectionMode
+        } else CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
+        runCatching {
+            Camera2CameraControl.from(activeCamera.cameraControl).addCaptureRequestOptions(
+                CaptureRequestOptions.Builder()
+                    .setCaptureRequestOption(CaptureRequest.STATISTICS_FACE_DETECT_MODE, mode)
+                    .build()
+            )
         }
     }
 
@@ -3653,11 +3726,14 @@ class MainActivity : ComponentActivity() {
                     var proSettingsApplied = proCameraActive
                     proCameraActive = true
                     aiAnalysisGeneration++
+                    latestAiFaceCount = 0
+                    updateAiFaceDetectionRequest(false)
                     sceneAnalysisUseCase?.clearAnalyzer()
                     updateAiDirectorUi()
                     dialog.setOnDismissListener {
                         if (!proSettingsApplied) {
                             proCameraActive = false
+                            updateAiFaceDetectionRequest(aiDirectorEnabled)
                             if (aiDirectorEnabled && aiAnalysisAvailable) {
                                 sceneAnalysisUseCase?.let { analysis ->
                                     attachAiSceneAnalyzer(analysis, cameraStartRequestId)
@@ -3697,6 +3773,12 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 val optionsBuilder = CaptureRequestOptions.Builder()
+                                if (aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF) {
+                                    optionsBuilder.setCaptureRequestOption(
+                                        CaptureRequest.STATISTICS_FACE_DETECT_MODE,
+                                        CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
+                                    )
+                                }
                                 val appliedSettings = mutableListOf<String>()
                                 var appliedWhiteBalanceMode: Int? = null
                                 if (manualExposureSupported && supportedIsoValues != null &&
