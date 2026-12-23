@@ -807,14 +807,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Update CameraX metadata rotation without rebinding or stopping a recording. */
-    private fun imageAnalysisTargetRotation(rotation: Int) {
-        sceneAnalysisUseCase?.targetRotation = rotation
-    }
-
     private fun updateCameraUseCaseTargetRotation() {
         val rotation = windowManager.defaultDisplay.rotation
         runCatching { previewUseCase?.targetRotation = rotation }
-        runCatching { imageAnalysisTargetRotation(rotation) }
+        runCatching { sceneAnalysisUseCase?.targetRotation = rotation }
         runCatching { imageCapture?.targetRotation = rotation }
         runCatching { videoCapture?.targetRotation = rotation }
     }
