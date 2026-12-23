@@ -34,7 +34,7 @@ class OfflineSceneAnalyzerTest {
     @Test
     fun motionLimitsPositiveCompensationInLowLight() {
         val analyzer = OfflineSceneAnalyzer()
-        analyzer.analyze(ByteArray(24 * 18) { 35 })
+        analyzer.analyze(ByteArray(24 * 18) { 120 })
         val movingFrame = ByteArray(24 * 18) { 35 }
         for (index in 0 until movingFrame.size / 4) {
             movingFrame[index] = 235.toByte()
