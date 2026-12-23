@@ -37,9 +37,9 @@ internal data class StillCaptureExposure(
     companion object {
         fun fromInputStream(input: InputStream): StillCaptureExposure {
             val exif = ExifInterface(input)
-            val exposureSeconds = exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME)
-                ?.toDoubleOrNull()
-                ?.takeIf { it.isFinite() && it > 0.0 }
+            val exposureSeconds = exif
+                .getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, Double.NaN)
+                .takeIf { it.isFinite() && it > 0.0 }
             val exposureTimeNs = exposureSeconds
                 ?.let { (it * 1_000_000_000.0).toLong() }
                 ?.takeIf { it > 0L }
