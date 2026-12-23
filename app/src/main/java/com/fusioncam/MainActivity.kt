@@ -1831,7 +1831,10 @@ class MainActivity : ComponentActivity() {
                     ).build()
                 }
                 if (selectedFusionHdrPhotos) {
-                    captureFusionHdrSequence(capture, output, externalPhotoFile, recoverAfterFlash)
+                    captureFusionHdrSequence(
+                        capture, output, externalPhotoFile, recoverAfterFlash,
+                        values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME)
+                    )
                     return
                 }
                 capture.takePicture(output, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
@@ -2108,7 +2111,8 @@ class MainActivity : ComponentActivity() {
         capture: ImageCapture,
         firstOutput: ImageCapture.OutputFileOptions,
         externalPhotoFile: File?,
-        recoverAfterFlash: Boolean
+        recoverAfterFlash: Boolean,
+        displayName: String
     ) {
         if (flashOn) {
             photoCaptureInProgress = false
@@ -2151,7 +2155,23 @@ class MainActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 shutterButton.isEnabled = true
                 shutterButton.text = ""
-                toast(message)
+                if (externalPhotoFile != null && externalPhotoFile.isFile && externalPhotoFile.length() > 0L) {
+                    copyExternalCaptureAsync(
+                        externalPhotoFile,
+                        "Pictures/FusionCam",
+                        displayName,
+                        "image/jpeg",
+                        if (fused) {
+                            "Fusion HDR photo saved to selected external storage"
+                        } else {
+                            "Centre-exposure photo saved to selected external storage; HDR fusion was skipped"
+                        },
+                        "Photo captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
+                    )
+                } else {
+                    externalPhotoFile?.delete()
+                    toast(message)
+                }
                 if (recoverAfterFlash) recoverPreviewAfterFlashCapture()
             }
         }
@@ -2177,13 +2197,17 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 val uri = savedUri
                                 val fusedFile = File(cacheDir, "fusioncam-hdr-result-" + token + ".jpg")
-                                val rendered = FusionHdrProcessor.fuseFiles(
-                                    frames, fusedFile, cacheDir,
-                                    bracket[1].offsetEv, bracket[2].offsetEv
-                                )
-                                if (rendered && uri != null) {
-                                    replaceMediaStoreImageFromFile(uri, fusedFile, frames[0])
-                                } else false
+                                try {
+                                    val rendered = FusionHdrProcessor.fuseFiles(
+                                        frames, fusedFile, cacheDir,
+                                        bracket[1].offsetEv, bracket[2].offsetEv
+                                    )
+                                    if (rendered && uri != null) {
+                                        replaceMediaStoreImageFromFile(uri, fusedFile, frames[0])
+                                    } else false
+                                } finally {
+                                    fusedFile.delete()
+                                }
                             }
                         } catch (_: Exception) {
                             false
