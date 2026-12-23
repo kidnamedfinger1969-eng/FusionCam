@@ -156,7 +156,7 @@ internal class RawCamera2CaptureController(
                 if (closed.get()) return@post
                 manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                     override fun onOpened(camera: CameraDevice) {
-                        if (closed.get()) {
+                        if (closed.get() || setupFailed) {
                             camera.close()
                             return
                         }
