@@ -81,12 +81,15 @@ internal class OfflineSceneAnalyzer {
         } ?: targetEv
         smoothedExposureEv = smoothed
 
+        // Prioritize motion in the scene label so a moving subject is not
+        // hidden by the high-contrast signature of a bright subject against
+        // a dark background. Highlight protection above still applies.
         val kind = when {
-            shadowFraction >= 0.18 && highlightFraction >= 0.04 ->
-                OfflineSceneKind.HIGH_CONTRAST
             motionScore >= 0.22 && average < 88.0 ->
                 OfflineSceneKind.LOW_LIGHT_MOTION
             motionScore >= 0.22 -> OfflineSceneKind.MOTION
+            shadowFraction >= 0.18 && highlightFraction >= 0.04 ->
+                OfflineSceneKind.HIGH_CONTRAST
             average < 65.0 -> OfflineSceneKind.LOW_LIGHT
             average > 185.0 -> OfflineSceneKind.BRIGHT
             else -> OfflineSceneKind.BALANCED
