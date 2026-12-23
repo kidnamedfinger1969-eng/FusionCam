@@ -1,5 +1,6 @@
 package com.fusioncam
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,7 +15,8 @@ class GalaxyA54CapabilityProfileTest {
     fun reportedRearCameraProfileDoesNotOfferGenuineRawDngCapture() {
         // The SM-A546E Camera2 report collected for this project showed two
         // rear logical cameras, neither advertising RAW nor RAW_SENSOR sizes.
-        assertFalse(
+        assertEquals(
+            RearRawAvailability.UNSUPPORTED,
             CameraRawSupport.availability(
                 listOf(
                     CameraRawProbe(
@@ -29,15 +31,8 @@ class GalaxyA54CapabilityProfileTest {
                         rawCapabilityAdvertised = false,
                         rawOutputSizeCount = 0
                     )
-                ) == RearRawAvailability.AVAILABLE
-        )
-        assertTrue(
-            CameraRawSupport.availability(
-                listOf(
-                    CameraRawProbe(true, true, false, 0),
-                    CameraRawProbe(true, true, false, 0)
                 )
-            ) == RearRawAvailability.UNSUPPORTED
+            )
         )
     }
 
