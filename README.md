@@ -19,6 +19,11 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 
 ## Video recording
 - Rear-camera 120 FPS video recording uses a dedicated Camera2 constrained-high-speed session, a matching AVC encoder, and a 720p output mode when the active rear camera advertises the size/rate combination. The normal CameraX recorder remains independent. Actual A54 capture stability, file timestamps, dropped frames and thermal behavior still require physical-device validation.
+
+### Galaxy A54 120 FPS field observations
+- Initial SM-A546E testing confirms that the 720p high-speed recording path can produce playable MP4 video. User-observed frame-rate measurements have varied by lighting: approximately 118–119 FPS outdoors and approximately 114 FPS indoors under artificial lighting.
+- These measurements are evidence of near-120-FPS capture, not proof of a locked 120. The camera advertises a broad constrained-high-speed AE range (including 120 FPS), while the encoder is configured for a 120 FPS target. Auto-exposure and the camera HAL may deliver a variable cadence inside that range; artificial-light flicker/exposure behavior is a hypothesis to investigate, not a confirmed cause.
+- Keep the three measurements separate during diagnosis: Camera2 `SENSOR_TIMESTAMP` cadence, MP4 encoded presentation-timestamp average, and the encoder track's nominal frame-rate metadata. Do not label the nominal metadata as the actual rate. Compare repeated indoor/outdoor clips at the same resolution, duration and thermal state before changing exposure or antibanding behavior.
 - MP4 recording through CameraX Recorder with microphone audio when permission is granted.
 - Runtime-supported quality selection (UHD/FHD/HD/SD when reported by the active lens).
 - Live Camera2 capture-cadence estimate derived from sensor timestamps, alongside read-only ISO/shutter data. The estimate describes camera capture-result cadence, not the encoded MP4 frame rate or screen presentation rate.
