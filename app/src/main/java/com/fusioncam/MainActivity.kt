@@ -2560,10 +2560,14 @@ class MainActivity : ComponentActivity() {
      * runs on that face region; wait for a fresh focused result, bounded by the
      * same preflight timeout. A recent deliberate tap continues to take priority.
      */
+    /**
+     * Waits for a fresh, focused result from the director's face-weighted AF
+     * region. The caller owns focus-assist shutdown and capture sequencing.
+     */
     private fun waitForAppliedFaceAutofocus(
         activeCamera: Camera,
         focusId: Int,
-        captureAction: () -> Unit
+        onFocusResult: (Boolean) -> Unit
     ) {
         val startedAt = SystemClock.elapsedRealtime()
         val deadline = startedAt + FlashFocusPolicy.FOCUS_TIMEOUT_MS
@@ -2577,19 +2581,10 @@ class MainActivity : ComponentActivity() {
             if (camera !== activeCamera || focusId != focusRequestId ||
                 isFinishing || isDestroyed
             ) {
-                photoCaptureInProgress = false
+                onFocusResult(false)
                 return
             }
-            if (successful) {
-                mainHandler.postDelayed({
-                    if (camera === activeCamera && focusId == focusRequestId &&
-                        !isFinishing && !isDestroyed
-                    ) captureAction() else photoCaptureInProgress = false
-                }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
-            } else {
-                toast("Face autofocus could not confirm focus. Keep the subject still or tap to focus.")
-                captureAction()
-            }
+            onFocusResult(successful)
         }
 
         poll = object : Runnable {
@@ -2616,6 +2611,12 @@ class MainActivity : ComponentActivity() {
         mainHandler.post(poll)
     }
 
+    /**
+     * For regular rear-camera flash photos, briefly use the rear LED as a
+     * focus-assist lamp before AF/AE metering. It is switched off and allowed
+     * to settle before ImageCapture fires the still flash. Every step is
+     * capability-gated; Pro mode, video, and the front camera never use it.
+     */
     private fun captureAfterFlashAutofocus(captureAction: () -> Unit) {
         val activeCamera = camera
         if (activeCamera == null || !FlashFocusPolicy.shouldRunPreCaptureFocus(
@@ -2643,57 +2644,146 @@ class MainActivity : ComponentActivity() {
             recentTapFocus = useRecentTap
         )
         val focusId = ++focusRequestId
-        if (faceAfAlreadyActive) {
-            waitForAppliedFaceAutofocus(activeCamera, focusId, captureAction)
+        val useTorchAssist = FlashFocusPolicy.shouldUseTorchAssist(
+            flashEnabled = flashOn,
+            rearCamera = !frontCamera,
+            photoMode = !videoMode,
+            proCameraActive = proCameraActive,
+            hasFlashUnit = activeCamera.cameraInfo.hasFlashUnit()
+        )
+        var assistTorchEnabled = false
+
+        fun requestIsCurrent(): Boolean =
+            camera === activeCamera && focusId == focusRequestId &&
+                !isFinishing && !isDestroyed
+
+        fun finishCaptureAfterFocus(focusSuccessful: Boolean) {
+            fun captureAfterRelease() {
+                if (!requestIsCurrent()) {
+                    photoCaptureInProgress = false
+                    return
+                }
+                if (focusSuccessful) {
+                    mainHandler.postDelayed({
+                        if (requestIsCurrent()) {
+                            captureAction()
+                        } else {
+                            photoCaptureInProgress = false
+                        }
+                    }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
+                } else {
+                    toast("Autofocus could not confirm the subject. Keep it still or tap the subject to focus.")
+                    captureAction()
+                }
+            }
+
+            if (!assistTorchEnabled) {
+                captureAfterRelease()
+                return
+            }
+
+            // Always request torch shutdown before the still flash is fired.
+            assistTorchEnabled = false
+            val torchOffFuture = runCatching {
+                activeCamera.cameraControl.enableTorch(false)
+            }.getOrNull()
+            if (torchOffFuture == null) {
+                toast("Focus-assist light shutdown could not be confirmed.")
+                mainHandler.postDelayed(
+                    { captureAfterRelease() },
+                    FlashFocusPolicy.FLASH_FOCUS_ASSIST_RELEASE_MS
+                )
+                return
+            }
+            torchOffFuture.addListener({
+                val released = runCatching { torchOffFuture.get(); true }.getOrDefault(false)
+                if (!released && requestIsCurrent()) {
+                    toast("Focus-assist light shutdown could not be confirmed.")
+                }
+                if (!requestIsCurrent()) {
+                    photoCaptureInProgress = false
+                    return@addListener
+                }
+                mainHandler.postDelayed(
+                    { captureAfterRelease() },
+                    FlashFocusPolicy.FLASH_FOCUS_ASSIST_RELEASE_MS
+                )
+            }, ContextCompat.getMainExecutor(this))
+        }
+
+        fun startAutofocus() {
+            if (!requestIsCurrent()) {
+                finishCaptureAfterFocus(false)
+                return
+            }
+            if (faceAfAlreadyActive) {
+                waitForAppliedFaceAutofocus(
+                    activeCamera, focusId, ::finishCaptureAfterFocus
+                )
+                return
+            }
+
+            val targetX = if (useRecentTap) {
+                lastUserFocusXFraction * previewView.width
+            } else previewView.width * 0.5f
+            val targetY = if (useRecentTap) {
+                lastUserFocusYFraction * previewView.height
+            } else previewView.height * 0.5f
+            val point = previewView.meteringPointFactory.createPoint(targetX, targetY)
+            val focusAction = FocusMeteringAction.Builder(
+                point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+            ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+            var completed = false
+            var timeout: Runnable? = null
+
+            fun continueCapture(focusSuccessful: Boolean) {
+                if (completed) return
+                completed = true
+                timeout?.let(mainHandler::removeCallbacks)
+                finishCaptureAfterFocus(focusSuccessful)
+            }
+
+            shutterButton.text = "FOCUS…"
+            timeout = Runnable { continueCapture(false) }
+            mainHandler.postDelayed(timeout!!, FlashFocusPolicy.FOCUS_TIMEOUT_MS)
+            focusWithUserPriority(activeCamera, focusAction, focusId) { successful ->
+                continueCapture(successful)
+            }
+        }
+
+        if (!useTorchAssist) {
+            startAutofocus()
             return
         }
 
-        val targetX = if (useRecentTap) {
-            lastUserFocusXFraction * previewView.width
-        } else previewView.width * 0.5f
-        val targetY = if (useRecentTap) {
-            lastUserFocusYFraction * previewView.height
-        } else previewView.height * 0.5f
-        val point = previewView.meteringPointFactory.createPoint(targetX, targetY)
-        val focusAction = FocusMeteringAction.Builder(
-            point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
-        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-        var completed = false
-        var timeout: Runnable? = null
-
-        fun continueCapture(focusSuccessful: Boolean) {
-            if (completed) return
-            completed = true
-            timeout?.let(mainHandler::removeCallbacks)
-            if (camera !== activeCamera || isFinishing || isDestroyed) {
+        shutterButton.text = "FOCUS LIGHT…"
+        val torchOnFuture = runCatching {
+            activeCamera.cameraControl.enableTorch(true)
+        }.getOrNull()
+        if (torchOnFuture == null) {
+            startAutofocus()
+            return
+        }
+        torchOnFuture.addListener({
+            val enabled = runCatching { torchOnFuture.get(); true }.getOrDefault(false)
+            if (!requestIsCurrent()) {
+                if (enabled) {
+                    runCatching { activeCamera.cameraControl.enableTorch(false) }
+                }
                 photoCaptureInProgress = false
-                return
+                return@addListener
             }
-            if (focusSuccessful) {
-                // CameraX's AF/AE future has completed. Give the lens and
-                // metering loop a short settling window before firing flash,
-                // reducing the chance of capturing during the final transition.
+            assistTorchEnabled = enabled
+            if (enabled) {
                 mainHandler.postDelayed({
-                    if (camera === activeCamera && !isFinishing && !isDestroyed) {
-                        captureAction()
-                    } else {
-                        photoCaptureInProgress = false
-                    }
-                }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
-                return
+                    if (requestIsCurrent()) startAutofocus()
+                    else finishCaptureAfterFocus(false)
+                }, FlashFocusPolicy.FLASH_FOCUS_ASSIST_WARMUP_MS)
+            } else {
+                // A rejected torch request must not block an otherwise valid photo.
+                startAutofocus()
             }
-            toast("Autofocus could not confirm the subject. Keep it still or tap the subject to focus.")
-            // Preserve the capture on timeout/failure rather than silently
-            // losing the user's photo; the warning makes the uncertainty clear.
-            captureAction()
-        }
-
-        shutterButton.text = "FOCUS…"
-        timeout = Runnable { continueCapture(false) }
-        mainHandler.postDelayed(timeout!!, FlashFocusPolicy.FOCUS_TIMEOUT_MS)
-        focusWithUserPriority(activeCamera, focusAction, focusId) { successful ->
-            continueCapture(successful)
-        }
+        }, ContextCompat.getMainExecutor(this))
     }
 
     private fun captureOrRecord() {

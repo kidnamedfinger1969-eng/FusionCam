@@ -1,5 +1,9 @@
 # FusionCam
 
+## What's new
+- **Low-light flash autofocus assist:** in regular rear-camera photo mode, FusionCam briefly enables the rear LED before autofocus, then switches it off and waits for the camera to settle before the still flash fires. The assist is used only when rear flash hardware is reported and is disabled in Pro mode, video mode, and the front camera. If the torch cannot be enabled, normal autofocus and capture continue. Galaxy A54 low-light results still need physical-device verification.
+
+
 FusionCam is a native Android camera app built with Kotlin, CameraX, and an isolated Camera2 still-RAW path.
 
 ## Offline and privacy architecture
