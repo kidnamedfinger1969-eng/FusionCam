@@ -2396,9 +2396,22 @@ class MainActivity : ComponentActivity() {
                 photoCaptureInProgress = false
                 return
             }
-            if (!focusSuccessful) {
-                toast("Autofocus could not confirm the subject. Keep it still or tap the subject to focus.")
+            if (focusSuccessful) {
+                // CameraX's AF/AE future has completed. Give the lens and
+                // metering loop a short settling window before firing flash,
+                // reducing the chance of capturing during the final transition.
+                mainHandler.postDelayed({
+                    if (camera === activeCamera && !isFinishing && !isDestroyed) {
+                        captureAction()
+                    } else {
+                        photoCaptureInProgress = false
+                    }
+                }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
+                return
             }
+            toast("Autofocus could not confirm the subject. Keep it still or tap the subject to focus.")
+            // Preserve the capture on timeout/failure rather than silently
+            // losing the user's photo; the warning makes the uncertainty clear.
             captureAction()
         }
 
