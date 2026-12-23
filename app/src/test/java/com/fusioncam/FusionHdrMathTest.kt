@@ -42,7 +42,7 @@ class FusionHdrMathTest {
 
     @Test
     fun liftsDeepShadowsUsingTheBrightExposure() {
-        val clippedShadow = 0xff050505
+        val clippedShadow = 0xff050505.toInt()
         val detailed = 0xff808080.toInt()
         val result = FusionHdrMath.fusePixelForTest(clippedShadow, clippedShadow, detailed)
         val output = (result ushr 16) and 0xff
