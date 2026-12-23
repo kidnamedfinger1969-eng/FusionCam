@@ -941,26 +941,26 @@ class MainActivity : ComponentActivity() {
                 liveSensorReadout = "SENSOR READOUT · WAITING"
                 updateSensorReadoutLabel()
                 val selector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                aiFaceDetectionMode = if (aiDirectorEnabled && !proCameraActive) {
-                    runCatching {
-                        val cameraId = Camera2CameraInfo.from(provider.getCameraInfo(selector)).cameraId
-                        val characteristics = (getSystemService(CAMERA_SERVICE) as CameraManager)
-                            .getCameraCharacteristics(cameraId)
-                        OfflineFaceDetectionSupport.selectMode(
-                            availableModes = characteristics.get(
-                                CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES
-                            ),
-                            hasRequestKey = CaptureRequest.STATISTICS_FACE_DETECT_MODE in
-                                characteristics.availableCaptureRequestKeys.orEmpty(),
-                            hasResultKey = CaptureResult.STATISTICS_FACES in
-                                characteristics.availableCaptureResultKeys.orEmpty()
-                        )
-                    }.getOrDefault(CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF)
-                } else CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
+                aiFaceDetectionMode = runCatching {
+                    val cameraId = Camera2CameraInfo.from(provider.getCameraInfo(selector)).cameraId
+                    val characteristics = (getSystemService(CAMERA_SERVICE) as CameraManager)
+                        .getCameraCharacteristics(cameraId)
+                    OfflineFaceDetectionSupport.selectMode(
+                        availableModes = characteristics.get(
+                            CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES
+                        ),
+                        hasRequestKey = CaptureRequest.STATISTICS_FACE_DETECT_MODE in
+                            characteristics.availableCaptureRequestKeys.orEmpty(),
+                        hasResultKey = CaptureResult.STATISTICS_FACES in
+                            characteristics.availableCaptureResultKeys.orEmpty()
+                    )
+                }.getOrDefault(CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF)
                 latestAiFaceCount = 0
                 val previewBuilder = Preview.Builder()
                 val previewInterop = Camera2Interop.Extender(previewBuilder)
-                if (aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF) {
+                if (aiDirectorEnabled && !proCameraActive &&
+                    aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
+                ) {
                     previewInterop.setCaptureRequestOption(
                         CaptureRequest.STATISTICS_FACE_DETECT_MODE,
                         aiFaceDetectionMode
