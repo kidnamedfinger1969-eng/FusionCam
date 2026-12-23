@@ -6,6 +6,26 @@ import org.junit.Test
 
 class FlashExposureMathTest {
     @Test
+    fun flashDirectorDoesNotCarryPositiveAmbientExposureIntoFlashCapture() {
+        assertEquals(0f, FlashExposureMath.directorExposureEv(1.0f, true), 0f)
+    }
+
+    @Test
+    fun flashDirectorRetainsNegativeHighlightProtection() {
+        assertEquals(-0.6f, FlashExposureMath.directorExposureEv(-0.6f, true), 0f)
+    }
+
+    @Test
+    fun nonFlashDirectorKeepsItsSceneRecommendation() {
+        assertEquals(0.8f, FlashExposureMath.directorExposureEv(0.8f, false), 0f)
+    }
+
+    @Test
+    fun invalidDirectorExposureFallsBackToNeutral() {
+        assertEquals(0f, FlashExposureMath.directorExposureEv(Float.NaN, true), 0f)
+    }
+
+    @Test
     fun appliesApproximatelyPointSevenEvOfRearFlashBias() {
         // A common Camera2 step is approximately one third EV.
         assertEquals(
