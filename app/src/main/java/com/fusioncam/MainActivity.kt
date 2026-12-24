@@ -127,6 +127,10 @@ class MainActivity : ComponentActivity() {
     @Volatile private var cameraMinimumFocusDistanceDiopters: Float? = null
     @Volatile private var cameraLensFocusDistanceSupported = false
     @Volatile private var flashMeteredAutofocusSupported = false
+    // A temporary rear LED torch pulse may assist AF in fresh, dark, static flash scenes.
+    private var flashFocusAssistCamera: Camera? = null
+    private var flashFocusAssistOffRunnable: Runnable? = null
+    private var flashFocusAssistGeneration = 0
     @Volatile private var nightModeAwbLockSupported = false
     @Volatile private var latestCameraLensFocusDistanceDiopters: Float? = null
     @Volatile private var latestCameraLensFocusDistanceAtMs = 0L
@@ -2758,8 +2762,157 @@ class MainActivity : ComponentActivity() {
         ).build()
     }
 
+    /**
+     * Briefly illuminates a dark, static rear-camera scene before flash autofocus.
+     * The torch is switched off before the still capture so the normal flash
+     * exposure remains responsible for the final illumination.
+     */
+    private fun stopFlashFocusAssist() {
+        flashFocusAssistGeneration++
+        flashFocusAssistOffRunnable?.let(mainHandler::removeCallbacks)
+        flashFocusAssistOffRunnable = null
+        val assistCamera = flashFocusAssistCamera
+        flashFocusAssistCamera = null
+        if (assistCamera != null) {
+            runCatching { assistCamera.cameraControl.enableTorch(false) }
+        }
+    }
+
+    private fun startFlashFocusAssist(
+        activeCamera: Camera,
+        focusId: Int,
+        sceneReading: OfflineSceneReading?,
+        sceneReadingAgeMs: Long,
+        onReady: () -> Unit
+    ) {
+        if (!FlashFocusAssistPolicy.shouldUseTemporaryAssist(
+                flashEnabled = flashOn,
+                rearCamera = !frontCamera,
+                photoMode = !videoMode,
+                proCameraActive = proCameraActive,
+                flashUnitAvailable = activeCamera.cameraInfo.hasFlashUnit(),
+                meteredAutofocusSupported = flashMeteredAutofocusSupported,
+                sceneReading = sceneReading,
+                readingAgeMs = sceneReadingAgeMs
+            )
+        ) {
+            onReady()
+            return
+        }
+
+        // Clear any previous pulse before creating a new, independently bounded one.
+        stopFlashFocusAssist()
+        val generation = flashFocusAssistGeneration
+        flashFocusAssistCamera = activeCamera
+        var continuationStarted = false
+        var enableTimeout: Runnable? = null
+
+        fun requestIsCurrent(): Boolean =
+            generation == flashFocusAssistGeneration &&
+                camera === activeCamera &&
+                focusId == focusRequestId &&
+                !isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+
+        fun abortPendingCapture() {
+            if (camera === activeCamera && focusId == focusRequestId) {
+                photoCaptureInProgress = false
+                if (!isFinishing && !isDestroyed && ::shutterButton.isInitialized) {
+                    shutterButton.isEnabled = true
+                    shutterButton.text = ""
+                }
+            }
+        }
+
+        fun continueToAutofocus(assistEnabled: Boolean) {
+            if (continuationStarted) {
+                // A late successful torch future after the bounded fallback must
+                // not leave the LED on while autofocus or capture is underway.
+                if (assistEnabled) {
+                    runCatching { activeCamera.cameraControl.enableTorch(false) }
+                }
+                return
+            }
+            continuationStarted = true
+            enableTimeout?.let(mainHandler::removeCallbacks)
+            enableTimeout = null
+
+            if (generation != flashFocusAssistGeneration) {
+                if (assistEnabled) {
+                    runCatching { activeCamera.cameraControl.enableTorch(false) }
+                }
+                abortPendingCapture()
+                return
+            }
+            if (!requestIsCurrent()) {
+                stopFlashFocusAssist()
+                abortPendingCapture()
+                return
+            }
+            if (!assistEnabled) {
+                stopFlashFocusAssist()
+                onReady()
+                return
+            }
+
+            val turnOff = Runnable {
+                if (generation == flashFocusAssistGeneration &&
+                    flashFocusAssistCamera === activeCamera
+                ) {
+                    stopFlashFocusAssist()
+                }
+            }
+            flashFocusAssistOffRunnable = turnOff
+            mainHandler.postDelayed(
+                turnOff,
+                FlashFocusAssistPolicy.MAX_ILLUMINATION_MS
+            )
+            mainHandler.postDelayed({
+                if (requestIsCurrent()) {
+                    onReady()
+                } else {
+                    stopFlashFocusAssist()
+                    abortPendingCapture()
+                }
+            }, FlashFocusAssistPolicy.STABILIZATION_MS)
+        }
+
+        val torchFuture = try {
+            activeCamera.cameraControl.enableTorch(true)
+        } catch (_: Exception) {
+            continueToAutofocus(false)
+            return
+        }
+
+        val timeout = Runnable {
+            if (!continuationStarted && generation == flashFocusAssistGeneration) {
+                // Never hold the shutter waiting indefinitely for a torch callback.
+                continueToAutofocus(false)
+            }
+        }
+        enableTimeout = timeout
+        mainHandler.postDelayed(timeout, FlashFocusAssistPolicy.TORCH_ENABLE_TIMEOUT_MS)
+
+        torchFuture.addListener({
+            val enabled = runCatching {
+                torchFuture.get()
+                true
+            }.getOrDefault(false)
+
+            if (generation != flashFocusAssistGeneration) {
+                if (enabled) {
+                    runCatching { activeCamera.cameraControl.enableTorch(false) }
+                }
+                if (!continuationStarted) abortPendingCapture()
+            } else {
+                continueToAutofocus(enabled)
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
     private fun captureAfterFlashAutofocus(captureAction: () -> Unit) {
         fun captureWithAfSnapshot() {
+            stopFlashFocusAssist()
             val now = SystemClock.elapsedRealtime()
             val stateAgeMs = if (latestCameraAfStateAtMs > 0L) {
                 now - latestCameraAfStateAtMs
@@ -2848,7 +3001,11 @@ class MainActivity : ComponentActivity() {
                 faceAutofocus = true,
                 recentTapFocus = false
             )
-            waitForAppliedFaceAutofocus(activeCamera, focusId, focusTimeoutMs, ::captureWithAfSnapshot)
+            startFlashFocusAssist(activeCamera, focusId, latestAiSceneReading, sceneReadingAgeMs) {
+                waitForAppliedFaceAutofocus(
+                    activeCamera, focusId, focusTimeoutMs, ::captureWithAfSnapshot
+                )
+            }
             return
         }
 
@@ -2920,23 +3077,25 @@ class MainActivity : ComponentActivity() {
             retryFlashAutofocusOnce(activeCamera, focusId, focusAction, ::captureWithAfSnapshot)
         }
 
-        shutterButton.text = "FOCUS…"
-        timeout = Runnable { continueCapture(false) }
-        mainHandler.postDelayed(timeout!!, focusTimeoutMs)
-        focusWithUserPriority(
-            activeCamera,
-            focusAction,
-            focusId,
-            shouldContinue = {
-                FlashFocusPolicy.canContinueFocusAttempt(
-                    attemptStillActive = initialFocusAttemptActive,
-                    cameraStillActive = camera === activeCamera && focusId == focusRequestId,
-                    activityActive = !isFinishing && !isDestroyed &&
-                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-                )
+        startFlashFocusAssist(activeCamera, focusId, latestAiSceneReading, sceneReadingAgeMs) {
+            shutterButton.text = "FOCUS…"
+            timeout = Runnable { continueCapture(false) }
+            mainHandler.postDelayed(timeout!!, focusTimeoutMs)
+            focusWithUserPriority(
+                activeCamera,
+                focusAction,
+                focusId,
+                shouldContinue = {
+                    FlashFocusPolicy.canContinueFocusAttempt(
+                        attemptStillActive = initialFocusAttemptActive,
+                        cameraStillActive = camera === activeCamera && focusId == focusRequestId,
+                        activityActive = !isFinishing && !isDestroyed &&
+                            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                    )
+                }
+            ) { successful ->
+                continueCapture(successful)
             }
-        ) { successful ->
-            continueCapture(successful)
         }
     }
 
@@ -7047,11 +7206,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        stopFlashFocusAssist()
         persistUserSettings()
         super.onPause()
     }
 
     override fun onDestroy() {
+        stopFlashFocusAssist()
         cameraStartRequestId++
         timerRunnable?.let { mainHandler.removeCallbacks(it) }
         timerRunnable = null
