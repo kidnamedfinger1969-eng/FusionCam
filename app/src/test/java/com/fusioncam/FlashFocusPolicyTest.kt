@@ -146,6 +146,14 @@ class FlashFocusPolicyTest {
     }
 
     @Test
+    fun timedOutFocusAttemptCannotStartAQueuedAutofocusRequest() {
+        assertTrue(FlashFocusPolicy.canContinueFocusAttempt(true, true, true))
+        assertFalse(FlashFocusPolicy.canContinueFocusAttempt(false, true, true))
+        assertFalse(FlashFocusPolicy.canContinueFocusAttempt(true, false, true))
+        assertFalse(FlashFocusPolicy.canContinueFocusAttempt(true, true, false))
+    }
+
+    @Test
     fun onlyFocusedAfStatesCountAsConverged() {
         assertTrue(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED))
         assertTrue(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED))
