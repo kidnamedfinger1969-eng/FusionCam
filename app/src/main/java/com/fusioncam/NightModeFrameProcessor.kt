@@ -1,0 +1,317 @@
+package com.fusioncam
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
+import androidx.exifinterface.media.ExifInterface
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Memory-conscious full-resolution processor for a future Night Mode burst.
+ *
+ * The reference frame is first. Every additional frame must have matching
+ * dimensions/orientation and a reliable thumbnail translation estimate.
+ * Regions are decoded in horizontal tiles; no full-resolution source bitmap
+ * is retained. The output is committed atomically, so a failed fusion never
+ * destroys the original reference photo.
+ *
+ * This processor is not yet wired to camera burst capture or the UI.
+ */
+internal object NightModeFrameProcessor {
+    private const val MAX_OUTPUT_PIXELS = 16_000_000L
+    private const val THUMBNAIL_LONG_EDGE = 640
+    private const val TILE_HEIGHT = 48
+    private const val JPEG_QUALITY = 97
+
+    private data class Thumbnail(val width: Int, val height: Int, val luma: ByteArray)
+    private data class Shift(val x: Int, val y: Int)
+
+    fun fuseFiles(
+        frames: List<File>,
+        destination: File,
+        cacheDir: File
+    ): Boolean {
+        if (frames.size !in NightModeMath.MIN_FRAME_COUNT..NightModeMath.MAX_FRAME_COUNT ||
+            frames.any { !it.isFile || it.length() <= 0L }
+        ) return false
+
+        val parent = destination.parentFile ?: return false
+        val token = UUID.randomUUID().toString()
+        val rendered = File(cacheDir, "fusioncam-night-$token.jpg")
+        val staged = File(parent, ".${destination.name}-$token.tmp")
+        val backup = File(parent, ".${destination.name}-$token.bak")
+        val decoders = ArrayList<BitmapRegionDecoder>(frames.size)
+        val thumbnails = ArrayList<Thumbnail>(frames.size)
+        var output: Bitmap? = null
+
+        return try {
+            val destinationPath = destination.canonicalFile
+            if (frames.any { it.canonicalFile == destinationPath }) return false
+
+            frames.forEach { frame ->
+                val decoder = BitmapRegionDecoder.newInstance(frame.absolutePath, false)
+                    ?: return false
+                decoders += decoder
+            }
+
+            val width = decoders.first().width
+            val height = decoders.first().height
+            if (width <= 0 || height <= 0 ||
+                width.toLong() * height.toLong() > MAX_OUTPUT_PIXELS ||
+                decoders.any { it.width != width || it.height != height }
+            ) return false
+
+            val referenceOrientation = readOrientation(frames.first())
+            if (frames.drop(1).any { readOrientation(it) != referenceOrientation }) return false
+
+            frames.forEach { frame ->
+                val thumbnail = decodeThumbnailLuma(frame) ?: return false
+                thumbnails += thumbnail
+            }
+            val reference = thumbnails.first()
+            if (thumbnails.any { it.width != reference.width || it.height != reference.height }) {
+                return false
+            }
+
+            val shifts = ArrayList<Shift>(frames.size)
+            shifts += Shift(0, 0)
+            for (index in 1 until frames.size) {
+                val estimate = NightModeAlignment.estimateTranslation(
+                    reference.luma,
+                    thumbnails[index].luma,
+                    reference.width,
+                    reference.height
+                )
+                // Never guess when texture is too weak or multiple offsets match.
+                if (!estimate.reliable) return false
+                shifts += Shift(
+                    (estimate.offsetX * width.toFloat() / reference.width).roundToInt(),
+                    (estimate.offsetY * height.toFloat() / reference.height).roundToInt()
+                )
+            }
+
+            output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            fuseTiles(decoders, shifts, output!!)
+            FileOutputStream(rendered).use { stream ->
+                if (!output!!.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)) return false
+                stream.fd.sync()
+            }
+            copyExif(frames.first(), rendered)
+            if (!rendered.isFile || rendered.length() <= 0L) return false
+
+            if (!parent.exists() && !parent.mkdirs()) return false
+            rendered.copyTo(staged, overwrite = true)
+            if (destination.exists() && !destination.renameTo(backup)) return false
+            if (!staged.renameTo(destination)) {
+                if (backup.exists()) backup.renameTo(destination)
+                return false
+            }
+            backup.delete()
+            true
+        } catch (_: Exception) {
+            if (!destination.exists() && backup.exists()) backup.renameTo(destination)
+            false
+        } catch (_: OutOfMemoryError) {
+            if (!destination.exists() && backup.exists()) backup.renameTo(destination)
+            false
+        } finally {
+            output?.recycle()
+            decoders.forEach { runCatching { it.recycle() } }
+            rendered.delete()
+            staged.delete()
+            if (destination.exists()) backup.delete()
+        }
+    }
+
+    private fun decodeThumbnailLuma(file: File): Thumbnail? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = 1
+        while (max(bounds.outWidth / (sampleSize * 2), bounds.outHeight / (sampleSize * 2)) >= THUMBNAIL_LONG_EDGE) {
+            sampleSize *= 2
+        }
+        val decoded = BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inScaled = false
+                inSampleSize = sampleSize
+            }
+        ) ?: return null
+
+        val thumbnail = try {
+            val longEdge = max(decoded.width, decoded.height)
+            if (longEdge > THUMBNAIL_LONG_EDGE) {
+                val scale = THUMBNAIL_LONG_EDGE.toFloat() / longEdge
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    max(1, (decoded.width * scale).roundToInt()),
+                    max(1, (decoded.height * scale).roundToInt()),
+                    true
+                )
+            } else {
+                decoded.copy(Bitmap.Config.ARGB_8888, false)
+            }
+        } finally {
+            decoded.recycle()
+        } ?: return null
+
+        return try {
+            val pixels = IntArray(thumbnail.width * thumbnail.height)
+            thumbnail.getPixels(pixels, 0, thumbnail.width, 0, 0, thumbnail.width, thumbnail.height)
+            val luma = ByteArray(pixels.size) { index ->
+                val pixel = pixels[index]
+                val red = (pixel ushr 16) and 0xff
+                val green = (pixel ushr 8) and 0xff
+                val blue = pixel and 0xff
+                (red * 0.2126f + green * 0.7152f + blue * 0.0722f)
+                    .roundToInt().coerceIn(0, 255).toByte()
+            }
+            Thumbnail(thumbnail.width, thumbnail.height, luma)
+        } finally {
+            thumbnail.recycle()
+        }
+    }
+
+    private fun fuseTiles(
+        decoders: List<BitmapRegionDecoder>,
+        shifts: List<Shift>,
+        output: Bitmap
+    ) {
+        val width = output.width
+        val height = output.height
+        val frameCount = decoders.size
+        val regions = arrayOfNulls<Bitmap>(frameCount)
+        val regionTops = IntArray(frameCount)
+        val rowPixels = Array(frameCount) { IntArray(width) }
+        val outputRow = IntArray(width)
+        val samples = IntArray(frameCount)
+
+        var tileTop = 0
+        while (tileTop < height) {
+            val tileBottom = min(height, tileTop + TILE_HEIGHT)
+            try {
+                for (frameIndex in 0 until frameCount) {
+                    val sourceTop = tileTop + shifts[frameIndex].y
+                    val sourceBottom = tileBottom + shifts[frameIndex].y
+                    val validTop = max(0, sourceTop)
+                    val validBottom = min(height, sourceBottom)
+                    regionTops[frameIndex] = validTop
+                    if (validBottom > validTop) {
+                        regions[frameIndex] = decodeRegion(
+                            decoders[frameIndex], validTop, validBottom
+                        ) ?: throw IllegalStateException("Could not decode Night Mode frame region.")
+                    }
+                }
+
+                for (y in tileTop until tileBottom) {
+                    val validRows = (0 until frameCount).all { index ->
+                        val sourceY = y + shifts[index].y
+                        sourceY in 0 until height && regions[index] != null
+                    }
+                    if (validRows) {
+                        for (index in 0 until frameCount) {
+                            val sourceY = y + shifts[index].y
+                            regions[index]!!.getPixels(
+                                rowPixels[index],
+                                0,
+                                width,
+                                0,
+                                sourceY - regionTops[index],
+                                width,
+                                1
+                            )
+                        }
+                    } else {
+                        // The reference row is always available and is safer than
+                        // fusing pixels that fall outside any shifted source frame.
+                        regions[0]!!.getPixels(
+                            rowPixels[0], 0, width, 0, y - regionTops[0], width, 1
+                        )
+                    }
+
+                    for (x in 0 until width) {
+                        val validColumns = validRows && (0 until frameCount).all { index ->
+                            x + shifts[index].x in 0 until width
+                        }
+                        if (validColumns) {
+                            for (index in 0 until frameCount) {
+                                samples[index] = rowPixels[index][x + shifts[index].x]
+                            }
+                            outputRow[x] = NightModeMath.fuseAlignedPixel(samples, frameCount)
+                        } else {
+                            outputRow[x] = rowPixels[0][x]
+                        }
+                    }
+                    output.setPixels(outputRow, 0, width, 0, y, width, 1)
+                }
+            } finally {
+                for (index in regions.indices) {
+                    regions[index]?.recycle()
+                    regions[index] = null
+                }
+            }
+            tileTop = tileBottom
+        }
+    }
+
+    private fun decodeRegion(
+        decoder: BitmapRegionDecoder,
+        top: Int,
+        bottom: Int
+    ): Bitmap? {
+        if (top < 0 || bottom > decoder.height || top >= bottom) return null
+        return decoder.decodeRegion(
+            Rect(0, top, decoder.width, bottom),
+            BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inScaled = false
+                inSampleSize = 1
+            }
+        )
+    }
+
+    private fun readOrientation(file: File): Int =
+        ExifInterface(file).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+        )
+
+    private fun copyExif(source: File, destination: File) {
+        val original = ExifInterface(source)
+        val output = ExifInterface(destination)
+        val tags = arrayOf(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.TAG_DATETIME,
+            ExifInterface.TAG_DATETIME_ORIGINAL,
+            ExifInterface.TAG_DATETIME_DIGITIZED,
+            ExifInterface.TAG_MAKE,
+            ExifInterface.TAG_MODEL,
+            ExifInterface.TAG_FOCAL_LENGTH,
+            ExifInterface.TAG_EXPOSURE_TIME,
+            ExifInterface.TAG_F_NUMBER,
+            ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
+            ExifInterface.TAG_ISO_SPEED_RATINGS,
+            ExifInterface.TAG_WHITE_BALANCE,
+            ExifInterface.TAG_FLASH,
+            ExifInterface.TAG_GPS_LATITUDE,
+            ExifInterface.TAG_GPS_LONGITUDE,
+            ExifInterface.TAG_GPS_LATITUDE_REF,
+            ExifInterface.TAG_GPS_LONGITUDE_REF,
+            ExifInterface.TAG_GPS_ALTITUDE,
+            ExifInterface.TAG_GPS_ALTITUDE_REF,
+            ExifInterface.TAG_GPS_TIMESTAMP,
+            ExifInterface.TAG_GPS_DATESTAMP
+        )
+        tags.forEach { tag -> original.getAttribute(tag)?.let { output.setAttribute(tag, it) } }
+        output.saveAttributes()
+    }
+}
