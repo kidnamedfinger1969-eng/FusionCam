@@ -1,0 +1,86 @@
+package com.fusioncam
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NightModeMathTest {
+    @Test
+    fun averagesThreeConsistentDarkFramesInLinearLight() {
+        val reference = 0xff404040.toInt()
+        val result = NightModeMath.fuseAlignedPixel(
+            intArrayOf(reference, 0xff3c3c3c.toInt(), 0xff444444.toInt()),
+            sampleCount = 3
+        )
+        val output = (result ushr 16) and 0xff
+        assertTrue(output in 62..66)
+        assertTrue(kotlin.math.abs(output - 64) <= 2)
+        assertEquals(0xff, result ushr 24)
+    }
+
+    @Test
+    fun rejectsMovingObjectWithDifferentColourAtSimilarBrightness() {
+        val neutral = 0xff808080.toInt()
+        val movingOrange = 0xffc8503c.toInt()
+        assertFalse(NightModeMath.isCompatibleForTest(neutral, movingOrange))
+    }
+
+    @Test
+    fun rejectsLargeLuminanceOutliers() {
+        assertFalse(
+            NightModeMath.isCompatibleForTest(
+                0xff606060.toInt(),
+                0xfff0f0f0.toInt()
+            )
+        )
+    }
+
+    @Test
+    fun fallsBackToReferenceWhenTooFewFramesAgree() {
+        val reference = 0xff808080.toInt()
+        val result = NightModeMath.fuseAlignedPixel(
+            intArrayOf(reference, 0xffc8503c.toInt(), 0xfff0f0f0.toInt()),
+            sampleCount = 3
+        )
+        assertEquals(reference, result)
+    }
+
+    @Test
+    fun ignoresUnrequestedBufferTailAndRejectsInvalidFrameCounts() {
+        val reference = 0xff404040.toInt()
+        val samples = intArrayOf(
+            reference,
+            0xff3c3c3c.toInt(),
+            0xff444444.toInt(),
+            0xffffffff.toInt()
+        )
+        val result = NightModeMath.fuseAlignedPixel(samples, sampleCount = 3)
+        assertTrue(result != reference)
+        assertEquals(reference, NightModeMath.fuseAlignedPixel(samples, sampleCount = 2))
+        assertEquals(reference, NightModeMath.fuseAlignedPixel(samples, sampleCount = 8))
+        assertEquals(0, NightModeMath.fuseAlignedPixel(intArrayOf(), sampleCount = 0))
+    }
+
+    @Test
+    fun keepsUniformPixelsAndAlphaStable() {
+        val pixel = 0x7f303030
+        assertEquals(
+            pixel,
+            NightModeMath.fuseAlignedPixel(
+                intArrayOf(pixel, pixel, pixel),
+                sampleCount = 3
+            )
+        )
+    }
+
+    @Test
+    fun nearBlackSamplesAvoidUnstableChromaticityRatios() {
+        assertTrue(
+            NightModeMath.isCompatibleForTest(
+                0xff050505.toInt(),
+                0xff101010.toInt()
+            )
+        )
+    }
+}

@@ -11,13 +11,14 @@
 - **Late autofocus-result guard:** a focus future that completes after its own timeout is now ignored, so an expired first attempt cannot overwrite focus feedback or signal completion while the bounded retry owns the shutter.
 - **Fresh face-AF confirmation:** flash capture now accepts face-based autofocus convergence only from a Camera2 AF state reported within the previous 500 ms and after the current focus wait began. If result updates stall, the bounded fallback path is used instead of trusting an old focused state.
 - **Adaptive edge-aware luminance denoise:** the offline JPEG enhancer now gently reduces low-contrast luminance fluctuations in locally consistent shadow regions before sharpening. It requires at least three similar neighbours, backs off in brighter areas, and leaves strong edges untouched. This is a conservative single-frame filter, not multi-frame Night Mode or recovered detail.
+- **Night Mode fusion-math foundation:** added a testable linear-light pixel-fusion primitive for future aligned bursts of 3–7 frames. It rejects per-pixel luminance and chroma outliers, requires at least two additional consistent samples, and falls back to the reference frame around motion. This is not yet connected to camera burst capture, image alignment or gallery saving.
 
 FusionCam is a native Android camera app built with Kotlin, CameraX, and an isolated Camera2 still-RAW path.
 
 ## Offline and privacy architecture
 - The app intentionally omits Android's `INTERNET` permission. Photo capture, the existing custom three-frame HDR fusion, ordinary JPEG enhancement, the offline AI scene meter, and local media storage execute on-device; no cloud image-processing service is used.
 - A Gradle verification task checks the merged debug manifest, not just the source manifest, and fails the normal `check` lifecycle if a dependency introduces the `INTERNET` permission. This guards the app's offline requirement against future manifest merging.
-- Advanced Night Mode, portrait/depth processing, and stronger denoise/deblur/reconstruction remain development goals unless explicitly listed as implemented below; they must also be implemented locally.
+- Advanced Night Mode capture, portrait/depth processing, and stronger denoise/deblur/reconstruction remain development goals unless explicitly listed as implemented below; they must also be implemented locally. Night Mode currently has only a tested pixel-fusion math foundation and is not yet connected to a burst-capture, alignment, full-resolution processing or save workflow.
 
 ## Current implementation
 - Native Android camera preview (not a web page or PWA)
