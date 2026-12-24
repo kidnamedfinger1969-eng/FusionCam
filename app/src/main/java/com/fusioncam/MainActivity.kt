@@ -1336,8 +1336,15 @@ class MainActivity : ComponentActivity() {
                 updateAiDirectorUi()
                 if (selectedAdvancedPhotoMode == null || videoMode) restoreSavedWhiteBalance(camera)
                 restoreSavedProCaptureOptions(camera)
-                refreshVideoFrameRateSupport()
-                if (videoMode) applyVideoFrameRateRequest()
+                if (videoMode) {
+                    // Video encoder/frame-rate capability probing is only needed
+                    // after entering Video mode. Avoid doing MediaCodec/Camera2
+                    // video-stream queries during normal Photo-mode startup.
+                    refreshVideoFrameRateSupport()
+                    applyVideoFrameRateRequest()
+                } else {
+                    supportedVideoFrameRates = emptyList()
+                }
                 refreshRawCaptureButton()
                 val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
                 updateFlashButtonState(hasFlash)
