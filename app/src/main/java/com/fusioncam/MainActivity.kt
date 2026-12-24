@@ -2387,10 +2387,11 @@ class MainActivity : ComponentActivity() {
     private fun waitForAppliedFaceAutofocus(
         activeCamera: Camera,
         focusId: Int,
+        focusTimeoutMs: Long,
         captureAction: () -> Unit
     ) {
         val startedAt = SystemClock.elapsedRealtime()
-        val deadline = startedAt + FlashFocusPolicy.FOCUS_TIMEOUT_MS
+        val deadline = startedAt + focusTimeoutMs
         var completed = false
         var poll: Runnable = Runnable {}
 
@@ -2467,8 +2468,9 @@ class MainActivity : ComponentActivity() {
             recentTapFocus = useRecentTap
         )
         val focusId = ++focusRequestId
+        val focusTimeoutMs = FlashFocusPolicy.focusTimeoutMs(latestAiSceneReading)
         if (faceAfAlreadyActive) {
-            waitForAppliedFaceAutofocus(activeCamera, focusId, captureAction)
+            waitForAppliedFaceAutofocus(activeCamera, focusId, focusTimeoutMs, captureAction)
             return
         }
 
@@ -2514,7 +2516,7 @@ class MainActivity : ComponentActivity() {
 
         shutterButton.text = "FOCUS…"
         timeout = Runnable { continueCapture(false) }
-        mainHandler.postDelayed(timeout!!, FlashFocusPolicy.FOCUS_TIMEOUT_MS)
+        mainHandler.postDelayed(timeout!!, focusTimeoutMs)
         focusWithUserPriority(activeCamera, focusAction, focusId) { successful ->
             continueCapture(successful)
         }
