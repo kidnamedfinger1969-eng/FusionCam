@@ -281,7 +281,7 @@ class MainActivity : ComponentActivity() {
                 !isFinishing && !isDestroyed
             ) {
                 // CameraX binding is asynchronous; wait for the new use cases.
-                if (videoMode && camera != null && videoCaptureBound && !cameraBindingInProgress) {
+                if (VideoCaptureReadiness.canStartRecording(videoMode, camera != null, videoCaptureBound, cameraBindingInProgress)) {
                     captureOrRecord()
                 } else {
                     pendingVideoStartAfterCameraReady = true
@@ -889,7 +889,8 @@ class MainActivity : ComponentActivity() {
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             val cameraReady = if (videoMode) {
-                videoCaptureBound || highSpeedController != null
+                VideoCaptureReadiness.canStartRecording(videoMode, camera != null, videoCaptureBound, cameraBindingInProgress) ||
+                    highSpeedController != null
             } else imageCapture != null
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
                 hasCameraPermission() && (cameraReady || recording != null)
@@ -900,7 +901,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            val cameraReady = if (videoMode) videoCaptureBound else imageCapture != null
+            val cameraReady = if (videoMode) {
+                VideoCaptureReadiness.canStartRecording(videoMode, camera != null, videoCaptureBound, cameraBindingInProgress)
+            } else imageCapture != null
             if (event.repeatCount == 0 &&
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
                 hasCameraPermission() &&
@@ -1394,7 +1397,7 @@ class MainActivity : ComponentActivity() {
                     previewView.postDelayed({
                         if (!isFinishing && !isDestroyed &&
                             lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
-                            videoMode && camera != null && videoCaptureBound && !cameraBindingInProgress
+                            VideoCaptureReadiness.canStartRecording(videoMode, camera != null, videoCaptureBound, cameraBindingInProgress)
                         ) {
                             captureOrRecord()
                         } else if (!isFinishing && !isDestroyed) {
@@ -2624,7 +2627,7 @@ class MainActivity : ComponentActivity() {
                 permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                 return
             }
-            if (!videoCaptureBound || cameraBindingInProgress || camera == null) {
+            if (!VideoCaptureReadiness.canStartRecording(videoMode, camera != null, videoCaptureBound, cameraBindingInProgress)) {
                 pendingVideoStartAfterCameraReady = true
                 if (!cameraBindingInProgress) startCamera()
                 toast("Video camera is still preparing. Please wait.")
