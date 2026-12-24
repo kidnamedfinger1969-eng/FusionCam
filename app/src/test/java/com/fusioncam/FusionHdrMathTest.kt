@@ -60,6 +60,64 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun staleHdrSceneReadingsCannotWidenTheExposureBracket() {
+        val highContrastStatic = OfflineSceneReading(
+            averageLuminance = 100.0,
+            shadowFraction = 0.25,
+            highlightFraction = 0.08,
+            motionScore = 0.05,
+            recommendedExposureEv = 0.0f,
+            sceneKind = OfflineSceneKind.HIGH_CONTRAST
+        )
+        assertEquals(
+            1.33f,
+            FusionHdrMath.recommendedBracketOffsetEvForScene(highContrastStatic, 1_000L),
+            0.001f
+        )
+        assertEquals(
+            1f,
+            FusionHdrMath.recommendedBracketOffsetEvForScene(highContrastStatic, 1_201L),
+            0.001f
+        )
+        assertEquals(
+            1f,
+            FusionHdrMath.recommendedBracketOffsetEvForScene(highContrastStatic, -1L),
+            0.001f
+        )
+        assertEquals(
+            1f,
+            FusionHdrMath.recommendedBracketOffsetEvForScene(null, 0L),
+            0.001f
+        )
+    }
+
+    @Test
+    fun malformedHdrSceneReadingsKeepTheConservativeBracket() {
+        val invalidMotion = OfflineSceneReading(
+            averageLuminance = 100.0,
+            shadowFraction = 0.25,
+            highlightFraction = 0.08,
+            motionScore = Double.NaN,
+            recommendedExposureEv = 0.0f,
+            sceneKind = OfflineSceneKind.HIGH_CONTRAST
+        )
+        val invalidShadow = invalidMotion.copy(
+            motionScore = 0.05,
+            shadowFraction = Double.POSITIVE_INFINITY
+        )
+        assertEquals(
+            1f,
+            FusionHdrMath.recommendedBracketOffsetEvForScene(invalidMotion, 100L),
+            0.001f
+        )
+        assertEquals(
+            1f,
+            FusionHdrMath.recommendedBracketOffsetEvForScene(invalidShadow, 100L),
+            0.001f
+        )
+    }
+
+    @Test
     fun abortsAdditionalHdrFramesOnlyForFreshStrongMotion() {
         assertTrue(FusionHdrMath.shouldAbortBracketForMotion(0.62, 400L))
         assertTrue(!FusionHdrMath.shouldAbortBracketForMotion(0.30, 400L))
