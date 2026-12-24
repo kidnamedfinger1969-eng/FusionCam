@@ -28,6 +28,24 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun fastMotionKeepsHdrBracketNarrowEvenInHighContrastScenes() {
+        assertEquals(
+            1f,
+            FusionHdrMath.recommendedBracketOffsetEv(0.25, 0.08, motionScore = 0.35),
+            0.001f
+        )
+    }
+
+    @Test
+    fun staticHighContrastScenesCanStillUseTheWiderHdrBracket() {
+        assertEquals(
+            1.33f,
+            FusionHdrMath.recommendedBracketOffsetEv(0.25, 0.08, motionScore = 0.05),
+            0.001f
+        )
+    }
+
+    @Test
     fun invalidHdrSceneFractionsFallBackToConservativeBracket() {
         assertEquals(1f, FusionHdrMath.recommendedBracketOffsetEv(Double.NaN, 0.5), 0f)
         assertEquals(1f, FusionHdrMath.recommendedBracketOffsetEv(0.5, Double.POSITIVE_INFINITY), 0f)
