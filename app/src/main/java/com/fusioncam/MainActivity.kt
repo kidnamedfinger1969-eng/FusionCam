@@ -852,8 +852,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!hasCameraPermission() || recording != null || highSpeedController != null ||
-            activeHighSpeedMode != null || !::previewView.isInitialized
+        // Keep the display awake while the camera screen is visible. This uses
+        // the Activity window flag (not a partial wake lock), so Android's normal
+        // screen timeout resumes as soon as FusionCam leaves the foreground.
+        val shouldKeepCameraScreenAwake = hasCameraPermission() && ::previewView.isInitialized
+        if (shouldKeepCameraScreenAwake) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        if (!shouldKeepCameraScreenAwake || recording != null || highSpeedController != null ||
+            activeHighSpeedMode != null
         ) return
 
         // Waiting for the view's next UI turn avoids binding CameraX to a stale
@@ -5998,6 +6007,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // Do not keep the device awake after the camera screen is no longer visible.
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Invalidate any asynchronous camera bind still waiting for CameraX.
         cameraStartRequestId++
         clearFocusFeedback()
