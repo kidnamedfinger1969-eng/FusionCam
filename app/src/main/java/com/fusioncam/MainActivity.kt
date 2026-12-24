@@ -2529,16 +2529,24 @@ class MainActivity : ComponentActivity() {
             if (completed) return
             completed = true
             mainHandler.removeCallbacks(poll)
-            if (camera !== activeCamera || focusId != focusRequestId ||
-                isFinishing || isDestroyed
+            if (!FlashFocusPolicy.canRunScheduledCapture(
+                    cameraStillActive = camera === activeCamera,
+                    focusRequestStillCurrent = focusId == focusRequestId,
+                    activityActive = !isFinishing && !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                )
             ) {
                 photoCaptureInProgress = false
                 return
             }
             if (successful) {
                 mainHandler.postDelayed({
-                    if (camera === activeCamera && focusId == focusRequestId &&
-                        !isFinishing && !isDestroyed
+                    if (FlashFocusPolicy.canRunScheduledCapture(
+                            cameraStillActive = camera === activeCamera,
+                            focusRequestStillCurrent = focusId == focusRequestId,
+                            activityActive = !isFinishing && !isDestroyed &&
+                                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                        )
                     ) captureAction() else photoCaptureInProgress = false
                 }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
             } else {
@@ -2615,16 +2623,24 @@ class MainActivity : ComponentActivity() {
             completed = true
             retryFocusAttemptActive = false
             timeout?.let(mainHandler::removeCallbacks)
-            if (camera !== activeCamera || focusId != focusRequestId ||
-                isFinishing || isDestroyed
+            if (!FlashFocusPolicy.canRunScheduledCapture(
+                    cameraStillActive = camera === activeCamera,
+                    focusRequestStillCurrent = focusId == focusRequestId,
+                    activityActive = !isFinishing && !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                )
             ) {
                 photoCaptureInProgress = false
                 return
             }
             if (successful) {
                 mainHandler.postDelayed({
-                    if (camera === activeCamera && focusId == focusRequestId &&
-                        !isFinishing && !isDestroyed
+                    if (FlashFocusPolicy.canRunScheduledCapture(
+                            cameraStillActive = camera === activeCamera,
+                            focusRequestStillCurrent = focusId == focusRequestId,
+                            activityActive = !isFinishing && !isDestroyed &&
+                                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                        )
                     ) captureAction() else photoCaptureInProgress = false
                 }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
             } else {
