@@ -3168,7 +3168,7 @@ class MainActivity : ComponentActivity() {
                 exposureIndex, range.lower, range.upper, step,
                 latestAiSceneReading?.let {
                     FusionHdrMath.recommendedBracketOffsetEv(
-                        it.shadowFraction, it.highlightFraction
+                        it.shadowFraction, it.highlightFraction, it.motionScore
                     )
                 } ?: 1f
             )
@@ -3266,7 +3266,7 @@ class MainActivity : ComponentActivity() {
                 exposureIndex, range.lower, range.upper, stepEv,
                 latestAiSceneReading?.let {
                     FusionHdrMath.recommendedBracketOffsetEv(
-                        it.shadowFraction, it.highlightFraction
+                        it.shadowFraction, it.highlightFraction, it.motionScore
                     )
                 } ?: 1f
             )
