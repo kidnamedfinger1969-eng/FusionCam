@@ -269,4 +269,49 @@ class FlashFocusPolicyTest {
         )
     }
 
+    
+    @Test
+    fun cameraAfDiagnosticUsesOnlyFreshCamera2States() {
+        assertEquals(
+            "CAMERA2 AF FOCUSED · 100ms",
+            FlashFocusPolicy.cameraAfStateDiagnostic(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED, 100L
+            )
+        )
+        assertEquals(
+            "CAMERA2 AF FOCUSED · 500ms",
+            FlashFocusPolicy.cameraAfStateDiagnostic(
+                CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED, 500L
+            )
+        )
+        assertEquals(
+            "CAMERA2 AF SEARCHING · 50ms",
+            FlashFocusPolicy.cameraAfStateDiagnostic(
+                CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN, 50L
+            )
+        )
+        assertEquals(
+            "CAMERA2 AF NOT FOCUSED · 0ms",
+            FlashFocusPolicy.cameraAfStateDiagnostic(
+                CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED, 0L
+            )
+        )
+        assertEquals(
+            "CAMERA2 AF UNAVAILABLE",
+            FlashFocusPolicy.cameraAfStateDiagnostic(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED, 501L
+            )
+        )
+        assertEquals(
+            "CAMERA2 AF UNAVAILABLE",
+            FlashFocusPolicy.cameraAfStateDiagnostic(null, 100L)
+        )
+        assertEquals(
+            "CAMERA2 AF UNAVAILABLE",
+            FlashFocusPolicy.cameraAfStateDiagnostic(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED, -1L
+            )
+        )
+    }
+
 }

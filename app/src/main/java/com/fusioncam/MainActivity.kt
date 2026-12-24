@@ -121,9 +121,10 @@ class MainActivity : ComponentActivity() {
     @Volatile private var aiFaceAfMeteringSupported = false
     @Volatile private var aiFaceMeteringSupported = false
     @Volatile private var latestDetectedAiFaceRegion: FaceMeteringRegion? = null
-    @Volatile private var latestAiAfState: Int? = null
-    @Volatile private var latestAiAfMode: Int? = null
-    @Volatile private var latestAiAfStateAtMs = 0L
+    @Volatile private var latestCameraAfState: Int? = null
+    @Volatile private var latestCameraAfMode: Int? = null
+    @Volatile private var latestCameraAfStateAtMs = 0L
+    @Volatile private var latestFlashCameraAfDiagnostic = "CAMERA2 AF UNAVAILABLE"
     @Volatile private var aiUserFocusOverrideUntilMs = 0L
     private var aiFaceSensorBounds: FaceSensorBounds? = null
     private var appliedAiFaceMeteringRegion: FaceMeteringRegion? = null
@@ -570,7 +571,7 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             letterSpacing = 0.025f
             maxLines = 3
-            contentDescription = "Live sensor exposure plus the two most recent flash-photo shutter, ISO, flash, and autofocus results. Tap to copy this report."
+            contentDescription = "Live sensor exposure plus the two most recent flash-photo shutter, ISO, flash, CameraX focus, and Camera2 autofocus-state results. Tap to copy this report."
             setOnClickListener {
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 clipboard.setPrimaryClip(
@@ -1081,14 +1082,16 @@ class MainActivity : ComponentActivity() {
                             val captureCadenceFps = frameRateMonitor.addTimestamp(
                                 result.get(CaptureResult.SENSOR_TIMESTAMP)
                             )
-                            if (aiDirectorEnabled && !proCameraActive) {
-                                latestAiAfState = result.get(CaptureResult.CONTROL_AF_STATE)
-                                latestAiAfMode = result.get(CaptureResult.CONTROL_AF_MODE)
-                                latestAiAfStateAtMs = SystemClock.elapsedRealtime()
+                            if (!proCameraActive) {
+                                // Read-only AF telemetry remains available for flash diagnostics
+                                // even when the automatic AI Director is toggled off.
+                                latestCameraAfState = result.get(CaptureResult.CONTROL_AF_STATE)
+                                latestCameraAfMode = result.get(CaptureResult.CONTROL_AF_MODE)
+                                latestCameraAfStateAtMs = SystemClock.elapsedRealtime()
                             } else {
-                                latestAiAfState = null
-                                latestAiAfMode = null
-                                latestAiAfStateAtMs = 0L
+                                latestCameraAfState = null
+                                latestCameraAfMode = null
+                                latestCameraAfStateAtMs = 0L
                             }
                             val detectedFaces = if (
                                 aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF &&
@@ -1634,9 +1637,9 @@ class MainActivity : ComponentActivity() {
         desiredAiFaceMeteringRegion = null
         appliedAiFaceMeteringRegion = null
         latestDetectedAiFaceRegion = null
-        latestAiAfState = null
-        latestAiAfMode = null
-        latestAiAfStateAtMs = 0L
+        latestCameraAfState = null
+        latestCameraAfMode = null
+        latestCameraAfStateAtMs = 0L
         aiUserFocusOverrideUntilMs = 0L
         aiFaceMeteringResumeRunnable?.let(mainHandler::removeCallbacks)
         aiFaceMeteringResumeRunnable = null
@@ -2581,10 +2584,10 @@ class MainActivity : ComponentActivity() {
                     return
                 }
                 val now = SystemClock.elapsedRealtime()
-                val freshState = latestAiAfStateAtMs >= startedAt
-                val stateAgeMs = now - latestAiAfStateAtMs
+                val freshState = latestCameraAfStateAtMs >= startedAt
+                val stateAgeMs = now - latestCameraAfStateAtMs
                 val focused = freshState &&
-                    FlashFocusPolicy.isFreshAfConverged(latestAiAfState, latestAiAfMode, stateAgeMs)
+                    FlashFocusPolicy.isFreshAfConverged(latestCameraAfState, latestCameraAfMode, stateAgeMs)
                 if (focused) {
                     finish(true)
                 } else if (now >= deadline) {
@@ -2689,6 +2692,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun captureAfterFlashAutofocus(captureAction: () -> Unit) {
+        fun captureWithAfSnapshot() {
+            val now = SystemClock.elapsedRealtime()
+            val stateAgeMs = if (latestCameraAfStateAtMs > 0L) {
+                now - latestCameraAfStateAtMs
+            } else {
+                Long.MAX_VALUE
+            }
+            latestFlashCameraAfDiagnostic = FlashFocusPolicy.cameraAfStateDiagnostic(
+                latestCameraAfState,
+                stateAgeMs
+            )
+            captureAction()
+        }
+
         val activeCamera = camera
         if (activeCamera == null || !FlashFocusPolicy.shouldRunPreCaptureFocus(
                 flashEnabled = flashOn,
@@ -2698,7 +2715,7 @@ class MainActivity : ComponentActivity() {
             ) || previewView.width <= 0 || previewView.height <= 0
         ) {
             latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(attempted = false, confirmed = false, retried = false)
-            captureAction()
+            captureWithAfSnapshot()
             return
         }
 
@@ -2711,7 +2728,7 @@ class MainActivity : ComponentActivity() {
             faceRegionApplied = appliedAiFaceMeteringRegion != null &&
                 aiDirectorEnabled && !proCameraActive,
             faceAfSupported = aiFaceAfMeteringSupported,
-            continuousAfActive = latestAiAfMode ==
+            continuousAfActive = latestCameraAfMode ==
                 CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
             recentTapFocus = useRecentTap
         )
@@ -2722,7 +2739,7 @@ class MainActivity : ComponentActivity() {
             readingAgeMs = sceneReadingAgeMs
         )
         if (faceAfAlreadyActive) {
-            waitForAppliedFaceAutofocus(activeCamera, focusId, focusTimeoutMs, captureAction)
+            waitForAppliedFaceAutofocus(activeCamera, focusId, focusTimeoutMs, ::captureWithAfSnapshot)
             return
         }
 
@@ -2735,7 +2752,7 @@ class MainActivity : ComponentActivity() {
         val focusAction = createFlashFocusAction(targetX, targetY)
         if (focusAction == null) {
             latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(attempted = false, confirmed = false, retried = false)
-            captureAction()
+            captureWithAfSnapshot()
             return
         }
         var completed = false
@@ -2771,7 +2788,7 @@ class MainActivity : ComponentActivity() {
                                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                         )
                     ) {
-                        captureAction()
+                        captureWithAfSnapshot()
                     } else {
                         photoCaptureInProgress = false
                     }
@@ -2779,7 +2796,7 @@ class MainActivity : ComponentActivity() {
                 return
             }
             // A single fresh AF trigger may recover from a transient first miss.
-            retryFlashAutofocusOnce(activeCamera, focusId, focusAction, captureAction)
+            retryFlashAutofocusOnce(activeCamera, focusId, focusAction, ::captureWithAfSnapshot)
         }
 
         shutterButton.text = "FOCUS…"
@@ -3123,6 +3140,7 @@ class MainActivity : ComponentActivity() {
                         // The original remains untouched unless the enhanced replacement is complete.
                         val savedUri = result.savedUri
                         val flashFocusDiagnostic = latestFlashFocusDiagnostic
+                        val flashCameraAfDiagnostic = latestFlashCameraAfDiagnostic
                         val resolver = contentResolver
                         val processingCache = cacheDir
                         // Snapshot the user's setting for this exposure; a later UI change
@@ -3145,8 +3163,8 @@ class MainActivity : ComponentActivity() {
                                             savedUri?.let { StillCaptureExposure.fromUri(resolver, it) }
                                         }
                                         val exposureReport = stillExposure?.format() ?: "STILL EXPOSURE METADATA NOT REPORTED"
-                                        "$exposureReport · $flashFocusDiagnostic"
-                                    }.getOrDefault("STILL EXPOSURE METADATA UNAVAILABLE · $flashFocusDiagnostic")
+                                        "$exposureReport · $flashFocusDiagnostic · $flashCameraAfDiagnostic"
+                                    }.getOrDefault("STILL EXPOSURE METADATA UNAVAILABLE · $flashFocusDiagnostic · $flashCameraAfDiagnostic")
                                 } else null
                                 val enhanced = if (preserveCameraProcessedOutput || preserveUltraHdrGainMap) {
                                     false
@@ -4577,7 +4595,7 @@ class MainActivity : ComponentActivity() {
         val text = lines.joinToString("\n")
         sensorReadoutLabel.text = text
         sensorReadoutLabel.contentDescription =
-            "Live sensor readout plus the two most recent flash still-photo EXIF exposure and autofocus results. $text"
+            "Live sensor readout plus the two most recent flash still-photo EXIF exposure, CameraX focus, and Camera2 AF-state results. $text"
     }
 
     private fun updateFlashButtonState(hasFlashOverride: Boolean? = null) {

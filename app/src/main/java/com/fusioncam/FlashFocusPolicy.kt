@@ -110,4 +110,24 @@ internal object FlashFocusPolicy {
         else -> "AF UNCONFIRMED"
     }
 
+    
+    /**
+     * Read-only Camera2 AF telemetry for the instant a flash capture is launched.
+     * It is intentionally separate from the CameraX focus-future result.
+     */
+    fun cameraAfStateDiagnostic(afState: Int?, stateAgeMs: Long): String {
+        if (afState == null || stateAgeMs !in 0L..MAX_AF_STATE_AGE_MS) {
+            return "CAMERA2 AF UNAVAILABLE"
+        }
+        val stateLabel = when {
+            isAfConverged(afState) -> "FOCUSED"
+            afState == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN ||
+                afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN -> "SEARCHING"
+            afState == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED -> "NOT FOCUSED"
+            afState == CaptureResult.CONTROL_AF_STATE_INACTIVE -> "INACTIVE"
+            else -> "UNKNOWN"
+        }
+        return "CAMERA2 AF $stateLabel · ${stateAgeMs}ms"
+    }
+
 }
