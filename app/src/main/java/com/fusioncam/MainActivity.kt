@@ -196,6 +196,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var aiDirectorStatusLabel: TextView
     private var liveSensorReadout = "SENSOR READOUT · WAITING"
     private var recentFlashCaptureReadouts: List<String> = emptyList()
+    @Volatile private var latestFlashFocusDiagnostic = "AF PRECHECK NOT USED"
     private lateinit var zoomSeekBar: SeekBar
     private lateinit var exposureSeekBar: SeekBar
     private var exposureStepEv = 0f
@@ -569,7 +570,7 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             letterSpacing = 0.025f
             maxLines = 3
-            contentDescription = "Live sensor exposure and the two most recent flash-photo shutter and ISO results. Tap to copy this report."
+            contentDescription = "Live sensor exposure plus the two most recent flash-photo shutter, ISO, flash, and autofocus results. Tap to copy this report."
             setOnClickListener {
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 clipboard.setPrimaryClip(
@@ -2545,6 +2546,7 @@ class MainActivity : ComponentActivity() {
                 return
             }
             if (successful) {
+                latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(attempted = true, confirmed = true, retried = false)
                 mainHandler.postDelayed({
                     if (FlashFocusPolicy.canRunScheduledCapture(
                             cameraStillActive = camera === activeCamera,
@@ -2563,6 +2565,7 @@ class MainActivity : ComponentActivity() {
                     toast("Face focus was inconclusive. Trying one centre-focus pass…")
                     retryFlashAutofocusOnce(activeCamera, focusId, centerAction, captureAction)
                 } else {
+                    latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(attempted = true, confirmed = false, retried = false)
                     toast("Face autofocus could not confirm focus. Keep the subject still or tap to focus.")
                     captureAction()
                 }
@@ -2638,6 +2641,7 @@ class MainActivity : ComponentActivity() {
                 photoCaptureInProgress = false
                 return
             }
+            latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(attempted = true, confirmed = successful, retried = true)
             if (successful) {
                 mainHandler.postDelayed({
                     if (FlashFocusPolicy.canRunScheduledCapture(
@@ -2693,6 +2697,7 @@ class MainActivity : ComponentActivity() {
                 proCameraActive = proCameraActive
             ) || previewView.width <= 0 || previewView.height <= 0
         ) {
+            latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(attempted = false, confirmed = false, retried = false)
             captureAction()
             return
         }
@@ -2729,6 +2734,7 @@ class MainActivity : ComponentActivity() {
         } else previewView.height * 0.5f
         val focusAction = createFlashFocusAction(targetX, targetY)
         if (focusAction == null) {
+            latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(attempted = false, confirmed = false, retried = false)
             captureAction()
             return
         }
@@ -2752,6 +2758,7 @@ class MainActivity : ComponentActivity() {
                 return
             }
             if (focusSuccessful) {
+                latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(attempted = true, confirmed = true, retried = false)
                 // CameraX's AF/AE future has completed. Give the lens and
                 // metering loop a short settling window before firing flash,
                 // reducing the chance of capturing during the final transition.
@@ -3115,6 +3122,7 @@ class MainActivity : ComponentActivity() {
                         // Process the completed JPEG away from the UI and camera callback threads.
                         // The original remains untouched unless the enhanced replacement is complete.
                         val savedUri = result.savedUri
+                        val flashFocusDiagnostic = latestFlashFocusDiagnostic
                         val resolver = contentResolver
                         val processingCache = cacheDir
                         // Snapshot the user's setting for this exposure; a later UI change
@@ -3136,8 +3144,9 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             savedUri?.let { StillCaptureExposure.fromUri(resolver, it) }
                                         }
-                                        stillExposure?.format() ?: "STILL EXPOSURE METADATA NOT REPORTED"
-                                    }.getOrDefault("STILL EXPOSURE METADATA UNAVAILABLE")
+                                        val exposureReport = stillExposure?.format() ?: "STILL EXPOSURE METADATA NOT REPORTED"
+                                        "$exposureReport · $flashFocusDiagnostic"
+                                    }.getOrDefault("STILL EXPOSURE METADATA UNAVAILABLE · $flashFocusDiagnostic")
                                 } else null
                                 val enhanced = if (preserveCameraProcessedOutput || preserveUltraHdrGainMap) {
                                     false
@@ -4568,7 +4577,7 @@ class MainActivity : ComponentActivity() {
         val text = lines.joinToString("\n")
         sensorReadoutLabel.text = text
         sensorReadoutLabel.contentDescription =
-            "Live sensor readout plus the two most recent flash still-photo EXIF exposure results. $text"
+            "Live sensor readout plus the two most recent flash still-photo EXIF exposure and autofocus results. $text"
     }
 
     private fun updateFlashButtonState(hasFlashOverride: Boolean? = null) {

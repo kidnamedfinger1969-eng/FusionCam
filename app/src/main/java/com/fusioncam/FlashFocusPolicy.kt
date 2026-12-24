@@ -96,4 +96,18 @@ internal object FlashFocusPolicy {
     fun isFreshAfConverged(afState: Int?, afMode: Int?, stateAgeMs: Long): Boolean =
         afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE &&
             stateAgeMs in 0L..MAX_AF_STATE_AGE_MS && isAfConverged(afState)
+    
+    /** Stable wording for the AF result attached to a saved flash-photo report. */
+    fun focusOutcomeLabel(
+        attempted: Boolean,
+        confirmed: Boolean,
+        retried: Boolean
+    ): String = when {
+        !attempted -> "AF PRECHECK NOT USED"
+        confirmed && retried -> "AF CONFIRMED AFTER RETRY"
+        confirmed -> "AF CONFIRMED"
+        retried -> "AF UNCONFIRMED AFTER RETRY"
+        else -> "AF UNCONFIRMED"
+    }
+
 }

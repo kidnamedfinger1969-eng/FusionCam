@@ -234,4 +234,39 @@ class FlashFocusPolicyTest {
         assertFalse(FlashFocusPolicy.isAfConverged(null))
     }
 
+    
+    @Test
+    fun flashFocusDiagnosticsDistinguishEveryCaptureOutcome() {
+        assertEquals(
+            "AF PRECHECK NOT USED",
+            FlashFocusPolicy.focusOutcomeLabel(
+                attempted = false, confirmed = false, retried = false
+            )
+        )
+        assertEquals(
+            "AF CONFIRMED",
+            FlashFocusPolicy.focusOutcomeLabel(
+                attempted = true, confirmed = true, retried = false
+            )
+        )
+        assertEquals(
+            "AF CONFIRMED AFTER RETRY",
+            FlashFocusPolicy.focusOutcomeLabel(
+                attempted = true, confirmed = true, retried = true
+            )
+        )
+        assertEquals(
+            "AF UNCONFIRMED",
+            FlashFocusPolicy.focusOutcomeLabel(
+                attempted = true, confirmed = false, retried = false
+            )
+        )
+        assertEquals(
+            "AF UNCONFIRMED AFTER RETRY",
+            FlashFocusPolicy.focusOutcomeLabel(
+                attempted = true, confirmed = false, retried = true
+            )
+        )
+    }
+
 }
