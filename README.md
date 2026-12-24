@@ -1,6 +1,7 @@
 # FusionCam
 
 ## What's new
+- **Camera preview screen-timeout fix:** the Android camera Activity now holds the display awake while the camera screen is visible and releases the flag when the Activity stops. Android's normal timeout remains in effect outside FusionCam; physical Galaxy A54 behavior still needs confirmation.
 - **Adaptive low-light flash autofocus timing (development):** for regular rear-camera flash photos, the offline scene meter extends the AF convergence window from 2.2 s to 2.8 s only in dark, mostly static scenes. Moving/bright scenes retain the normal window. This does not enable the LED focus lamp; physical Galaxy A54 validation is still required.
 
 FusionCam is a native Android camera app built with Kotlin, CameraX, and an isolated Camera2 still-RAW path.
