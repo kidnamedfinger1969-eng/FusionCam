@@ -1785,13 +1785,23 @@ class MainActivity : ComponentActivity() {
                     // The caller's AF timeout may have fired while this Camera2
                     // interop request was queued. Do not launch the stale AF action.
                     aiUserFocusOverrideUntilMs = 0L
-                    if (aiDirectorEnabled && !proCameraActive) {
-                        updateAiFaceMetering(
-                            latestDetectedAiFaceRegion,
-                            cameraStartRequestId,
-                            aiAnalysisGeneration
-                        )
+                    val clearSucceeded = runCatching { clearFuture.get() }.isSuccess
+                    if (clearSucceeded) {
+                        appliedAiFaceMeteringRegion = null
+                        if (aiDirectorEnabled && !proCameraActive) {
+                            updateAiFaceMetering(
+                                latestDetectedAiFaceRegion,
+                                cameraStartRequestId,
+                                aiAnalysisGeneration
+                            )
+                        }
+                    } else {
+                        aiFaceAeMeteringSupported = false
+                        aiFaceAfMeteringSupported = false
+                        aiFaceMeteringSupported = false
+                        appliedAiFaceMeteringRegion = null
                     }
+                    updateAiDirectorUi()
                     return@addListener
                 }
                 val clearSucceeded = runCatching { clearFuture.get() }.isSuccess
