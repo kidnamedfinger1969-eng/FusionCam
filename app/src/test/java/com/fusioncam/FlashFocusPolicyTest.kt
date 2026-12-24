@@ -155,6 +155,14 @@ class FlashFocusPolicyTest {
     }
 
     @Test
+    fun delayedFlashCaptureRequiresCurrentCameraFocusRequestAndForegroundActivity() {
+        assertTrue(FlashFocusPolicy.canRunScheduledCapture(true, true, true))
+        assertFalse(FlashFocusPolicy.canRunScheduledCapture(false, true, true))
+        assertFalse(FlashFocusPolicy.canRunScheduledCapture(true, false, true))
+        assertFalse(FlashFocusPolicy.canRunScheduledCapture(true, true, false))
+    }
+
+    @Test
     fun faceAutofocusRequiresARecentCamera2State() {
         assertEquals(500L, FlashFocusPolicy.MAX_AF_STATE_AGE_MS)
         assertTrue(

@@ -73,6 +73,13 @@ internal object FlashFocusPolicy {
         activityActive: Boolean
     ): Boolean = attemptStillActive && cameraStillActive && activityActive
 
+    /** A delayed shutter action is valid only while its camera, focus request and Activity remain current. */
+    fun canRunScheduledCapture(
+        cameraStillActive: Boolean,
+        focusRequestStillCurrent: Boolean,
+        activityActive: Boolean
+    ): Boolean = cameraStillActive && focusRequestStillCurrent && activityActive
+
     /** Allow one fresh AF trigger after an unsuccessful first attempt, but only
      * while the same camera request is still active. */
     fun shouldRetryUnsuccessfulFocus(

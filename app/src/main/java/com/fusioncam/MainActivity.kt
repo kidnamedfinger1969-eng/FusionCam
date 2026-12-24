@@ -2720,7 +2720,13 @@ class MainActivity : ComponentActivity() {
             completed = true
             initialFocusAttemptActive = false
             timeout?.let(mainHandler::removeCallbacks)
-            if (camera !== activeCamera || isFinishing || isDestroyed) {
+            if (!FlashFocusPolicy.canRunScheduledCapture(
+                    cameraStillActive = camera === activeCamera,
+                    focusRequestStillCurrent = focusId == focusRequestId,
+                    activityActive = !isFinishing && !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                )
+            ) {
                 photoCaptureInProgress = false
                 return
             }
@@ -2728,8 +2734,15 @@ class MainActivity : ComponentActivity() {
                 // CameraX's AF/AE future has completed. Give the lens and
                 // metering loop a short settling window before firing flash,
                 // reducing the chance of capturing during the final transition.
+                // A newer tap-to-focus or foreground transition cancels this pending shot.
                 mainHandler.postDelayed({
-                    if (camera === activeCamera && !isFinishing && !isDestroyed) {
+                    if (FlashFocusPolicy.canRunScheduledCapture(
+                            cameraStillActive = camera === activeCamera,
+                            focusRequestStillCurrent = focusId == focusRequestId,
+                            activityActive = !isFinishing && !isDestroyed &&
+                                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                        )
+                    ) {
                         captureAction()
                     } else {
                         photoCaptureInProgress = false
