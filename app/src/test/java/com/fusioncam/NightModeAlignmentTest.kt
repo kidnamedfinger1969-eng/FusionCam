@@ -6,6 +6,51 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NightModeAlignmentTest {
+
+    @Test
+    fun dropsAnUnreliableCandidateWhenEnoughAlignedFramesRemain() {
+        val selected = NightModeAlignment.selectFramesWithReliableAlignment(
+            listOf(true, true, false, true, true)
+        )
+        assertEquals(listOf(0, 1, 3, 4), selected)
+    }
+
+    @Test
+    fun keepsTheReferenceAndRequiresAtLeastThreeReliableFrames() {
+        assertEquals(
+            listOf(0, 2, 4),
+            NightModeAlignment.selectFramesWithReliableAlignment(
+                listOf(true, false, true, false, true)
+            )
+        )
+        assertEquals(
+            null,
+            NightModeAlignment.selectFramesWithReliableAlignment(
+                listOf(true, true, false, false, false)
+            )
+        )
+        assertEquals(
+            null,
+            NightModeAlignment.selectFramesWithReliableAlignment(
+                listOf(false, true, true, true, true)
+            )
+        )
+    }
+
+    @Test
+    fun rejectsAlignmentListsOutsideTheSupportedBurstSize() {
+        assertEquals(
+            null,
+            NightModeAlignment.selectFramesWithReliableAlignment(listOf(true, true))
+        )
+        assertEquals(
+            null,
+            NightModeAlignment.selectFramesWithReliableAlignment(
+                listOf(true, true, true, true, true, true, true, true)
+            )
+        )
+    }
+
     @Test
     fun findsSmallGlobalTranslationInTexturedFrame() {
         val width = 96

@@ -13,15 +13,15 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Memory-conscious full-resolution processor for a future Night Mode burst.
+ * Memory-conscious full-resolution processor for FusionCam's Night Mode burst.
  *
  * The reference frame is first. Every additional frame must have matching
  * dimensions/orientation and a reliable thumbnail translation estimate.
  * Regions are decoded in horizontal tiles; no full-resolution source bitmap
- * is retained. The output is committed atomically, so a failed fusion never
- * destroys the original reference photo.
- *
- * This processor is not yet wired to camera burst capture or the UI.
+ * is retained. An individually unreliable alignment is skipped when at least
+ * three frames (including the reference) remain. The output is committed
+ * atomically, so a failed fusion never destroys the original reference photo.
+
  */
 internal object NightModeFrameProcessor {
     private const val MAX_OUTPUT_PIXELS = 16_000_000L
@@ -86,7 +86,9 @@ internal object NightModeFrameProcessor {
             }
 
             val shifts = ArrayList<Shift>(frames.size)
+            val alignmentReliability = MutableList(frames.size) { false }
             shifts += Shift(0, 0)
+            alignmentReliability[0] = true
             for (index in 1 until frames.size) {
                 val estimate = NightModeAlignment.estimateTranslation(
                     reference.luma,
@@ -94,16 +96,26 @@ internal object NightModeFrameProcessor {
                     reference.width,
                     reference.height
                 )
-                // Never guess when texture is too weak or multiple offsets match.
-                if (!estimate.reliable) return false
-                shifts += Shift(
-                    (estimate.offsetX * width.toFloat() / reference.width).roundToInt(),
-                    (estimate.offsetY * height.toFloat() / reference.height).roundToInt()
-                )
+                if (estimate.reliable) {
+                    alignmentReliability[index] = true
+                    shifts += Shift(
+                        (estimate.offsetX * width.toFloat() / reference.width).roundToInt(),
+                        (estimate.offsetY * height.toFloat() / reference.height).roundToInt()
+                    )
+                } else {
+                    // Do not guess an offset. Keep other reliable burst frames usable.
+                    shifts += Shift(0, 0)
+                }
             }
 
+            val selectedIndices = NightModeAlignment.selectFramesWithReliableAlignment(
+                alignmentReliability
+            ) ?: return false
+            val selectedDecoders = selectedIndices.map { decoders[it] }
+            val selectedShifts = selectedIndices.map { shifts[it] }
+
             output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            fuseTiles(decoders, shifts, output!!)
+            fuseTiles(selectedDecoders, selectedShifts, output!!)
             FileOutputStream(rendered).use { stream ->
                 if (!output!!.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)) return false
                 stream.fd.sync()

@@ -17,9 +17,9 @@ internal data class NightModeAlignmentResult(
  * Exposure-normalized global translation search for Night Mode burst thumbnails.
  *
  * This estimates translation only. It does not correct rotation, perspective,
- * rolling shutter or local parallax. Ambiguous/low-texture scenes return an
- * unreliable zero shift so a future processor can safely skip multi-frame
- * fusion rather than inventing an alignment.
+ * rolling shutter or local parallax. Ambiguous/low-texture frames return an
+ * unreliable zero shift; the file processor excludes those individual frames
+ * and fuses only when at least three reliable frames remain.
  */
 internal object NightModeAlignment {
     const val DEFAULT_SEARCH_RADIUS = 7
@@ -30,6 +30,20 @@ internal object NightModeAlignment {
     private const val MIN_BEST_SECOND_GAP = 0.0015f
     private const val MIN_MEAN_LUMA = 1f
     private const val EXCLUDED_NEIGHBOUR_RADIUS = 1
+
+    /**
+     * Keep the reference frame and only candidates with an unambiguous
+     * translation estimate. One bad/moving frame should not discard a usable
+     * burst, but fusion still requires the reference plus two aligned frames.
+     */
+    fun selectFramesWithReliableAlignment(reliableFrames: List<Boolean>): List<Int>? {
+        if (reliableFrames.size !in NightModeMath.MIN_FRAME_COUNT..NightModeMath.MAX_FRAME_COUNT ||
+            !reliableFrames.first()
+        ) return null
+
+        val selected = reliableFrames.indices.filter { reliableFrames[it] }
+        return selected.takeIf { it.size >= NightModeMath.MIN_FRAME_COUNT }
+    }
 
     fun estimateTranslation(
         reference: ByteArray,
