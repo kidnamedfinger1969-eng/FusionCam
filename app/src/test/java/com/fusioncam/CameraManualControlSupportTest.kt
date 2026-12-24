@@ -62,6 +62,14 @@ class CameraManualControlSupportTest {
     }
 
     @Test
+    fun autoWhiteBalanceLockRequiresAvailabilityAndRequestKey() {
+        assertTrue(CameraManualControlSupport.supportsWhiteBalanceLock(true, true))
+        assertFalse(CameraManualControlSupport.supportsWhiteBalanceLock(false, true))
+        assertFalse(CameraManualControlSupport.supportsWhiteBalanceLock(true, false))
+        assertFalse(CameraManualControlSupport.supportsWhiteBalanceLock(false, false))
+    }
+
+    @Test
     fun savedWhiteBalanceIsRestoredOnlyWhenModeAndRequestKeyAreAdvertised() {
         assertEquals(
             CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
