@@ -3175,11 +3175,10 @@ class MainActivity : ComponentActivity() {
             val range = state.exposureCompensationRange
             FusionHdrMath.createBracket(
                 exposureIndex, range.lower, range.upper, step,
-                latestAiSceneReading?.let {
-                    FusionHdrMath.recommendedBracketOffsetEv(
-                        it.shadowFraction, it.highlightFraction, it.motionScore
-                    )
-                } ?: 1f
+                FusionHdrMath.recommendedBracketOffsetEvForScene(
+                    latestAiSceneReading,
+                    readingAgeMs = SystemClock.elapsedRealtime() - latestAiSceneReadingAtMs
+                )
             )
         }
         val fusionHdrSupported = fusionHdrBracket != null
