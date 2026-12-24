@@ -1847,27 +1847,38 @@ class MainActivity : ComponentActivity() {
         shouldContinue: () -> Boolean = { true },
         onFocusResult: ((Boolean) -> Unit)? = null
     ) {
-        if (!FlashFocusPolicy.canContinueFocusAttempt(
+        // A result belongs to this attempt only while its timeout has not fired,
+        // the same camera/request is active, and the Activity is still started.
+        val isAttemptCurrent = {
+            FlashFocusPolicy.canContinueFocusAttempt(
                 attemptStillActive = shouldContinue(),
                 cameraStillActive = camera === activeCamera && focusId == focusRequestId,
                 activityActive = !isFinishing && !isDestroyed &&
                     lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
             )
-        ) return
+        }
+        if (!isAttemptCurrent()) return
+
         val focusFuture = activeCamera.cameraControl.startFocusAndMetering(action)
-        focusFuture?.let { future ->
-            future.addListener({
-                val successful = runCatching { future.get().isFocusSuccessful }.getOrDefault(false)
-                if (focusId == focusRequestId && focusIndicator.visibility == View.VISIBLE) {
-                    val color = if (successful) 0xFF4CAF50.toInt() else 0xFFFF5252.toInt()
-                    (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
-                        ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), color)
-                }
-                if (focusId == focusRequestId && shouldContinue()) {
-                    onFocusResult?.invoke(successful)
-                }
-            }, ContextCompat.getMainExecutor(this))
-        } ?: onFocusResult?.invoke(false)
+        if (focusFuture == null) {
+            if (isAttemptCurrent()) onFocusResult?.invoke(false)
+            return
+        }
+
+        focusFuture.addListener({
+            val successful = runCatching { focusFuture.get().isFocusSuccessful }.getOrDefault(false)
+            // The first AF future may complete after its own timeout and while a
+            // retry is running. Never let that stale result change UI feedback
+            // or call the completion handler for the newer attempt.
+            if (!isAttemptCurrent()) return@addListener
+
+            if (focusIndicator.visibility == View.VISIBLE) {
+                val color = if (successful) 0xFF4CAF50.toInt() else 0xFFFF5252.toInt()
+                (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
+                    ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), color)
+            }
+            onFocusResult?.invoke(successful)
+        }, ContextCompat.getMainExecutor(this))
     }
 
     private fun updateAiFaceDetectionRequest(enabled: Boolean) {

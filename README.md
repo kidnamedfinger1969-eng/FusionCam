@@ -8,6 +8,7 @@
 - **Freshness-gated flash autofocus:** the extended low-light AF window is now used only when the scene-meter reading is no older than 1.2 seconds and its luminance/motion values are valid. Stale, missing, negative-age, or out-of-range readings use the normal 2.2 s window; this avoids applying an old dark-scene classification after the scene has changed.
 - **Freshness-gated HDR bracketing:** the exposure planner widens a three-frame bracket only from a recent (≤1.2 s), valid scene-meter reading. Missing, stale, or malformed readings keep the conservative 1 EV offset, preventing outdated high-contrast measurements from increasing inter-frame exposure differences.
 - **Flash-AF timeout race guard:** when a flash-focus attempt times out while an AI face-region Camera2 request is still queued, FusionCam now prevents that expired attempt from starting a late AF trigger after the retry has begun. The latest face metering target is restored when possible; camera/request/lifecycle guards still take priority.
+- **Late autofocus-result guard:** a focus future that completes after its own timeout is now ignored, so an expired first attempt cannot overwrite focus feedback or signal completion while the bounded retry owns the shutter.
 
 FusionCam is a native Android camera app built with Kotlin, CameraX, and an isolated Camera2 still-RAW path.
 
