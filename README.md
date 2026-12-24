@@ -3,6 +3,7 @@
 ## What's new
 - **Camera preview screen-timeout fix:** the Android camera Activity now holds the display awake while the camera screen is visible and releases the flag when the Activity stops. Android's normal timeout remains in effect outside FusionCam; physical Galaxy A54 behavior still needs confirmation.
 - **Video first-start readiness fix:** FusionCam now distinguishes a constructed `VideoCapture` recorder from one actually bound to the active camera. The shutter and first-run microphone-permission continuation wait for the Video-mode binding to finish; a permission-deferred start also allows the camera surface a brief settling interval before recording begins.
+- **One-time video startup recovery:** a recoverable CameraX source/encoder failure before the first `Start` event now triggers one camera rebind and retry, including when the selected bitrate is already Auto. High/Maximum bitrate switches to Auto for that retry. Failures after recording starts, explicit stops, storage/output errors, and a second startup failure are not retried.
 - **Adaptive low-light flash autofocus timing (development):** for regular rear-camera flash photos, the offline scene meter extends the AF convergence window from 2.2 s to 2.8 s only in dark, mostly static scenes. Moving/bright scenes retain the normal window. This does not enable the LED focus lamp; physical Galaxy A54 validation is still required.
 
 FusionCam is a native Android camera app built with Kotlin, CameraX, and an isolated Camera2 still-RAW path.
