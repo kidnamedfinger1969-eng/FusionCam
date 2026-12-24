@@ -97,6 +97,22 @@ internal object FlashFocusPolicy {
         afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE &&
             stateAgeMs in 0L..MAX_AF_STATE_AGE_MS && isAfConverged(afState)
     
+    /** Describe which preview region supplied the flash-photo AF target. */
+    fun focusTargetDiagnostic(
+        preflightUsed: Boolean,
+        targetAvailable: Boolean,
+        faceAutofocus: Boolean,
+        recentTapFocus: Boolean,
+        faceFallbackToCenter: Boolean = false
+    ): String = when {
+        !preflightUsed -> "NOT USED"
+        !targetAvailable -> "UNAVAILABLE"
+        faceFallbackToCenter -> "FACE → CENTER"
+        faceAutofocus -> "FACE"
+        recentTapFocus -> "TAP"
+        else -> "CENTER"
+    }
+
     /** Stable wording for the AF result attached to a saved flash-photo report. */
     fun focusOutcomeLabel(
         attempted: Boolean,

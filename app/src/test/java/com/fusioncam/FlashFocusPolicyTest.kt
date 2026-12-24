@@ -271,6 +271,36 @@ class FlashFocusPolicyTest {
 
     
     @Test
+    fun flashFocusTargetDiagnosticIdentifiesFaceTapCenterAndFallbackPaths() {
+        assertEquals(
+            "NOT USED",
+            FlashFocusPolicy.focusTargetDiagnostic(false, false, false, false)
+        )
+        assertEquals(
+            "UNAVAILABLE",
+            FlashFocusPolicy.focusTargetDiagnostic(true, false, false, false)
+        )
+        assertEquals(
+            "FACE",
+            FlashFocusPolicy.focusTargetDiagnostic(true, true, true, false)
+        )
+        assertEquals(
+            "TAP",
+            FlashFocusPolicy.focusTargetDiagnostic(true, true, false, true)
+        )
+        assertEquals(
+            "CENTER",
+            FlashFocusPolicy.focusTargetDiagnostic(true, true, false, false)
+        )
+        assertEquals(
+            "FACE → CENTER",
+            FlashFocusPolicy.focusTargetDiagnostic(
+                true, true, false, false, faceFallbackToCenter = true
+            )
+        )
+    }
+
+    @Test
     fun cameraAfDiagnosticUsesOnlyFreshCamera2States() {
         assertEquals(
             "CAMERA2 AF FOCUSED · 100ms",

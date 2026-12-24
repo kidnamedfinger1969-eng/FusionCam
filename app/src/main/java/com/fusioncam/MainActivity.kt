@@ -198,6 +198,7 @@ class MainActivity : ComponentActivity() {
     private var liveSensorReadout = "SENSOR READOUT · WAITING"
     private var recentFlashCaptureReadouts: List<String> = emptyList()
     @Volatile private var latestFlashFocusDiagnostic = "AF PRECHECK NOT USED"
+    @Volatile private var latestFlashFocusTargetDiagnostic = "NOT USED"
     private lateinit var zoomSeekBar: SeekBar
     private lateinit var exposureSeekBar: SeekBar
     private var exposureStepEv = 0f
@@ -2565,6 +2566,13 @@ class MainActivity : ComponentActivity() {
                     previewView.height * 0.5f
                 )
                 if (centerAction != null) {
+                    latestFlashFocusTargetDiagnostic = FlashFocusPolicy.focusTargetDiagnostic(
+                        preflightUsed = true,
+                        targetAvailable = true,
+                        faceAutofocus = false,
+                        recentTapFocus = false,
+                        faceFallbackToCenter = true
+                    )
                     toast("Face focus was inconclusive. Trying one centre-focus pass…")
                     retryFlashAutofocusOnce(activeCamera, focusId, centerAction, captureAction)
                 } else {
@@ -2715,6 +2723,12 @@ class MainActivity : ComponentActivity() {
             ) || previewView.width <= 0 || previewView.height <= 0
         ) {
             latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(attempted = false, confirmed = false, retried = false)
+            latestFlashFocusTargetDiagnostic = FlashFocusPolicy.focusTargetDiagnostic(
+                preflightUsed = false,
+                targetAvailable = false,
+                faceAutofocus = false,
+                recentTapFocus = false
+            )
             captureWithAfSnapshot()
             return
         }
@@ -2739,6 +2753,12 @@ class MainActivity : ComponentActivity() {
             readingAgeMs = sceneReadingAgeMs
         )
         if (faceAfAlreadyActive) {
+            latestFlashFocusTargetDiagnostic = FlashFocusPolicy.focusTargetDiagnostic(
+                preflightUsed = true,
+                targetAvailable = true,
+                faceAutofocus = true,
+                recentTapFocus = false
+            )
             waitForAppliedFaceAutofocus(activeCamera, focusId, focusTimeoutMs, ::captureWithAfSnapshot)
             return
         }
@@ -2750,8 +2770,20 @@ class MainActivity : ComponentActivity() {
             lastUserFocusYFraction * previewView.height
         } else previewView.height * 0.5f
         val focusAction = createFlashFocusAction(targetX, targetY)
+        latestFlashFocusTargetDiagnostic = FlashFocusPolicy.focusTargetDiagnostic(
+            preflightUsed = true,
+            targetAvailable = focusAction != null,
+            faceAutofocus = false,
+            recentTapFocus = useRecentTap
+        )
         if (focusAction == null) {
             latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(attempted = false, confirmed = false, retried = false)
+            latestFlashFocusTargetDiagnostic = FlashFocusPolicy.focusTargetDiagnostic(
+                preflightUsed = false,
+                targetAvailable = false,
+                faceAutofocus = false,
+                recentTapFocus = useRecentTap
+            )
             captureWithAfSnapshot()
             return
         }
@@ -3140,6 +3172,7 @@ class MainActivity : ComponentActivity() {
                         // The original remains untouched unless the enhanced replacement is complete.
                         val savedUri = result.savedUri
                         val flashFocusDiagnostic = latestFlashFocusDiagnostic
+                        val flashFocusTargetDiagnostic = latestFlashFocusTargetDiagnostic
                         val flashCameraAfDiagnostic = latestFlashCameraAfDiagnostic
                         val resolver = contentResolver
                         val processingCache = cacheDir
@@ -3163,8 +3196,8 @@ class MainActivity : ComponentActivity() {
                                             savedUri?.let { StillCaptureExposure.fromUri(resolver, it) }
                                         }
                                         val exposureReport = stillExposure?.format() ?: "STILL EXPOSURE METADATA NOT REPORTED"
-                                        "$exposureReport · $flashFocusDiagnostic · $flashCameraAfDiagnostic"
-                                    }.getOrDefault("STILL EXPOSURE METADATA UNAVAILABLE · $flashFocusDiagnostic · $flashCameraAfDiagnostic")
+                                        "$exposureReport · $flashFocusDiagnostic · TARGET $flashFocusTargetDiagnostic · $flashCameraAfDiagnostic"
+                                    }.getOrDefault("STILL EXPOSURE METADATA UNAVAILABLE · $flashFocusDiagnostic · TARGET $flashFocusTargetDiagnostic · $flashCameraAfDiagnostic")
                                 } else null
                                 val enhanced = if (preserveCameraProcessedOutput || preserveUltraHdrGainMap) {
                                     false
