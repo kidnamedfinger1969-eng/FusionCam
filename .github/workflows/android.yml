@@ -3,6 +3,12 @@ on:
   push:
     branches: [ "main", "flash-af-settle-715", "feature/adaptive-low-light-flash-af" ]
   workflow_dispatch:
+    inputs:
+      publish_apk:
+        description: "Publish a downloadable APK release after tests pass"
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: write
 # Newer commits supersede older builds on the same branch. This avoids
@@ -54,7 +60,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
       - name: Publish direct APK download
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/flash-af-settle-715' || github.ref == 'refs/heads/feature/adaptive-low-light-flash-af'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_apk
         uses: softprops/action-gh-release@v2
         with:
           tag_name: fusioncam-build-${{ github.run_number }}
