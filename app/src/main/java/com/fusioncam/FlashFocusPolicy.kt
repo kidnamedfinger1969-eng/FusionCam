@@ -183,9 +183,9 @@ internal object FlashFocusPolicy {
         attempted: Boolean,
         confirmed: Boolean,
         retried: Boolean,
-        autofocusSupported: Boolean = true
+        meteredAutofocusSupported: Boolean = true
     ): String = when {
-        !autofocusSupported -> "AF NOT SUPPORTED"
+        !meteredAutofocusSupported -> "AF METERING UNAVAILABLE"
         !attempted -> "AF PRECHECK NOT USED"
         confirmed && retried -> "AF CONFIRMED AFTER RETRY"
         confirmed -> "AF CONFIRMED"

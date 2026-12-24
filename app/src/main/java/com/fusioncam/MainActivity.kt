@@ -2810,7 +2810,7 @@ class MainActivity : ComponentActivity() {
                 faceAutofocus = false,
                 recentTapFocus = false
             )
-            toast("Autofocus is not available on this camera. Capturing without the AF preflight.")
+            toast("AF metering is not available on this camera. Capturing without the AF preflight.")
             captureWithAfSnapshot()
             return
         }

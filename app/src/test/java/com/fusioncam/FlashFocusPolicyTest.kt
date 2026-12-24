@@ -298,14 +298,14 @@ class FlashFocusPolicyTest {
 
     
     @Test
-    fun unsupportedAutofocusNeverReceivesAConfirmedFocusLabel() {
+    fun unavailableMeteredAutofocusNeverReceivesAConfirmedFocusLabel() {
         assertEquals(
-            "AF NOT SUPPORTED",
+            "AF METERING UNAVAILABLE",
             FlashFocusPolicy.focusOutcomeLabel(
                 attempted = false,
                 confirmed = false,
                 retried = false,
-                autofocusSupported = false
+                meteredAutofocusSupported = false
             )
         )
         assertEquals(
