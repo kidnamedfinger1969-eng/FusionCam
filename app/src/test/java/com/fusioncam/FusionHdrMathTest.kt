@@ -161,6 +161,7 @@ class FusionHdrMathTest {
     fun repeatedEqualPeaksRemainAmbiguous() {
         val errors = FloatArray(49) { 0.02f }
         errors[24] = 0.01f
+        errors[0] = 0.01f
         val secondDistinct = FusionHdrMath.secondBestDistinctAlignmentError(
             errors, side = 7, bestIndex = 24
         )
