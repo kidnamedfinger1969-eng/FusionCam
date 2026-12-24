@@ -45,13 +45,41 @@ internal object FusionHdrMath {
     }
 
     /**
+     * Scene-meter readings may be retained while the preview is paused or
+     * camera analysis is restarting. Only use recent, well-formed readings
+     * to widen an HDR bracket; otherwise choose the conservative 1 EV bracket.
+     */
+    fun recommendedBracketOffsetEvForScene(
+        reading: OfflineSceneReading?,
+        readingAgeMs: Long
+    ): Float {
+        if (reading == null || readingAgeMs < 0L ||
+            readingAgeMs > MAX_SCENE_READING_AGE_MS
+        ) return 1f
+
+        val shadows = reading.shadowFraction
+        val highlights = reading.highlightFraction
+        val motion = reading.motionScore
+        val luminance = reading.averageLuminance
+        if (!shadows.isFinite() || shadows !in 0.0..1.0 ||
+            !highlights.isFinite() || highlights !in 0.0..1.0 ||
+            !motion.isFinite() || motion !in 0.0..1.0 ||
+            !luminance.isFinite() || luminance !in 0.0..255.0
+        ) return 1f
+
+        return recommendedBracketOffsetEv(shadows, highlights, motion)
+    }
+
+    const val MAX_SCENE_READING_AGE_MS = 1_200L
+
+    /**
      * Stop adding bracket frames only when a fresh preview analysis reports
      * strong movement. A stale or missing meter reading must not block capture.
      */
     fun shouldAbortBracketForMotion(
         motionScore: Double?,
         readingAgeMs: Long,
-        maximumReadingAgeMs: Long = 1_200L
+        maximumReadingAgeMs: Long = MAX_SCENE_READING_AGE_MS
     ): Boolean {
         if (motionScore == null || !motionScore.isFinite() ||
             readingAgeMs < 0L || readingAgeMs > maximumReadingAgeMs
