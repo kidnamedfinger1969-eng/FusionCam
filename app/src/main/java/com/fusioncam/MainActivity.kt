@@ -171,6 +171,8 @@ class MainActivity : ComponentActivity() {
     private var selectedWhiteBalanceMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
     private var exposureRequestId = 0
     private var pendingVideoStart = false
+    // True only while replaying one automatically recovered pre-start failure.
+    private var pendingVideoStartRetry = false
     // These track the actual bound use-case configuration; videoCapture can exist
     // even when the camera is still bound in Photo mode.
     private var videoCaptureBound = false
@@ -979,6 +981,7 @@ class MainActivity : ComponentActivity() {
                 cameraBindingInProgress = false
                 videoCaptureBound = false
                 pendingVideoStartAfterCameraReady = false
+                pendingVideoStartRetry = false
                 toast("Camera initialization failed: ${e.message ?: "provider unavailable"}")
                 return@addListener
             }
@@ -1401,6 +1404,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             captureOrRecord()
                         } else if (!isFinishing && !isDestroyed) {
+                            pendingVideoStartRetry = false
                             toast("Video start cancelled because the video camera is not ready.")
                         }
                     }, 350L)
@@ -1409,6 +1413,7 @@ class MainActivity : ComponentActivity() {
                 cameraBindingInProgress = false
                 videoCaptureBound = false
                 pendingVideoStartAfterCameraReady = false
+                pendingVideoStartRetry = false
                 // A failed bind may leave some use cases attached. Release the
                 // partial configuration and discard references before a retry.
                 sceneAnalysisUseCase?.clearAnalyzer()
@@ -2633,6 +2638,8 @@ class MainActivity : ComponentActivity() {
                 toast("Video camera is still preparing. Please wait.")
                 return
             }
+            val retryAttemptForThisStart = pendingVideoStartRetry
+            pendingVideoStartRetry = false
             val name = "FusionCam_${stamp()}.mp4"
             val requestedVideoQuality = selectedVideoQuality
             val requestedVideoResolution = selectedVideoExpectedResolution
@@ -2721,17 +2728,19 @@ class MainActivity : ComponentActivity() {
                     camera?.cameraControl?.enableTorch(videoMode && flashOn)
                     val attemptHadStarted = recordingStartReceived
                     val stopWasRequested = recordingStopRequested
-                    val encoderFailure = event.error == VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED ||
-                        event.error == VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR ||
-                        event.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA
-                    val retryWithAutoBitrate = event.hasError() &&
+                    val recoverableStartupFailure =
+                        event.error == VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE ||
+                            event.error == VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED ||
+                            event.error == VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR ||
+                            event.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA
+                    val retryStartupFailure = event.hasError() &&
                         !isFinishing && !isDestroyed &&
                         lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
-                        VideoBitrateOptions.shouldRetryWithAutomatic(
+                        VideoStartupRetryPolicy.shouldRetry(
                             recordingStarted = attemptHadStarted,
                             stopRequested = stopWasRequested,
-                            selectedMode = selectedBitrateMode,
-                            encoderFailure = encoderFailure
+                            retryAlreadyAttempted = retryAttemptForThisStart,
+                            recoverableStartupFailure = recoverableStartupFailure
                         )
                     recordingStartReceived = false
                     recordingStopRequested = false
@@ -2769,15 +2778,30 @@ class MainActivity : ComponentActivity() {
                         event.outputResults.outputUri.takeIf { it != Uri.EMPTY }?.let { failedUri ->
                             runCatching { contentResolver.delete(failedUri, null, null) }
                         }
-                        if (retryWithAutoBitrate) {
-                            selectedBitrateMode = 0
-                            persistUserSettings()
-                            updateVideoBitrateLabel()
-                            // The first start already consumed any countdown; bypass it on retry.
+                        if (retryStartupFailure) {
+                            val switchingToAutoBitrate = selectedBitrateMode != 0
+                            if (switchingToAutoBitrate) {
+                                selectedBitrateMode = 0
+                                persistUserSettings()
+                                updateVideoBitrateLabel()
+                            }
+                            // A pre-start encoder/source failure can be transient
+                            // on first use. Rebind the camera and retry exactly once.
+                            pendingVideoStartRetry = true
                             timerTriggered = true
                             pendingVideoStartAfterCameraReady = true
-                            recordingStatsLabel.text = "RETRYING · AUTO BITRATE"
-                            toast("The selected bitrate could not start on this camera. Retrying once with Auto bitrate.")
+                            recordingStatsLabel.text = if (switchingToAutoBitrate) {
+                                "RETRYING · AUTO BITRATE"
+                            } else {
+                                "RETRYING · CAMERA RESET"
+                            }
+                            toast(
+                                if (switchingToAutoBitrate) {
+                                    "Video could not initialize at the selected bitrate. Reconnecting and retrying once with Auto bitrate."
+                                } else {
+                                    "Video did not initialize. Reconnecting the camera and retrying once."
+                                }
+                            )
                             startCamera()
                             return@start
                         }
@@ -6093,6 +6117,7 @@ class MainActivity : ComponentActivity() {
         suspendAiAnalysis()
         cameraBindingInProgress = false
         videoCaptureBound = false
+        pendingVideoStartRetry = false
         cameraProvider?.unbindAll()
         camera = null
         previewUseCase = null
