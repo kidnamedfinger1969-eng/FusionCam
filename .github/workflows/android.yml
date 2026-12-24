@@ -1,7 +1,7 @@
 name: Build FusionCam Android APK
 on:
   push:
-    branches: [ "main", "flash-af-settle-715" ]
+    branches: [ "main", "flash-af-settle-715", "stability/check-730" ]
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,7 +13,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -37,6 +37,43 @@ jobs:
         run: gradle --no-daemon --console=plain verifyOfflineManifest testDebugUnitTest --stacktrace
       - name: Build debug APK
         run: gradle --no-daemon --console=plain assembleDebug --stacktrace
+      - name: Launch FusionCam on Android 16 emulator (recovery smoke test)
+        if: github.ref == 'refs/heads/stability/check-730'
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm grant com.fusioncam android.permission.CAMERA
+            adb shell pm grant com.fusioncam android.permission.RECORD_AUDIO
+            adb logcat -c
+            adb shell am start -W -n com.fusioncam/.MainActivity
+            for attempt in $(seq 1 30); do
+              if adb shell pidof com.fusioncam >/dev/null 2>&1; then
+                sleep 2
+                break
+              fi
+              sleep 1
+            done
+            sleep 5
+            adb logcat -d -v threadtime > fusioncam-startup-logcat.txt
+            if ! adb shell pidof com.fusioncam >/dev/null 2>&1; then
+              echo "FusionCam process exited after launch."
+              cat fusioncam-startup-logcat.txt
+              exit 1
+            fi
+            if grep -E "FATAL EXCEPTION|Process: com\\.fusioncam" fusioncam-startup-logcat.txt; then
+              echo "A fatal startup exception was recorded."
+              cat fusioncam-startup-logcat.txt
+              exit 1
+            fi
+            echo "FusionCam remained running after launch on Android API 36."
       - name: Preserve test reports when build fails
         if: always()
         uses: actions/upload-artifact@v4
@@ -45,6 +82,7 @@ jobs:
           path: |
             app/build/reports/tests/
             app/build/test-results/
+            fusioncam-startup-logcat.txt
           if-no-files-found: ignore
           retention-days: 14
       - name: Upload APK
@@ -54,6 +92,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
       - name: Publish direct APK download
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/flash-af-settle-715'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dev-build
