@@ -17,6 +17,7 @@ This checklist separates automated build verification from tests that require th
 - [ ] Test rear/front switching and confirm controls reflect the active lens.
 - [ ] Test flash in photo mode and torch in video mode.
 - [ ] In very low light, capture several rear flash portraits without tapping to focus; then repeat after tapping the subject. Confirm the shutter waits briefly for AF and never remains disabled after a timeout.
+- [ ] In mixed indoor lighting, capture a Night Mode burst and compare colour across the five source frames. Confirm AWB lock is applied only when the active camera advertises both lock availability and the request key; when an advertised lock request fails, verify the centre JPEG is saved without multi-frame fusion and all camera locks are released.
 - [ ] Confirm the AI Director reports FACE AF, FACE AE, or FACE AF+AE only when the corresponding Camera2 regions are advertised; verify face tracking is disabled in Pro mode and a user tap temporarily takes priority.
 - [ ] Copy the rear-camera capability report and compare standard/high-resolution JPEG output sizes with the actual saved photo dimensions. Do not offer a 50 MP selector unless the camera advertises a usable output and the chosen capture path produces it.
 - [ ] Test pinch zoom, zoom presets, tap-to-focus, and exposure compensation.
