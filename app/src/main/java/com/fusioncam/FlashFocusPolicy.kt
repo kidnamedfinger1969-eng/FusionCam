@@ -13,6 +13,8 @@ internal object FlashFocusPolicy {
     const val AF_STATE_POLL_INTERVAL_MS = 50L
     const val LOW_LIGHT_FOCUS_TIMEOUT_MS = 2_800L
     const val FOCUS_RETRY_TIMEOUT_MS = 1_200L
+    // Keep AF locked through the slowest initial wait, one retry, and shutter hand-off.
+    const val FLASH_AF_AUTO_CANCEL_MS = 5_000L
     const val MAX_AF_STATE_AGE_MS = 500L
     private const val RECENT_TAP_FOCUS_MAX_AGE_MS = 5_000L
 

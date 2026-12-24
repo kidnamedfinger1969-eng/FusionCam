@@ -138,6 +138,16 @@ class FlashFocusPolicyTest {
     }
 
     @Test
+    fun flashFocusLockOutlivesTheFullLowLightRetryAndShutterHandoff() {
+        assertTrue(
+            FlashFocusPolicy.FLASH_AF_AUTO_CANCEL_MS >=
+                FlashFocusPolicy.LOW_LIGHT_FOCUS_TIMEOUT_MS +
+                FlashFocusPolicy.FOCUS_RETRY_TIMEOUT_MS +
+                FlashFocusPolicy.POST_FOCUS_SETTLE_MS + 500L
+        )
+    }
+
+    @Test
     fun unsuccessfulFlashFocusGetsOnlyOneRetryWhileCameraRequestIsActive() {
         assertEquals(1_200L, FlashFocusPolicy.FOCUS_RETRY_TIMEOUT_MS)
         assertTrue(FlashFocusPolicy.shouldRetryUnsuccessfulFocus(1, true, true))

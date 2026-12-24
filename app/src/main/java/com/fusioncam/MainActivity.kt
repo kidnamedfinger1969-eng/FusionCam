@@ -2696,7 +2696,10 @@ class MainActivity : ComponentActivity() {
         val point = previewView.meteringPointFactory.createPoint(targetX, targetY)
         return FocusMeteringAction.Builder(
             point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
-        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+        ).setAutoCancelDuration(
+            FlashFocusPolicy.FLASH_AF_AUTO_CANCEL_MS,
+            TimeUnit.MILLISECONDS
+        ).build()
     }
 
     private fun captureAfterFlashAutofocus(captureAction: () -> Unit) {
