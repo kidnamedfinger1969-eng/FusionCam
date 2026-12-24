@@ -2455,8 +2455,17 @@ class MainActivity : ComponentActivity() {
                     ) captureAction() else photoCaptureInProgress = false
                 }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
             } else {
-                toast("Face autofocus could not confirm focus. Keep the subject still or tap to focus.")
-                captureAction()
+                val centerAction = createFlashFocusAction(
+                    previewView.width * 0.5f,
+                    previewView.height * 0.5f
+                )
+                if (centerAction != null) {
+                    toast("Face focus was inconclusive. Trying one centre-focus pass…")
+                    retryFlashAutofocusOnce(activeCamera, focusId, centerAction, captureAction)
+                } else {
+                    toast("Face autofocus could not confirm focus. Keep the subject still or tap to focus.")
+                    captureAction()
+                }
             }
         }
 
@@ -2482,6 +2491,72 @@ class MainActivity : ComponentActivity() {
 
         shutterButton.text = "FACE FOCUS…"
         mainHandler.post(poll)
+    }
+
+    /**
+     * Repeat one failed flash AF request once with a fresh CameraX AF trigger.
+     * The retry is shorter than the initial low-light window and is cancelled
+     * when the camera, request, or Activity is no longer current.
+     */
+    private fun retryFlashAutofocusOnce(
+        activeCamera: Camera,
+        focusId: Int,
+        focusAction: FocusMeteringAction,
+        captureAction: () -> Unit
+    ) {
+        val requestIsActive = camera === activeCamera && focusId == focusRequestId
+        val activityIsActive = !isFinishing && !isDestroyed &&
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        if (!FlashFocusPolicy.shouldRetryUnsuccessfulFocus(
+                attemptNumber = 1,
+                cameraStillActive = requestIsActive,
+                activityActive = activityIsActive
+            )
+        ) {
+            photoCaptureInProgress = false
+            return
+        }
+
+        var completed = false
+        var timeout: Runnable? = null
+        fun finish(successful: Boolean) {
+            if (completed) return
+            completed = true
+            timeout?.let(mainHandler::removeCallbacks)
+            if (camera !== activeCamera || focusId != focusRequestId ||
+                isFinishing || isDestroyed
+            ) {
+                photoCaptureInProgress = false
+                return
+            }
+            if (successful) {
+                mainHandler.postDelayed({
+                    if (camera === activeCamera && focusId == focusRequestId &&
+                        !isFinishing && !isDestroyed
+                    ) captureAction() else photoCaptureInProgress = false
+                }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
+            } else {
+                toast("Focus still could not be confirmed after retry. Hold steady or move closer; capturing anyway.")
+                captureAction()
+            }
+        }
+
+        shutterButton.text = "FOCUS RETRY…"
+        timeout = Runnable { finish(false) }
+        mainHandler.postDelayed(timeout!!, FlashFocusPolicy.FOCUS_RETRY_TIMEOUT_MS)
+        focusWithUserPriority(activeCamera, focusAction, focusId) { successful ->
+            finish(successful)
+        }
+    }
+
+    private fun createFlashFocusAction(x: Float, y: Float): FocusMeteringAction? {
+        if (previewView.width <= 0 || previewView.height <= 0) return null
+        val targetX = x.coerceIn(0f, previewView.width.toFloat())
+        val targetY = y.coerceIn(0f, previewView.height.toFloat())
+        val point = previewView.meteringPointFactory.createPoint(targetX, targetY)
+        return FocusMeteringAction.Builder(
+            point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
     }
 
     private fun captureAfterFlashAutofocus(captureAction: () -> Unit) {
@@ -2523,10 +2598,11 @@ class MainActivity : ComponentActivity() {
         val targetY = if (useRecentTap) {
             lastUserFocusYFraction * previewView.height
         } else previewView.height * 0.5f
-        val point = previewView.meteringPointFactory.createPoint(targetX, targetY)
-        val focusAction = FocusMeteringAction.Builder(
-            point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
-        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+        val focusAction = createFlashFocusAction(targetX, targetY)
+        if (focusAction == null) {
+            captureAction()
+            return
+        }
         var completed = false
         var timeout: Runnable? = null
 
@@ -2551,10 +2627,8 @@ class MainActivity : ComponentActivity() {
                 }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
                 return
             }
-            toast("Autofocus could not confirm the subject. Keep it still or tap the subject to focus.")
-            // Preserve the capture on timeout/failure rather than silently
-            // losing the user's photo; the warning makes the uncertainty clear.
-            captureAction()
+            // A single fresh AF trigger may recover from a transient first miss.
+            retryFlashAutofocusOnce(activeCamera, focusId, focusAction, captureAction)
         }
 
         shutterButton.text = "FOCUS…"
