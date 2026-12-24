@@ -3272,11 +3272,10 @@ class MainActivity : ComponentActivity() {
         val bracket = if (range != null) {
             FusionHdrMath.createBracket(
                 exposureIndex, range.lower, range.upper, stepEv,
-                latestAiSceneReading?.let {
-                    FusionHdrMath.recommendedBracketOffsetEv(
-                        it.shadowFraction, it.highlightFraction, it.motionScore
-                    )
-                } ?: 1f
+                FusionHdrMath.recommendedBracketOffsetEvForScene(
+                    latestAiSceneReading,
+                    readingAgeMs = SystemClock.elapsedRealtime() - latestAiSceneReadingAtMs
+                )
             )
         } else null
         if (activeCamera == null || bracket == null) {
