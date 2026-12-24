@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
     private var aiExposureManualOverride = false
     private var lastAiExposureApplyAtMs = 0L
     private var latestAiSceneReading: OfflineSceneReading? = null
+    private var latestAiSceneReadingAtMs = 0L
     private var aiAnalysisAvailable = false
     @Volatile private var latestAiFaceCount = 0
     @Volatile private var aiFaceDetectionMode = CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
@@ -1440,6 +1441,7 @@ class MainActivity : ComponentActivity() {
         sceneAnalysisUseCase = null
         aiAnalysisAvailable = false
         latestAiSceneReading = null
+        latestAiSceneReadingAtMs = 0L
         latestAiFaceCount = 0
         resetAiFaceMeteringTracking()
         aiFaceAeMeteringSupported = false
@@ -1511,6 +1513,7 @@ class MainActivity : ComponentActivity() {
         ) return
 
         latestAiSceneReading = reading
+        latestAiSceneReadingAtMs = SystemClock.elapsedRealtime()
         if (!aiExposureManualOverride &&
             SystemClock.elapsedRealtime() >= aiUserFocusOverrideUntilMs
         ) {
@@ -1552,6 +1555,7 @@ class MainActivity : ComponentActivity() {
         if (aiDirectorEnabled) {
             aiExposureManualOverride = false
             latestAiSceneReading = null
+            latestAiSceneReadingAtMs = 0L
             offlineSceneAnalyzer.reset()
             lastAiExposureApplyAtMs = 0L
             if (camera != null) setExposure(0)
@@ -1562,6 +1566,7 @@ class MainActivity : ComponentActivity() {
             sceneAnalysisUseCase?.clearAnalyzer()
             if (!aiExposureManualOverride && camera != null) setExposure(0)
             latestAiSceneReading = null
+            latestAiSceneReadingAtMs = 0L
         }
         getSharedPreferences("camera_settings", MODE_PRIVATE).edit()
             .putBoolean("ai_director_enabled", aiDirectorEnabled)
@@ -3383,6 +3388,17 @@ class MainActivity : ComponentActivity() {
         }
 
         fun captureBracketFrame(position: Int) {
+            if (position > 0 && FusionHdrMath.shouldAbortBracketForMotion(
+                    motionScore = latestAiSceneReading?.motionScore,
+                    readingAgeMs = SystemClock.elapsedRealtime() - latestAiSceneReadingAtMs
+                )
+            ) {
+                finishSequence(
+                    shouldFuse = false,
+                    failureMessage = "Strong subject movement detected; kept the centre photo to avoid HDR ghosting."
+                )
+                return
+            }
             if (position >= bracket.size) {
                 finishSequence(shouldFuse = true)
                 return
