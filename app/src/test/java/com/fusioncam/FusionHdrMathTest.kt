@@ -133,6 +133,56 @@ class FusionHdrMathTest {
         assertEquals(1f, FusionHdrMath.recommendedBracketOffsetEv(0.5, Double.POSITIVE_INFINITY), 0f)
     }
 
+
+    @Test
+    fun alignmentConfidenceComparesAgainstNextDistinctPeak() {
+        val errors = FloatArray(25) { 0.20f }
+        val bestIndex = 12
+        errors[bestIndex] = 0.010f
+        // Immediate neighbours belong to the same broad peak.
+        errors[6] = 0.0105f
+        errors[7] = 0.011f
+        errors[8] = 0.012f
+        errors[11] = 0.0102f
+        errors[13] = 0.0103f
+        errors[16] = 0.011f
+        errors[17] = 0.012f
+        errors[18] = 0.0104f
+
+        val secondDistinct = FusionHdrMath.secondBestDistinctAlignmentError(
+            errors, side = 5, bestIndex = bestIndex
+        )
+
+        assertEquals(0.20f, secondDistinct, 0.0001f)
+        assertTrue(FusionHdrMath.isAlignmentReliable(errors[bestIndex], secondDistinct))
+    }
+
+    @Test
+    fun repeatedEqualPeaksRemainAmbiguous() {
+        val errors = FloatArray(49) { 0.02f }
+        errors[24] = 0.01f
+        val secondDistinct = FusionHdrMath.secondBestDistinctAlignmentError(
+            errors, side = 7, bestIndex = 24
+        )
+
+        assertEquals(0.02f, secondDistinct, 0.0001f)
+        assertTrue(!FusionHdrMath.isAlignmentReliable(errors[24], secondDistinct))
+    }
+
+    @Test
+    fun invalidAlignmentErrorMapsFailClosed() {
+        assertTrue(
+            FusionHdrMath.secondBestDistinctAlignmentError(
+                FloatArray(8), side = 3, bestIndex = 0
+            ).isInfinite()
+        )
+        assertTrue(
+            FusionHdrMath.secondBestDistinctAlignmentError(
+                FloatArray(9), side = 3, bestIndex = 9
+            ).isInfinite()
+        )
+    }
+
     @Test
     fun createsCentreUnderAndOverBracketFromAdvertisedRange() {
         val bracket = FusionHdrMath.createBracket(0, -6, 6, 1f / 3f)

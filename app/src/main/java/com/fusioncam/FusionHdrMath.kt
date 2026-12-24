@@ -98,6 +98,40 @@ internal object FusionHdrMath {
         return bestError <= 0.35f && (secondBestError - bestError) >= 0.0015f
     }
 
+    /**
+     * Finds the next distinct alignment peak, ignoring the immediate
+     * neighbourhood around the best offset. Adjacent offsets are usually part
+     * of the same correlation peak and must not make a sound estimate appear
+     * ambiguous. Invalid dimensions or indices return positive infinity so
+     * the caller's reliability check safely rejects the estimate.
+     */
+    fun secondBestDistinctAlignmentError(
+        errors: FloatArray,
+        side: Int,
+        bestIndex: Int,
+        excludedNeighbourRadius: Int = 1
+    ): Float {
+        if (side <= 0 || side.toLong() * side.toLong() != errors.size.toLong() ||
+            bestIndex !in errors.indices || excludedNeighbourRadius < 0
+        ) return Float.POSITIVE_INFINITY
+
+        val bestX = bestIndex % side
+        val bestY = bestIndex / side
+        var secondBest = Float.POSITIVE_INFINITY
+        for (y in 0 until side) {
+            for (x in 0 until side) {
+                if (kotlin.math.abs(x - bestX) <= excludedNeighbourRadius &&
+                    kotlin.math.abs(y - bestY) <= excludedNeighbourRadius
+                ) continue
+                val error = errors[y * side + x]
+                if (error.isFinite() && error >= 0f && error < secondBest) {
+                    secondBest = error
+                }
+            }
+        }
+        return secondBest
+    }
+
     /** Returns centre, under-exposed, and over-exposed settings only when both sides are available. */
     fun createBracket(
         baseIndex: Int,

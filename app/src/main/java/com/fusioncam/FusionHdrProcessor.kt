@@ -170,7 +170,9 @@ internal object FusionHdrProcessor {
 
         var best = Shift(0, 0)
         var bestError = Float.POSITIVE_INFINITY
-        var secondBestError = Float.POSITIVE_INFINITY
+        var bestIndex = -1
+        val side = ALIGNMENT_SEARCH_RADIUS * 2 + 1
+        val alignmentErrors = FloatArray(side * side) { Float.POSITIVE_INFINITY }
         for (dy in -ALIGNMENT_SEARCH_RADIUS..ALIGNMENT_SEARCH_RADIUS) {
             for (dx in -ALIGNMENT_SEARCH_RADIUS..ALIGNMENT_SEARCH_RADIUS) {
                 var candidateMean = 0f
@@ -198,15 +200,21 @@ internal object FusionHdrProcessor {
                     y += stride
                 }
                 error /= sampleCount
+                val index = (dy + ALIGNMENT_SEARCH_RADIUS) * side +
+                    (dx + ALIGNMENT_SEARCH_RADIUS)
+                alignmentErrors[index] = error
                 if (error < bestError) {
-                    secondBestError = bestError
                     bestError = error
+                    bestIndex = index
                     best = Shift(dx, dy)
-                } else if (error < secondBestError) {
-                    secondBestError = error
                 }
             }
         }
+        // Compare against the next distinct peak, not an adjacent offset that
+        // often belongs to the same broad alignment peak.
+        val secondBestError = FusionHdrMath.secondBestDistinctAlignmentError(
+            alignmentErrors, side, bestIndex
+        )
         // Low-texture/ambiguous previews are safer fused without a guessed shift.
         return if (FusionHdrMath.isAlignmentReliable(bestError, secondBestError)) {
             best
