@@ -75,6 +75,40 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun doesNotRejectSameColourAcrossDifferentExposureLevels() {
+        val centre = 0xff808080.toInt()
+        val darker = 0xff404040.toInt()
+        val brighter = 0xffb0b0b0.toInt()
+        assertTrue(!FusionHdrMath.isGhostSampleForTest(centre, darker, 2f))
+        assertTrue(!FusionHdrMath.isGhostSampleForTest(centre, brighter, 0.73f))
+    }
+
+    @Test
+    fun rejectsMovingColourWithSimilarExposureNormalizedBrightness() {
+        val centre = 0xff808080.toInt()
+        val movingOrange = 0xffc8503c.toInt()
+        assertTrue(
+            FusionHdrMath.isGhostSampleForTest(centre, movingOrange, 1.2f)
+        )
+    }
+
+    @Test
+    fun rejectsLargeExposureNormalizedLuminanceDisagreement() {
+        val centre = 0xff808080.toInt()
+        val inconsistent = 0xff282828.toInt()
+        assertTrue(FusionHdrMath.isGhostSampleForTest(centre, inconsistent, 1f))
+    }
+
+    @Test
+    fun doesNotUseUnstableChromaForNearBlackOrClippedCentrePixels() {
+        val black = 0xff050505.toInt()
+        val white = 0xfffefefe.toInt()
+        val colour = 0xffc8503c.toInt()
+        assertTrue(!FusionHdrMath.isGhostSampleForTest(black, colour, 1f))
+        assertTrue(!FusionHdrMath.isGhostSampleForTest(white, colour, 1f))
+    }
+
+    @Test
     fun keepsNeutralAreasNeutral() {
         val neutral = 0xff777777.toInt()
         val result = FusionHdrMath.fusePixelForTest(neutral, neutral, neutral)
