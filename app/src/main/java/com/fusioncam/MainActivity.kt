@@ -3430,7 +3430,8 @@ class MainActivity : ComponentActivity() {
                                 if (!frames[position].isFile || frames[position].length() <= 0L) {
                                     finishSequence(false, "HDR frame was empty; original centre-exposure photo was kept.")
                                 } else {
-                                    captureBracketFrame(position + 1)
+                                    // Keep scene-motion policy and bracket state on the main thread.
+                                    mainHandler.post { captureBracketFrame(position + 1) }
                                 }
                             }
 
