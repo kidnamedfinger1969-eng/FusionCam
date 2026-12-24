@@ -2532,11 +2532,14 @@ class MainActivity : ComponentActivity() {
                     finish(false)
                     return
                 }
+                val now = SystemClock.elapsedRealtime()
                 val freshState = latestAiAfStateAtMs >= startedAt
-                val focused = freshState && FlashFocusPolicy.isAfConverged(latestAiAfState)
+                val stateAgeMs = now - latestAiAfStateAtMs
+                val focused = freshState &&
+                    FlashFocusPolicy.isFreshAfConverged(latestAiAfState, stateAgeMs)
                 if (focused) {
                     finish(true)
-                } else if (SystemClock.elapsedRealtime() >= deadline) {
+                } else if (now >= deadline) {
                     finish(false)
                 } else {
                     mainHandler.postDelayed(this, FlashFocusPolicy.AF_STATE_POLL_INTERVAL_MS)

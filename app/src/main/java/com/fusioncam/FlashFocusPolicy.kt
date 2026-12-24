@@ -12,6 +12,7 @@ internal object FlashFocusPolicy {
     const val AF_STATE_POLL_INTERVAL_MS = 50L
     const val LOW_LIGHT_FOCUS_TIMEOUT_MS = 2_800L
     const val FOCUS_RETRY_TIMEOUT_MS = 1_200L
+    const val MAX_AF_STATE_AGE_MS = 500L
     private const val RECENT_TAP_FOCUS_MAX_AGE_MS = 5_000L
 
     fun shouldRunPreCaptureFocus(
@@ -82,4 +83,8 @@ internal object FlashFocusPolicy {
     fun isAfConverged(afState: Int?): Boolean =
         afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED ||
             afState == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED
+
+    /** A focused state is usable only while the Camera2 result stream remains fresh. */
+    fun isFreshAfConverged(afState: Int?, stateAgeMs: Long): Boolean =
+        stateAgeMs in 0L..MAX_AF_STATE_AGE_MS && isAfConverged(afState)
 }

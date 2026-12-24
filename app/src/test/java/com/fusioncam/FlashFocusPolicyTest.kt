@@ -154,6 +154,42 @@ class FlashFocusPolicyTest {
     }
 
     @Test
+    fun faceAutofocusRequiresARecentCamera2State() {
+        assertEquals(500L, FlashFocusPolicy.MAX_AF_STATE_AGE_MS)
+        assertTrue(
+            FlashFocusPolicy.isFreshAfConverged(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                stateAgeMs = 0L
+            )
+        )
+        assertTrue(
+            FlashFocusPolicy.isFreshAfConverged(
+                CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED,
+                stateAgeMs = FlashFocusPolicy.MAX_AF_STATE_AGE_MS
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.isFreshAfConverged(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                stateAgeMs = FlashFocusPolicy.MAX_AF_STATE_AGE_MS + 1L
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.isFreshAfConverged(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                stateAgeMs = -1L
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.isFreshAfConverged(
+                CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN,
+                stateAgeMs = 100L
+            )
+        )
+        assertFalse(FlashFocusPolicy.isFreshAfConverged(null, stateAgeMs = 100L))
+    }
+
+    @Test
     fun onlyFocusedAfStatesCountAsConverged() {
         assertTrue(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED))
         assertTrue(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED))
