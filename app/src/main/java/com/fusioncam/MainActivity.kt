@@ -5630,6 +5630,12 @@ class MainActivity : ComponentActivity() {
             ).filter { (_, mode) -> mode in afAvailableModes }.map { it.first }
             val awbAvailableModes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
                 ?.toSet().orEmpty()
+            val awbLockAvailable = chars.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE) == true
+            val awbLockRequestAvailable = CaptureRequest.CONTROL_AWB_LOCK in requestKeys
+            val nightModeAwbLockAvailable = CameraManualControlSupport.supportsWhiteBalanceLock(
+                awbLockAvailable = awbLockAvailable,
+                hasAwbLockRequestKey = awbLockRequestAvailable
+            )
             val awbModeLabels = listOf(
                 "AUTO" to CaptureRequest.CONTROL_AWB_MODE_AUTO,
                 "INCANDESCENT" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
@@ -5763,6 +5769,12 @@ class MainActivity : ComponentActivity() {
             output.append("Manual focus minimum distance (diopters): ")
                 .append(minFocusDistance?.toString() ?: "not advertised").append("\n")
             output.append("White-balance modes: ").append(awbModeLabels.ifEmpty { listOf("none") }.joinToString())
+                .append("\n")
+            output.append("AWB lock availability characteristic: ").append(awbLockAvailable).append("\n")
+            output.append("AWB lock request key: ")
+                .append(if (awbLockRequestAvailable) "advertised" else "not advertised").append("\n")
+            output.append("Night Mode AWB lock: ")
+                .append(if (nightModeAwbLockAvailable) "advertised (runtime request still requires validation)" else "unavailable")
                 .append("\n")
             output.append("Exposure compensation range: ")
                 .append(compensationRange?.let { "${it.lower}..${it.upper}" } ?: "not advertised")
