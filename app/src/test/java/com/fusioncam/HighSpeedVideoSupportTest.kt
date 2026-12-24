@@ -130,4 +130,42 @@ class HighSpeedVideoSupportTest {
         assertTrue(supportedRange.contains(120))
         assertFalse(HighSpeedFpsRange(30, 60).contains(120))
     }
+
+    @Test
+    fun highSpeedBitrateScalesWithResolutionAndFrameRate() {
+        assertEquals(
+            22_118_400,
+            HighSpeedVideoBitratePolicy.select(1280, 720, 120, 1_000_000..50_000_000)
+        )
+        assertEquals(
+            7_372_800,
+            HighSpeedVideoBitratePolicy.select(640, 480, 120, 1_000_000..50_000_000)
+        )
+        assertEquals(
+            11_059_200,
+            HighSpeedVideoBitratePolicy.select(1280, 720, 60, 1_000_000..50_000_000)
+        )
+    }
+
+    @Test
+    fun highSpeedBitrateNeverExceedsEncoderRange() {
+        assertEquals(
+            18_000_000,
+            HighSpeedVideoBitratePolicy.select(1280, 720, 120, 1_000_000..18_000_000)
+        )
+        assertEquals(
+            24_000_000,
+            HighSpeedVideoBitratePolicy.select(1920, 1080, 120, 24_000_000..40_000_000)
+        )
+    }
+
+    @Test
+    fun highSpeedBitrateRejectsInvalidDimensionsRatesAndRanges() {
+        assertEquals(null, HighSpeedVideoBitratePolicy.select(0, 720, 120, 1_000_000..50_000_000))
+        assertEquals(null, HighSpeedVideoBitratePolicy.select(1280, -1, 120, 1_000_000..50_000_000))
+        assertEquals(null, HighSpeedVideoBitratePolicy.select(1280, 720, 0, 1_000_000..50_000_000))
+        assertEquals(null, HighSpeedVideoBitratePolicy.select(1280, 720, 120, 0..0))
+        assertEquals(null, HighSpeedVideoBitratePolicy.select(1280, 720, 120, 50_000_000..1_000_000))
+    }
+
 }

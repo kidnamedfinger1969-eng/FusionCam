@@ -40,6 +40,7 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - **Genuine RAW/DNG still-capture implementation:** the app selects the rear Camera2 sensor with the largest advertised RAW output, offers up to five advertised DNG sizes, supports the sensor's advertised automatic-exposure compensation range, temporarily releases CameraX, opens a dedicated RAW_SENSOR session, matches the received RAW image to its CaptureResult timestamp, writes a DNG with Android's DngCreator, then restores the normal CameraX preview.
 
 ## Video recording
+- **Resolution/FPS-aware high-speed bitrate:** the 120 FPS AVC path now calculates a quality-oriented target from output pixel count and requested frame rate, then clamps it to the chosen encoder's advertised bitrate range. For 720p/120 the target is about 22.1 Mbps when the encoder permits it, replacing the old fixed 18 Mbps guess; actual encoded quality and sustained throughput still require Galaxy A54 testing.
 - Rear-camera 120 FPS video recording uses a dedicated Camera2 constrained-high-speed session, a matching AVC encoder, and a 720p output mode when the active rear camera advertises the size/rate combination. The normal CameraX recorder remains independent. Actual A54 capture stability, file timestamps, dropped frames and thermal behavior still require physical-device validation.
 
 ### Galaxy A54 120 FPS field observations

@@ -8,6 +8,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.util.Size
+import kotlin.math.roundToLong
 
 internal data class HighSpeedVideoSize(val width: Int, val height: Int) {
     val isValid: Boolean get() = width > 0 && height > 0
@@ -16,6 +17,35 @@ internal data class HighSpeedVideoSize(val width: Int, val height: Int) {
 internal data class HighSpeedFpsRange(val lower: Int, val upper: Int) {
     val isValid: Boolean get() = lower > 0 && upper >= lower
     fun contains(fps: Int): Boolean = isValid && fps in lower..upper
+}
+
+/**
+ * Selects a practical high-speed AVC bitrate target from frame workload and
+ * the selected encoder's advertised range. The 0.20 bits/pixel/frame value is
+ * a quality-oriented heuristic, not a guarantee of visual quality or throughput.
+ */
+internal object HighSpeedVideoBitratePolicy {
+    const val TARGET_BITS_PER_PIXEL_PER_FRAME = 0.20
+
+    fun select(
+        width: Int,
+        height: Int,
+        frameRate: Int,
+        supportedRange: IntRange
+    ): Int? {
+        if (width <= 0 || height <= 0 || frameRate <= 0 ||
+            supportedRange.isEmpty() || supportedRange.first <= 0
+        ) return null
+
+        val pixels = width.toLong() * height.toLong()
+        if (pixels > Long.MAX_VALUE / frameRate.toLong()) return null
+        val pixelFramesPerSecond = pixels * frameRate.toLong()
+        val target = (pixelFramesPerSecond.toDouble() *
+            TARGET_BITS_PER_PIXEL_PER_FRAME).roundToLong()
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
+            .toInt()
+        return target.coerceIn(supportedRange.first, supportedRange.last)
+    }
 }
 
 internal data class HighSpeedVideoMode(
@@ -142,10 +172,12 @@ internal object HighSpeedVideoFeasibility {
                             )
                         }.getOrDefault(false)
                         if (supportsSizeRate) {
-                            val bitrateRange = videoCapabilities.bitrateRange
-                            val bitrate = 18_000_000.coerceIn(
-                                bitrateRange.lower, bitrateRange.upper
-                            )
+                            val bitrate = HighSpeedVideoBitratePolicy.select(
+                                width = mode.size.width,
+                                height = mode.size.height,
+                                frameRate = targetFps,
+                                supportedRange = videoCapabilities.bitrateRange
+                            ) ?: return@encoderLoop
                             candidates += HighSpeedVideoRecordingMode(
                                 cameraId = cameraId,
                                 size = mode.size,
