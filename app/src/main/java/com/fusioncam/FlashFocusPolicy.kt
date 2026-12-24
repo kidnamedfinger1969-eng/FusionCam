@@ -64,6 +64,13 @@ internal object FlashFocusPolicy {
         }
     }
 
+    /** A queued AF request may begin only while its own attempt is still active. */
+    fun canContinueFocusAttempt(
+        attemptStillActive: Boolean,
+        cameraStillActive: Boolean,
+        activityActive: Boolean
+    ): Boolean = attemptStillActive && cameraStillActive && activityActive
+
     /** Allow one fresh AF trigger after an unsuccessful first attempt, but only
      * while the same camera request is still active. */
     fun shouldRetryUnsuccessfulFocus(
