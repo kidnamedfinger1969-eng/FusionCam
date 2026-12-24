@@ -38,6 +38,46 @@ class FlashFocusPolicyTest {
     }
 
     @Test
+    fun darkStaticPreviewGetsAExtendedButBoundedAutofocusWindow() {
+        val darkStatic = OfflineSceneReading(
+            averageLuminance = 50.0,
+            shadowFraction = 0.8,
+            highlightFraction = 0.0,
+            motionScore = 0.05,
+            recommendedExposureEv = 0.8f,
+            sceneKind = OfflineSceneKind.LOW_LIGHT
+        )
+        assertEquals(2_800L, FlashFocusPolicy.focusTimeoutMs(darkStatic))
+    }
+
+    @Test
+    fun movingOrUnmeteredScenesKeepTheNormalAutofocusWindow() {
+        val darkMoving = OfflineSceneReading(
+            averageLuminance = 50.0,
+            shadowFraction = 0.8,
+            highlightFraction = 0.0,
+            motionScore = 0.35,
+            recommendedExposureEv = 0.3f,
+            sceneKind = OfflineSceneKind.LOW_LIGHT_MOTION
+        )
+        assertEquals(FlashFocusPolicy.FOCUS_TIMEOUT_MS, FlashFocusPolicy.focusTimeoutMs(darkMoving))
+        assertEquals(FlashFocusPolicy.FOCUS_TIMEOUT_MS, FlashFocusPolicy.focusTimeoutMs(null))
+    }
+
+    @Test
+    fun brightScenesKeepTheNormalAutofocusWindow() {
+        val bright = OfflineSceneReading(
+            averageLuminance = 190.0,
+            shadowFraction = 0.0,
+            highlightFraction = 0.1,
+            motionScore = 0.0,
+            recommendedExposureEv = -0.5f,
+            sceneKind = OfflineSceneKind.BRIGHT
+        )
+        assertEquals(FlashFocusPolicy.FOCUS_TIMEOUT_MS, FlashFocusPolicy.focusTimeoutMs(bright))
+    }
+
+    @Test
     fun onlyFocusedAfStatesCountAsConverged() {
         assertTrue(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED))
         assertTrue(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED))
