@@ -109,6 +109,8 @@ class MainActivity : ComponentActivity() {
     @Volatile private var aiAnalysisGeneration = 0L
     private var aiExposureManualOverride = false
     @Volatile private var nightModeCaptureActive = false
+    // Keep scene analysis live while freezing AI camera adjustments for HDR bracketing.
+    @Volatile private var fusionHdrCaptureActive = false
     private var lastAiExposureApplyAtMs = 0L
     @Volatile private var latestAiSceneReading: OfflineSceneReading? = null
     @Volatile private var latestAiSceneReadingAtMs = 0L
@@ -1517,7 +1519,7 @@ class MainActivity : ComponentActivity() {
 
         latestAiSceneReading = reading
         latestAiSceneReadingAtMs = SystemClock.elapsedRealtime()
-        if (!aiExposureManualOverride && !nightModeCaptureActive &&
+        if (!aiExposureManualOverride && !nightModeCaptureActive && !fusionHdrCaptureActive &&
             SystemClock.elapsedRealtime() >= aiUserFocusOverrideUntilMs
         ) {
             val activeCamera = camera
@@ -1581,12 +1583,14 @@ class MainActivity : ComponentActivity() {
         if (!::aiDirectorButton.isInitialized || !::aiDirectorStatusLabel.isInitialized) return
         aiDirectorButton.text = when {
             proCameraActive -> "AI DIRECTOR · PAUSED IN PRO"
+            fusionHdrCaptureActive -> "AI DIRECTOR · HDR EXPOSURE HOLD"
             !aiDirectorEnabled -> "AI DIRECTOR · OFF"
             aiExposureManualOverride -> "AI DIRECTOR · ON · EV HOLD"
             else -> "AI DIRECTOR · ON"
         }
         aiDirectorButton.contentDescription = when {
             proCameraActive -> "The AI Camera Director is fully paused while Pro Camera controls are active"
+            fusionHdrCaptureActive -> "AI scene analysis remains active; automatic exposure and face-metering adjustments are paused during Fusion HDR capture"
             !aiDirectorEnabled -> "Enable the fully offline AI Camera Director"
             aiExposureManualOverride -> "AI scene analysis is active; automatic exposure is paused because you adjusted exposure manually"
             else -> "Disable the fully offline AI Camera Director"
@@ -1607,6 +1611,7 @@ class MainActivity : ComponentActivity() {
         } else ""
         aiDirectorStatusLabel.text = when {
             proCameraActive -> "PRO MODE · ALL CAMERA SETTINGS UNDER YOUR CONTROL · AI PAUSED"
+            fusionHdrCaptureActive -> "FUSION HDR · EXPOSURE BRACKET LOCKED · AI SCENE ANALYSIS ACTIVE"
             !aiDirectorEnabled -> "AI DIRECTOR · OFF"
             !aiAnalysisAvailable && camera == null -> "AI · WAITING FOR CAMERA"
             !aiAnalysisAvailable -> "AI · SCENE ANALYSIS UNAVAILABLE$faceLabel$faceMeteringLabel"
@@ -1644,7 +1649,7 @@ class MainActivity : ComponentActivity() {
     ) {
         if (requestId != cameraStartRequestId || analysisGeneration != aiAnalysisGeneration ||
             !aiFaceMeteringSupported || !aiDirectorEnabled || proCameraActive ||
-            nightModeCaptureActive || isFinishing || isDestroyed
+            nightModeCaptureActive || fusionHdrCaptureActive || isFinishing || isDestroyed
         ) return
         val activeCamera = camera ?: return
         val sensor = aiFaceSensorBounds ?: return
@@ -3838,11 +3843,21 @@ class MainActivity : ComponentActivity() {
         recoverAfterFlash: Boolean,
         displayName: String
     ) {
-        if (flashOn) {
+        if (!FusionHdrCapturePolicy.canStart(
+                proCameraActive = proCameraActive,
+                flashEnabled = flashOn
+            )
+        ) {
             photoCaptureInProgress = false
             shutterButton.isEnabled = true
             shutterButton.text = ""
-            toast("Disable flash before using Fusion HDR.")
+            toast(
+                if (proCameraActive) {
+                    "Fusion HDR requires regular automatic photo mode. Pro Camera settings remain fully manual."
+                } else {
+                    "Disable flash before using Fusion HDR."
+                }
+            )
             return
         }
         val activeCamera = camera
@@ -3875,12 +3890,33 @@ class MainActivity : ComponentActivity() {
         var savedUri: Uri? = null
         var sequenceFinishing = false
         var sequenceCompleted = false
+        val exposureControlWasEnabled = ::exposureSeekBar.isInitialized && exposureSeekBar.isEnabled
+        val advancedButtonWasEnabled = ::advancedPhotoButton.isInitialized && advancedPhotoButton.isEnabled
+        val directorButtonWasEnabled = ::aiDirectorButton.isInitialized && aiDirectorButton.isEnabled
+        if (::exposureSeekBar.isInitialized) exposureSeekBar.isEnabled = false
+        if (::advancedPhotoButton.isInitialized) advancedPhotoButton.isEnabled = false
+        if (::aiDirectorButton.isInitialized) aiDirectorButton.isEnabled = false
+        fusionHdrCaptureActive = true
+        updateAiDirectorUi()
 
         fun completeUi(fused: Boolean, message: String) {
             if (sequenceCompleted) return
             sequenceCompleted = true
             frames.forEach { it.delete() }
+            // Release the director freeze on every completion path, including failures.
+            fusionHdrCaptureActive = false
             runOnUiThread {
+                if (camera === activeCamera && aiDirectorEnabled && !proCameraActive) {
+                    updateAiFaceMetering(
+                        latestDetectedAiFaceRegion,
+                        cameraStartRequestId,
+                        aiAnalysisGeneration
+                    )
+                }
+                if (::exposureSeekBar.isInitialized) exposureSeekBar.isEnabled = exposureControlWasEnabled
+                if (::advancedPhotoButton.isInitialized) advancedPhotoButton.isEnabled = advancedButtonWasEnabled
+                if (::aiDirectorButton.isInitialized) aiDirectorButton.isEnabled = directorButtonWasEnabled
+                updateAiDirectorUi()
                 photoCaptureInProgress = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 shutterButton.isEnabled = true
@@ -4790,8 +4826,13 @@ class MainActivity : ComponentActivity() {
      * CameraX JPEG capture is not a DNG/RAW pipeline.
      */
     private fun showProCameraCapabilities() {
-        if (selectedAdvancedPhotoMode != null && !videoMode) {
-            toast("Select Standard in ADV PHOTO before changing Pro Camera capture requests.")
+        if (!videoMode && (
+                selectedAdvancedPhotoMode != null ||
+                    selectedFusionHdrPhotos ||
+                    selectedNightModePhotos
+            )
+        ) {
+            toast("Select Standard in ADV PHOTO before entering Pro Camera. Automatic multi-frame modes cannot override manual Pro controls.")
             return
         }
         if (!hasCameraPermission()) { toast("Camera permission is required for Pro Camera."); return }
