@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
     // Invalidates queued preview frames whenever AI analysis is stopped or restarted.
     @Volatile private var aiAnalysisGeneration = 0L
     private var aiExposureManualOverride = false
+    @Volatile private var nightModeCaptureActive = false
     private var lastAiExposureApplyAtMs = 0L
     @Volatile private var latestAiSceneReading: OfflineSceneReading? = null
     @Volatile private var latestAiSceneReadingAtMs = 0L
@@ -145,6 +146,8 @@ class MainActivity : ComponentActivity() {
     private var selectedUltraHdrPhotos = false
     // Fusion HDR uses a custom three-frame exposure bracket on the rear camera.
     private var selectedFusionHdrPhotos = false
+    // FusionCam's own 5-frame low-light burst, separate from vendor NIGHT extension.
+    private var selectedNightModePhotos = false
     private var advancedPhotoProbeInProgress = false
     private var rawCaptureController: RawCamera2CaptureController? = null
     // CameraX must not rebind until an exclusive Camera2 RAW session has fully closed.
@@ -1514,7 +1517,7 @@ class MainActivity : ComponentActivity() {
 
         latestAiSceneReading = reading
         latestAiSceneReadingAtMs = SystemClock.elapsedRealtime()
-        if (!aiExposureManualOverride &&
+        if (!aiExposureManualOverride && !nightModeCaptureActive &&
             SystemClock.elapsedRealtime() >= aiUserFocusOverrideUntilMs
         ) {
             val activeCamera = camera
@@ -1641,7 +1644,7 @@ class MainActivity : ComponentActivity() {
     ) {
         if (requestId != cameraStartRequestId || analysisGeneration != aiAnalysisGeneration ||
             !aiFaceMeteringSupported || !aiDirectorEnabled || proCameraActive ||
-            isFinishing || isDestroyed
+            nightModeCaptureActive || isFinishing || isDestroyed
         ) return
         val activeCamera = camera ?: return
         val sensor = aiFaceSensorBounds ?: return
@@ -3029,6 +3032,13 @@ class MainActivity : ComponentActivity() {
                         contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
                     ).build()
                 }
+                if (selectedNightModePhotos) {
+                    captureNightModeSequence(
+                        capture, output, externalPhotoFile,
+                        values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME)
+                    )
+                    return
+                }
                 if (selectedFusionHdrPhotos) {
                     captureFusionHdrSequence(
                         capture, output, externalPhotoFile, recoverAfterFlash,
@@ -3155,6 +3165,10 @@ class MainActivity : ComponentActivity() {
 
     private fun updateAdvancedPhotoButton() {
         if (!::advancedPhotoButton.isInitialized) return
+        if (selectedNightModePhotos) {
+            advancedPhotoButton.text = "ADV PHOTO · NIGHT MODE"
+            return
+        }
         if (selectedFusionHdrPhotos) {
             advancedPhotoButton.text = "ADV PHOTO · FUSION HDR"
             return
@@ -3186,6 +3200,10 @@ class MainActivity : ComponentActivity() {
         }
         if (frontCamera) {
             toast("Switch to the rear camera to inspect advanced photo modes.")
+            return
+        }
+        if (proCameraActive) {
+            toast("Advanced automatic photo processing is unavailable in Pro mode.")
             return
         }
         val provider = cameraProvider
@@ -3221,7 +3239,8 @@ class MainActivity : ComponentActivity() {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         advancedPhotoButton.isEnabled = true
                         updateAdvancedPhotoButton()
-                        toast("Could not inspect Samsung photo extensions: ${error.cause?.message ?: error.message ?: "unavailable"}")
+                        toast("Vendor photo extensions are unavailable; FusionCam's own photo modes remain available.")
+                        displayAdvancedPhotoOptions(null)
                     }
                 }
             }, ContextCompat.getMainExecutor(this))
@@ -3229,11 +3248,12 @@ class MainActivity : ComponentActivity() {
             advancedPhotoProbeInProgress = false
             advancedPhotoButton.isEnabled = true
             updateAdvancedPhotoButton()
-            toast("Advanced photo inspection failed: ${error.message ?: "camera error"}")
+            toast("Vendor photo extensions are unavailable; FusionCam's own photo modes remain available.")
+            displayAdvancedPhotoOptions(null)
         }
     }
 
-    private fun displayAdvancedPhotoOptions(manager: ExtensionsManager) {
+    private fun displayAdvancedPhotoOptions(manager: ExtensionsManager?) {
         if (isFinishing || isDestroyed || videoMode || frontCamera) return
         val selector = CameraSelector.DEFAULT_BACK_CAMERA
         val candidates = listOf(
@@ -3264,14 +3284,16 @@ class MainActivity : ComponentActivity() {
         }
         val fusionHdrSupported = fusionHdrBracket != null
         val availability = candidates.map { (mode, label) ->
-            val available = runCatching { manager.isExtensionAvailable(selector, mode) }.getOrDefault(false)
+            val available = manager?.let {
+                runCatching { it.isExtensionAvailable(selector, mode) }.getOrDefault(false)
+            } ?: false
             Triple(mode, label, available)
         }
         val available = availability.filter { it.third }
         val report = buildString {
             appendLine("FUSIONCAM · ADVANCED PHOTO CAPABILITY REPORT")
             appendLine("Lens: rear camera")
-            appendLine("CameraX Extensions API: available")
+            appendLine("CameraX Extensions API: " + if (manager != null) "available" else "unavailable")
             appendLine("Ultra HDR JPEG_R (standard rear camera): " + if (ultraHdrSupported) "SUPPORTED" else "NOT REPORTED")
             appendLine("FusionCam custom 3-frame exposure bracket: " + if (fusionHdrSupported) "SUPPORTED" else "NOT AVAILABLE")
             availability.forEach { (_, label, supported) ->
@@ -3287,6 +3309,9 @@ class MainActivity : ComponentActivity() {
             labels += label
             chosenModes += mode
         }
+        val nightModeChoiceIndex = labels.size
+        labels += "FusionCam Night Mode · 5-frame low-light fusion"
+        chosenModes += null
         val fusionHdrChoiceIndex = if (fusionHdrSupported) {
             labels += "FusionCam HDR · 3-frame custom exposure fusion"
             chosenModes += null
@@ -3300,14 +3325,22 @@ class MainActivity : ComponentActivity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle("ADVANCED PHOTO PROCESSING")
             .setItems(labels.toTypedArray()) { _, index ->
+                selectedNightModePhotos = index == nightModeChoiceIndex
                 selectedFusionHdrPhotos = index == fusionHdrChoiceIndex
                 selectedUltraHdrPhotos = index == ultraHdrChoiceIndex
-                selectedAdvancedPhotoMode = if (selectedFusionHdrPhotos || selectedUltraHdrPhotos) {
-                    null
-                } else chosenModes[index]
+                selectedAdvancedPhotoMode = if (
+                    selectedNightModePhotos || selectedFusionHdrPhotos || selectedUltraHdrPhotos
+                ) null else chosenModes[index]
+                if (selectedNightModePhotos && flashOn) {
+                    flashOn = false
+                    imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
+                    camera?.cameraControl?.enableTorch(false)
+                }
                 updateAdvancedPhotoButton()
+                updateFlashButtonState()
                 if (camera != null) startCamera()
                 toast(when {
+                    selectedNightModePhotos -> "FusionCam Night Mode selected. Five same-exposure frames will be aligned and fused offline; uncertain bursts keep the original photo."
                     selectedFusionHdrPhotos -> "Fusion HDR selected. Shutter will capture a three-frame bracket and fuse it on-device."
                     selectedUltraHdrPhotos -> "Ultra HDR JPEG_R capture selected. Original gain-map data will be preserved."
                     selectedAdvancedPhotoMode == null -> "Standard FusionCam photo processing selected."
@@ -3325,6 +3358,375 @@ class MainActivity : ComponentActivity() {
             }
         }
         dialog.show()
+    }
+
+    /**
+     * Captures five same-exposure JPEGs for FusionCam Night Mode.
+     * The centre JPEG is saved first as a recovery original. Additional frames
+     * are staged privately, and the result replaces the original only when
+     * exposure metadata, alignment and full-resolution fusion all pass.
+     */
+    private fun captureNightModeSequence(
+        capture: ImageCapture,
+        firstOutput: ImageCapture.OutputFileOptions,
+        externalPhotoFile: File?,
+        displayName: String
+    ) {
+        if (flashOn || proCameraActive) {
+            photoCaptureInProgress = false
+            shutterButton.isEnabled = true
+            shutterButton.text = ""
+            toast("FusionCam Night Mode requires regular automatic photo mode with flash off.")
+            return
+        }
+        val activeCamera = camera
+        if (activeCamera == null) {
+            photoCaptureInProgress = false
+            shutterButton.isEnabled = true
+            shutterButton.text = ""
+            toast("Camera is not ready for Night Mode.")
+            return
+        }
+
+        val frameCount = 5
+        val token = java.util.UUID.randomUUID().toString()
+        val frames = (0 until frameCount).map { index ->
+            File(cacheDir, "fusioncam-night-$token-${index + 1}.jpg")
+        }
+        var savedUri: Uri? = null
+        var aeLockApplied = false
+        var sequenceFinishing = false
+        var sequenceCompleted = false
+        var sequenceTimeout: Runnable? = null
+        val exposureControlWasEnabled = ::exposureSeekBar.isInitialized && exposureSeekBar.isEnabled
+        val advancedButtonWasEnabled = ::advancedPhotoButton.isInitialized && advancedPhotoButton.isEnabled
+        val directorButtonWasEnabled = ::aiDirectorButton.isInitialized && aiDirectorButton.isEnabled
+        if (::exposureSeekBar.isInitialized) exposureSeekBar.isEnabled = false
+        if (::advancedPhotoButton.isInitialized) advancedPhotoButton.isEnabled = false
+        if (::aiDirectorButton.isInitialized) aiDirectorButton.isEnabled = false
+        nightModeCaptureActive = true
+
+        fun completeUi(fused: Boolean, message: String) {
+            if (sequenceCompleted) return
+            sequenceCompleted = true
+            frames.forEach { it.delete() }
+            runOnUiThread {
+                photoCaptureInProgress = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                shutterButton.isEnabled = true
+                shutterButton.text = ""
+                if (externalPhotoFile != null && externalPhotoFile.isFile && externalPhotoFile.length() > 0L) {
+                    copyExternalCaptureAsync(
+                        externalPhotoFile,
+                        "Pictures/FusionCam",
+                        displayName,
+                        "image/jpeg",
+                        if (fused) {
+                            "FusionCam Night Mode photo saved to selected external storage"
+                        } else {
+                            "Centre-exposure photo saved; Night Mode fusion was safely skipped"
+                        },
+                        "Photo captured, but external storage copy failed; a recovery copy remains in FusionCam's private storage."
+                    )
+                } else {
+                    externalPhotoFile?.delete()
+                    toast(message)
+                }
+            }
+        }
+
+        fun queueProcessing(shouldFuse: Boolean, failureMessage: String?) {
+            val task = Runnable {
+                var fused = false
+                var detail = failureMessage ?: "Night Mode fusion could not complete."
+                if (shouldFuse) {
+                    fused = try {
+                        if (externalPhotoFile != null) {
+                            NightModeFrameProcessor.fuseFiles(frames, externalPhotoFile, cacheDir)
+                        } else {
+                            val uri = savedUri
+                            val fusedFile = File(cacheDir, "fusioncam-night-result-$token.jpg")
+                            try {
+                                val rendered = NightModeFrameProcessor.fuseFiles(
+                                    frames, fusedFile, cacheDir
+                                )
+                                rendered && uri != null &&
+                                    replaceMediaStoreImageFromFile(uri, fusedFile, frames[0])
+                            } finally {
+                                fusedFile.delete()
+                            }
+                        }
+                    } catch (_: Exception) {
+                        false
+                    } catch (_: OutOfMemoryError) {
+                        false
+                    }
+                    detail = if (fused) {
+                        "FusionCam Night Mode saved · five aligned frames fused"
+                    } else {
+                        "Night Mode fusion was skipped because exposure or alignment was uncertain; the original photo was kept."
+                    }
+                }
+                completeUi(fused, detail)
+            }
+            try {
+                storageExecutor.execute(task)
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                completeUi(false, "Photo saved; Night Mode processing could not be queued, so the original was preserved.")
+            }
+        }
+
+        fun releaseCaptureControls(shouldFuse: Boolean, failureMessage: String?) {
+            fun restoreExposureAndContinue() {
+                val restoreFuture = runCatching {
+                    activeCamera.cameraControl.setExposureCompensationIndex(
+                        cameraExposureCompensationIndex(activeCamera, exposureIndex)
+                    )
+                }.getOrNull()
+                if (restoreFuture != null) {
+                    restoreFuture.addListener({
+                        runCatching { restoreFuture.get() }
+                        nightModeCaptureActive = false
+                        if (::exposureSeekBar.isInitialized) exposureSeekBar.isEnabled = exposureControlWasEnabled
+                        if (::advancedPhotoButton.isInitialized) advancedPhotoButton.isEnabled = advancedButtonWasEnabled
+                        if (::aiDirectorButton.isInitialized) aiDirectorButton.isEnabled = directorButtonWasEnabled
+                        if (camera === activeCamera && aiDirectorEnabled && !proCameraActive) {
+                            updateAiFaceMetering(
+                                latestDetectedAiFaceRegion,
+                                cameraStartRequestId,
+                                aiAnalysisGeneration
+                            )
+                        }
+                        updateAiDirectorUi()
+                        queueProcessing(shouldFuse, failureMessage)
+                    }, ContextCompat.getMainExecutor(this))
+                } else {
+                    nightModeCaptureActive = false
+                    if (::exposureSeekBar.isInitialized) exposureSeekBar.isEnabled = exposureControlWasEnabled
+                    if (::advancedPhotoButton.isInitialized) advancedPhotoButton.isEnabled = advancedButtonWasEnabled
+                    if (::aiDirectorButton.isInitialized) aiDirectorButton.isEnabled = directorButtonWasEnabled
+                    if (camera === activeCamera && aiDirectorEnabled && !proCameraActive) {
+                        updateAiFaceMetering(
+                            latestDetectedAiFaceRegion,
+                            cameraStartRequestId,
+                            aiAnalysisGeneration
+                        )
+                    }
+                    updateAiDirectorUi()
+                    queueProcessing(shouldFuse, failureMessage)
+                }
+            }
+
+            if (aeLockApplied) {
+                val unlockFuture = runCatching {
+                    val options = CaptureRequestOptions.Builder()
+                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+                        .build()
+                    Camera2CameraControl.from(activeCamera.cameraControl)
+                        .addCaptureRequestOptions(options)
+                }.getOrNull()
+                if (unlockFuture != null) {
+                    unlockFuture.addListener({
+                        runCatching { unlockFuture.get() }
+                        aeLockApplied = false
+                        restoreExposureAndContinue()
+                    }, ContextCompat.getMainExecutor(this))
+                } else {
+                    aeLockApplied = false
+                    restoreExposureAndContinue()
+                }
+            } else {
+                restoreExposureAndContinue()
+            }
+        }
+
+        fun finishSequence(shouldFuse: Boolean, failureMessage: String? = null) {
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                mainHandler.post { finishSequence(shouldFuse, failureMessage) }
+                return
+            }
+            if (sequenceFinishing || sequenceCompleted) return
+            sequenceFinishing = true
+            sequenceTimeout?.let(mainHandler::removeCallbacks)
+            sequenceTimeout = null
+            releaseCaptureControls(shouldFuse, failureMessage)
+        }
+
+        fun armSequenceTimeout(message: String) {
+            sequenceTimeout?.let(mainHandler::removeCallbacks)
+            val timeout = Runnable {
+                sequenceTimeout = null
+                finishSequence(false, message)
+            }
+            sequenceTimeout = timeout
+            mainHandler.postDelayed(timeout, 5_000L)
+        }
+
+        fun captureNextFrame(position: Int) {
+            if (sequenceFinishing || sequenceCompleted) return
+            if (position >= frameCount) {
+                finishSequence(true)
+                return
+            }
+            if (isFinishing || isDestroyed) {
+                finishSequence(false, "Night Mode capture was interrupted; the centre photo was kept.")
+                return
+            }
+            if (FusionHdrMath.shouldAbortBracketForMotion(
+                    motionScore = latestAiSceneReading?.motionScore,
+                    readingAgeMs = SystemClock.elapsedRealtime() - latestAiSceneReadingAtMs
+                )
+            ) {
+                finishSequence(
+                    false,
+                    "Strong movement was detected; the centre photo was kept to avoid a ghosted Night Mode result."
+                )
+                return
+            }
+
+            shutterButton.text = "NIGHT ${position + 1}/$frameCount"
+            armSequenceTimeout("Night Mode frame capture timed out; the centre photo was kept.")
+            mainHandler.postDelayed({
+                if (sequenceFinishing || sequenceCompleted) return@postDelayed
+                try {
+                    val options = ImageCapture.OutputFileOptions.Builder(frames[position]).build()
+                    capture.takePicture(options, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
+                        override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                            if (!frames[position].isFile || frames[position].length() <= 0L) {
+                                finishSequence(false, "Night Mode frame was empty; the centre photo was preserved.")
+                            } else {
+                                mainHandler.post { captureNextFrame(position + 1) }
+                            }
+                        }
+
+                        override fun onError(exception: ImageCaptureException) {
+                            finishSequence(
+                                false,
+                                "Night Mode burst stopped; centre photo was preserved. ${exception.message ?: "Frame capture failed."}"
+                            )
+                        }
+                    })
+                } catch (error: Exception) {
+                    finishSequence(
+                        false,
+                        "Night Mode burst stopped; centre photo was preserved. ${error.message ?: "Camera capture failed."}"
+                    )
+                }
+            }, 120L)
+        }
+
+        fun captureCentreFrame() {
+            if (isFinishing || isDestroyed) {
+                finishSequence(false, "Night Mode capture was interrupted.")
+                return
+            }
+            shutterButton.text = "NIGHT 1/$frameCount"
+            armSequenceTimeout("Night Mode centre capture timed out.")
+            mainHandler.postDelayed({
+                try {
+                    capture.takePicture(firstOutput, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
+                        override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                            savedUri = result.savedUri
+                            try {
+                                storageExecutor.execute {
+                                    val copied = try {
+                                        if (externalPhotoFile != null) {
+                                            externalPhotoFile.copyTo(frames[0], overwrite = true)
+                                            frames[0].length() > 0L
+                                        } else {
+                                            val uri = result.savedUri
+                                            val input = uri?.let { contentResolver.openInputStream(it) }
+                                            if (input == null) false else {
+                                                input.use { source ->
+                                                    frames[0].outputStream().use { destination ->
+                                                        source.copyTo(destination)
+                                                    }
+                                                }
+                                                frames[0].isFile && frames[0].length() > 0L
+                                            }
+                                        }
+                                    } catch (_: Exception) {
+                                        false
+                                    }
+                                    mainHandler.post {
+                                        if (copied) captureNextFrame(1) else {
+                                            finishSequence(false, "Could not stage the centre photo; original was preserved.")
+                                        }
+                                    }
+                                }
+                            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                                finishSequence(false, "Centre photo saved; Night Mode burst could not be queued.")
+                            }
+                        }
+
+                        override fun onError(exception: ImageCaptureException) {
+                            finishSequence(
+                                false,
+                                "Night Mode centre capture failed: ${exception.message ?: "Camera capture failed."}"
+                            )
+                        }
+                    })
+                } catch (error: Exception) {
+                    finishSequence(
+                        false,
+                        "Could not start Night Mode capture: ${error.message ?: "Camera unavailable."}"
+                    )
+                }
+            }, 120L)
+        }
+
+        fun beginCaptureWithAeLock() {
+            armSequenceTimeout("Camera exposure lock did not respond; the centre photo was kept.")
+            val lockFuture = try {
+                val options = CaptureRequestOptions.Builder()
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
+                    .build()
+                Camera2CameraControl.from(activeCamera.cameraControl)
+                    .addCaptureRequestOptions(options)
+            } catch (_: Exception) {
+                null
+            }
+            if (lockFuture == null) {
+                // AE locking is optional; saved EXIF is still checked before fusion.
+                captureCentreFrame()
+            } else {
+                lockFuture.addListener({
+                    val lockSucceeded = runCatching { lockFuture.get() }.isSuccess
+                    if (sequenceFinishing || sequenceCompleted) {
+                        if (lockSucceeded) {
+                            runCatching {
+                                val unlock = CaptureRequestOptions.Builder()
+                                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+                                    .build()
+                                Camera2CameraControl.from(activeCamera.cameraControl)
+                                    .addCaptureRequestOptions(unlock)
+                            }
+                        }
+                        return@addListener
+                    }
+                    aeLockApplied = lockSucceeded
+                    captureCentreFrame()
+                }, ContextCompat.getMainExecutor(this))
+            }
+        }
+
+        val exposureFuture = try {
+            activeCamera.cameraControl.setExposureCompensationIndex(
+                cameraExposureCompensationIndex(activeCamera, exposureIndex)
+            )
+        } catch (error: Exception) {
+            finishSequence(false, "Could not hold the selected exposure for Night Mode: ${error.message ?: "camera error"}")
+            return
+        }
+        armSequenceTimeout("Camera exposure setup timed out; the original photo was kept.")
+        exposureFuture.addListener({
+            if (sequenceFinishing || sequenceCompleted) return@addListener
+            if (!runCatching { exposureFuture.get() }.isSuccess) {
+                finishSequence(false, "Could not apply the selected exposure for Night Mode; no burst was taken.")
+            } else {
+                beginCaptureWithAeLock()
+            }
+        }, ContextCompat.getMainExecutor(this))
     }
 
     /**
@@ -3623,6 +4025,10 @@ class MainActivity : ComponentActivity() {
         }
         videoMode = !videoMode
         videoCaptureBound = false
+        if (!videoMode && selectedNightModePhotos && flashOn) {
+            flashOn = false
+            imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
+        }
         shutterButton.isEnabled = false
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
         updateFlashButtonState()
@@ -4035,7 +4441,8 @@ class MainActivity : ComponentActivity() {
     private fun updateFlashButtonState(hasFlashOverride: Boolean? = null) {
         val hasFlash = hasFlashOverride ?: camera?.cameraInfo?.hasFlashUnit()
         if (hasFlash == false) flashOn = false
-        flashButton.isEnabled = hasFlash != false
+        val nightModeFlashBlocked = selectedNightModePhotos && !videoMode
+        flashButton.isEnabled = hasFlash != false && !nightModeFlashBlocked
         flashButton.text = when {
             videoMode && flashOn -> "TORCH ON"
             videoMode -> "TORCH OFF"
@@ -4044,6 +4451,7 @@ class MainActivity : ComponentActivity() {
         }
         flashButton.contentDescription = when {
             hasFlash == false -> "Flash and torch are unavailable on this camera"
+            nightModeFlashBlocked -> "Flash is disabled while FusionCam Night Mode is selected"
             videoMode && flashOn -> "Turn torch off"
             videoMode -> "Turn torch on"
             flashOn -> "Turn flash off"
@@ -4052,6 +4460,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cycleFlash() {
+        if (selectedNightModePhotos && !videoMode) {
+            toast("Flash is disabled while FusionCam Night Mode is selected.")
+            return
+        }
         if (camera?.cameraInfo?.hasFlashUnit() != true) {
             toast("Flash or torch is not available on this camera.")
             return
@@ -4081,11 +4493,17 @@ class MainActivity : ComponentActivity() {
         cancelPendingTimer()
         if (recording != null) { toast("Stop recording before switching cameras"); return }
         frontCamera = !frontCamera
-        if (frontCamera && (selectedAdvancedPhotoMode != null || selectedUltraHdrPhotos || selectedFusionHdrPhotos)) {
+        if (frontCamera && (
+                selectedAdvancedPhotoMode != null || selectedUltraHdrPhotos ||
+                    selectedFusionHdrPhotos || selectedNightModePhotos
+            )
+        ) {
             selectedAdvancedPhotoMode = null
             selectedUltraHdrPhotos = false
             selectedFusionHdrPhotos = false
+            selectedNightModePhotos = false
             updateAdvancedPhotoButton()
+            updateFlashButtonState()
         }
         refreshRawCaptureButton()
         startCamera()
