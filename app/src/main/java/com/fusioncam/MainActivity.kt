@@ -109,8 +109,8 @@ class MainActivity : ComponentActivity() {
     @Volatile private var aiAnalysisGeneration = 0L
     private var aiExposureManualOverride = false
     private var lastAiExposureApplyAtMs = 0L
-    private var latestAiSceneReading: OfflineSceneReading? = null
-    private var latestAiSceneReadingAtMs = 0L
+    @Volatile private var latestAiSceneReading: OfflineSceneReading? = null
+    @Volatile private var latestAiSceneReadingAtMs = 0L
     private var aiAnalysisAvailable = false
     @Volatile private var latestAiFaceCount = 0
     @Volatile private var aiFaceDetectionMode = CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF
