@@ -47,7 +47,7 @@ class FlashFocusPolicyTest {
             recommendedExposureEv = 0.8f,
             sceneKind = OfflineSceneKind.LOW_LIGHT
         )
-        assertEquals(2_800L, FlashFocusPolicy.focusTimeoutMs(darkStatic))
+        assertEquals(2_800L, FlashFocusPolicy.focusTimeoutMs(darkStatic, readingAgeMs = 500L))
     }
 
     @Test
@@ -60,8 +60,67 @@ class FlashFocusPolicyTest {
             recommendedExposureEv = 0.3f,
             sceneKind = OfflineSceneKind.LOW_LIGHT_MOTION
         )
-        assertEquals(FlashFocusPolicy.FOCUS_TIMEOUT_MS, FlashFocusPolicy.focusTimeoutMs(darkMoving))
-        assertEquals(FlashFocusPolicy.FOCUS_TIMEOUT_MS, FlashFocusPolicy.focusTimeoutMs(null))
+        assertEquals(FlashFocusPolicy.FOCUS_TIMEOUT_MS, FlashFocusPolicy.focusTimeoutMs(darkMoving, readingAgeMs = 500L))
+        assertEquals(FlashFocusPolicy.FOCUS_TIMEOUT_MS, FlashFocusPolicy.focusTimeoutMs(null, readingAgeMs = 0L))
+    }
+
+    @Test
+    fun staleOrInvalidSceneReadingsNeverExtendTheFocusWindow() {
+        val darkStatic = OfflineSceneReading(
+            averageLuminance = 40.0,
+            shadowFraction = 0.9,
+            highlightFraction = 0.0,
+            motionScore = 0.05,
+            recommendedExposureEv = 0.9f,
+            sceneKind = OfflineSceneKind.LOW_LIGHT
+        )
+        assertEquals(
+            FlashFocusPolicy.FOCUS_TIMEOUT_MS,
+            FlashFocusPolicy.focusTimeoutMs(darkStatic, readingAgeMs = 1_201L)
+        )
+        assertEquals(
+            FlashFocusPolicy.FOCUS_TIMEOUT_MS,
+            FlashFocusPolicy.focusTimeoutMs(darkStatic, readingAgeMs = -1L)
+        )
+        assertEquals(
+            FlashFocusPolicy.LOW_LIGHT_FOCUS_TIMEOUT_MS,
+            FlashFocusPolicy.focusTimeoutMs(
+                darkStatic,
+                readingAgeMs = FlashFocusPolicy.MAX_SCENE_READING_AGE_MS
+            )
+        )
+    }
+
+    @Test
+    fun malformedSceneReadingsUseTheNormalFocusWindow() {
+        val invalidLuminance = OfflineSceneReading(
+            averageLuminance = Double.NEGATIVE_INFINITY,
+            shadowFraction = 1.0,
+            highlightFraction = 0.0,
+            motionScore = 0.0,
+            recommendedExposureEv = 1.0f,
+            sceneKind = OfflineSceneKind.LOW_LIGHT
+        )
+        val invalidMotion = invalidLuminance.copy(
+            averageLuminance = 20.0,
+            motionScore = Double.NaN
+        )
+        val outOfRangeMotion = invalidLuminance.copy(
+            averageLuminance = 20.0,
+            motionScore = -0.1
+        )
+        assertEquals(
+            FlashFocusPolicy.FOCUS_TIMEOUT_MS,
+            FlashFocusPolicy.focusTimeoutMs(invalidLuminance, readingAgeMs = 100L)
+        )
+        assertEquals(
+            FlashFocusPolicy.FOCUS_TIMEOUT_MS,
+            FlashFocusPolicy.focusTimeoutMs(invalidMotion, readingAgeMs = 100L)
+        )
+        assertEquals(
+            FlashFocusPolicy.FOCUS_TIMEOUT_MS,
+            FlashFocusPolicy.focusTimeoutMs(outOfRangeMotion, readingAgeMs = 100L)
+        )
     }
 
     @Test
@@ -74,7 +133,7 @@ class FlashFocusPolicyTest {
             recommendedExposureEv = -0.5f,
             sceneKind = OfflineSceneKind.BRIGHT
         )
-        assertEquals(FlashFocusPolicy.FOCUS_TIMEOUT_MS, FlashFocusPolicy.focusTimeoutMs(bright))
+        assertEquals(FlashFocusPolicy.FOCUS_TIMEOUT_MS, FlashFocusPolicy.focusTimeoutMs(bright, readingAgeMs = 500L))
     }
 
     @Test
