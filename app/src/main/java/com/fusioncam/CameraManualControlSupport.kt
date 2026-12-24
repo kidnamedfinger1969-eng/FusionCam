@@ -40,6 +40,12 @@ internal object CameraManualControlSupport {
         nonAutoModeCount: Int
     ): Boolean = hasAwbModeRequestKey && nonAutoModeCount > 0
 
+    /** AWB locking is usable only when both the characteristic and request key are advertised. */
+    fun supportsWhiteBalanceLock(
+        awbLockAvailable: Boolean,
+        hasAwbLockRequestKey: Boolean
+    ): Boolean = awbLockAvailable && hasAwbLockRequestKey
+
     /**
      * Returns only white-balance modes advertised by the active camera.
      * Keep Auto first, then expose the complete standard Camera2 preset set.
