@@ -44,6 +44,21 @@ internal object FusionHdrMath {
     }
 
     /**
+     * Stop adding bracket frames only when a fresh preview analysis reports
+     * strong movement. A stale or missing meter reading must not block capture.
+     */
+    fun shouldAbortBracketForMotion(
+        motionScore: Double?,
+        readingAgeMs: Long,
+        maximumReadingAgeMs: Long = 1_200L
+    ): Boolean {
+        if (motionScore == null || !motionScore.isFinite() ||
+            readingAgeMs < 0L || readingAgeMs > maximumReadingAgeMs
+        ) return false
+        return motionScore >= 0.48
+    }
+
+    /**
      * Rejects ambiguous thumbnail alignment. A flat or low-texture scene can
      * produce almost identical errors for many shifts; accepting one of those
      * arbitrary offsets would create avoidable ghosting in the full-size fuse.
