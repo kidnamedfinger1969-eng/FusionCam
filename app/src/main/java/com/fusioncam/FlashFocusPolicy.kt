@@ -1,5 +1,6 @@
 package com.fusioncam
 
+import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 
 /**
@@ -85,6 +86,7 @@ internal object FlashFocusPolicy {
             afState == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED
 
     /** A focused state is usable only while the Camera2 result stream remains fresh. */
-    fun isFreshAfConverged(afState: Int?, stateAgeMs: Long): Boolean =
-        stateAgeMs in 0L..MAX_AF_STATE_AGE_MS && isAfConverged(afState)
+    fun isFreshAfConverged(afState: Int?, afMode: Int?, stateAgeMs: Long): Boolean =
+        afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE &&
+            stateAgeMs in 0L..MAX_AF_STATE_AGE_MS && isAfConverged(afState)
 }

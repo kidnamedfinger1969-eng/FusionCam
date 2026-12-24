@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 
 class FlashFocusPolicyTest {
@@ -159,34 +160,61 @@ class FlashFocusPolicyTest {
         assertTrue(
             FlashFocusPolicy.isFreshAfConverged(
                 CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                afMode = CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
                 stateAgeMs = 0L
             )
         )
         assertTrue(
             FlashFocusPolicy.isFreshAfConverged(
                 CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED,
+                afMode = CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
                 stateAgeMs = FlashFocusPolicy.MAX_AF_STATE_AGE_MS
             )
         )
         assertFalse(
             FlashFocusPolicy.isFreshAfConverged(
                 CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                afMode = CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
                 stateAgeMs = FlashFocusPolicy.MAX_AF_STATE_AGE_MS + 1L
             )
         )
         assertFalse(
             FlashFocusPolicy.isFreshAfConverged(
                 CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                afMode = CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
                 stateAgeMs = -1L
             )
         )
         assertFalse(
             FlashFocusPolicy.isFreshAfConverged(
                 CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN,
+                afMode = CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
                 stateAgeMs = 100L
             )
         )
-        assertFalse(FlashFocusPolicy.isFreshAfConverged(null, stateAgeMs = 100L))
+        assertFalse(FlashFocusPolicy.isFreshAfConverged(null, afMode = CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+                stateAgeMs = 100L))
+        assertFalse(
+            FlashFocusPolicy.isFreshAfConverged(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                afMode = CaptureRequest.CONTROL_AF_MODE_AUTO,
+                stateAgeMs = 100L
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.isFreshAfConverged(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                afMode = CaptureRequest.CONTROL_AF_MODE_OFF,
+                stateAgeMs = 100L
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.isFreshAfConverged(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                afMode = null,
+                stateAgeMs = 100L
+            )
+        )
     }
 
     @Test

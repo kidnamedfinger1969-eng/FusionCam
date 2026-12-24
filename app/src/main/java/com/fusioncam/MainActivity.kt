@@ -2539,7 +2539,7 @@ class MainActivity : ComponentActivity() {
                 val freshState = latestAiAfStateAtMs >= startedAt
                 val stateAgeMs = now - latestAiAfStateAtMs
                 val focused = freshState &&
-                    FlashFocusPolicy.isFreshAfConverged(latestAiAfState, stateAgeMs)
+                    FlashFocusPolicy.isFreshAfConverged(latestAiAfState, latestAiAfMode, stateAgeMs)
                 if (focused) {
                     finish(true)
                 } else if (now >= deadline) {
