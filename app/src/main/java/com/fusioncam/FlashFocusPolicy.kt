@@ -198,10 +198,21 @@ internal object FlashFocusPolicy {
      * Read-only Camera2 AF telemetry for the instant a flash capture is launched.
      * It is intentionally separate from the CameraX focus-future result.
      */
-    fun cameraAfStateDiagnostic(afState: Int?, stateAgeMs: Long): String {
-        if (afState == null || stateAgeMs !in 0L..MAX_AF_STATE_AGE_MS) {
-            return "CAMERA2 AF UNAVAILABLE"
+    fun cameraAfStateDiagnostic(
+        afState: Int?,
+        afMode: Int?,
+        stateAgeMs: Long
+    ): String {
+        if (stateAgeMs !in 0L..MAX_AF_STATE_AGE_MS) return "CAMERA2 AF UNAVAILABLE"
+        when (afMode) {
+            CaptureRequest.CONTROL_AF_MODE_OFF -> return "CAMERA2 AF OFF · ${stateAgeMs}ms"
+            CaptureRequest.CONTROL_AF_MODE_AUTO,
+            CaptureRequest.CONTROL_AF_MODE_MACRO,
+            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
+            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE -> Unit
+            else -> return "CAMERA2 AF MODE UNAVAILABLE"
         }
+        if (afState == null) return "CAMERA2 AF UNAVAILABLE"
         val stateLabel = when {
             isAfConverged(afState) -> "FOCUSED"
             afState == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN ||

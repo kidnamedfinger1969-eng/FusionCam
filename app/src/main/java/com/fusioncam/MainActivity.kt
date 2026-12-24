@@ -2761,6 +2761,7 @@ class MainActivity : ComponentActivity() {
             }
             latestFlashCameraAfDiagnostic = FlashFocusPolicy.cameraAfStateDiagnostic(
                 latestCameraAfState,
+                latestCameraAfMode,
                 stateAgeMs
             )
             val lensFocusAgeMs = if (latestCameraLensFocusDistanceAtMs > 0L) {

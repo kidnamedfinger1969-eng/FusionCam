@@ -462,41 +462,70 @@ class FlashFocusPolicyTest {
         assertEquals(
             "CAMERA2 AF FOCUSED · 100ms",
             FlashFocusPolicy.cameraAfStateDiagnostic(
-                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED, 100L
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE, 100L
             )
         )
         assertEquals(
             "CAMERA2 AF FOCUSED · 500ms",
             FlashFocusPolicy.cameraAfStateDiagnostic(
-                CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED, 500L
+                CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED,
+                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE, 500L
             )
         )
         assertEquals(
             "CAMERA2 AF SEARCHING · 50ms",
             FlashFocusPolicy.cameraAfStateDiagnostic(
-                CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN, 50L
+                CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN,
+                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE, 50L
             )
         )
         assertEquals(
             "CAMERA2 AF NOT FOCUSED · 0ms",
             FlashFocusPolicy.cameraAfStateDiagnostic(
-                CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED, 0L
+                CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED,
+                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE, 0L
             )
         )
         assertEquals(
             "CAMERA2 AF UNAVAILABLE",
             FlashFocusPolicy.cameraAfStateDiagnostic(
-                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED, 501L
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE, 501L
             )
         )
         assertEquals(
             "CAMERA2 AF UNAVAILABLE",
-            FlashFocusPolicy.cameraAfStateDiagnostic(null, 100L)
+            FlashFocusPolicy.cameraAfStateDiagnostic(
+                null, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE, 100L
+            )
         )
         assertEquals(
             "CAMERA2 AF UNAVAILABLE",
             FlashFocusPolicy.cameraAfStateDiagnostic(
-                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED, -1L
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE, -1L
+            )
+        )
+        assertEquals(
+            "CAMERA2 AF OFF · 100ms",
+            FlashFocusPolicy.cameraAfStateDiagnostic(
+                CaptureResult.CONTROL_AF_STATE_INACTIVE,
+                CaptureRequest.CONTROL_AF_MODE_OFF, 100L
+            )
+        )
+        assertEquals(
+            "CAMERA2 AF MODE UNAVAILABLE",
+            FlashFocusPolicy.cameraAfStateDiagnostic(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                CaptureRequest.CONTROL_AF_MODE_EDOF, 100L
+            )
+        )
+        assertEquals(
+            "CAMERA2 AF MODE UNAVAILABLE",
+            FlashFocusPolicy.cameraAfStateDiagnostic(
+                CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+                null, 100L
             )
         )
     }
