@@ -11,6 +11,7 @@ internal data class FusionHdrExposure(val compensationIndex: Int, val offsetEv: 
 internal object FusionHdrMath {
     private const val WELL_EXPOSED_SIGMA = 0.23f
     private const val GHOST_REJECTION_THRESHOLD = 0.32f
+    private const val GHOST_CHROMA_THRESHOLD = 0.30f
     private val WELL_EXPOSED_WEIGHT = FloatArray(256) { channel ->
         val value = channel / 255f
         val distance = (value - 0.5f) / WELL_EXPOSED_SIGMA
@@ -107,15 +108,11 @@ internal object FusionHdrMath {
         var underWeight = weightForLuma(underY)
         var overWeight = weightForLuma(overY)
 
-        if (centreY in 0.06f..0.94f) {
-            if (underY in 0.04f..0.96f &&
-                abs((underY * underNormalization).coerceIn(0f, 1.5f) - centreY) >
-                    GHOST_REJECTION_THRESHOLD
-            ) underWeight *= 0.04f
-            if (overY in 0.04f..0.96f &&
-                abs((overY * overNormalization).coerceIn(0f, 1.5f) - centreY) >
-                    GHOST_REJECTION_THRESHOLD
-            ) overWeight *= 0.04f
+        if (shouldRejectGhostSample(centre, under, underNormalization)) {
+            underWeight *= 0.04f
+        }
+        if (shouldRejectGhostSample(centre, over, overNormalization)) {
+            overWeight *= 0.04f
         }
 
         val total = (centreWeight + underWeight + overWeight).coerceAtLeast(0.0001f)
@@ -123,6 +120,57 @@ internal object FusionHdrMath {
         val green = weightedComponent(centre, under, over, 8, centreWeight, underWeight, overWeight, total)
         val blue = weightedComponent(centre, under, over, 0, centreWeight, underWeight, overWeight, total)
         return (0xff shl 24) or (red shl 16) or (green shl 8) or blue
+    }
+
+    /**
+     * Reject an alternate exposure when it disagrees with the centre frame
+     * after exposure normalization. Luminance catches large motion/occlusion;
+     * chromaticity also catches moving objects with similar brightness but a
+     * different colour. Near-black and clipped samples are excluded because
+     * their colour ratios are unstable and the exposure weights already penalize them.
+     */
+    private fun shouldRejectGhostSample(
+        centre: Int,
+        candidate: Int,
+        candidateNormalization: Float
+    ): Boolean {
+        val centreY = luminance(centre)
+        val candidateY = luminance(candidate)
+        if (centreY !in 0.06f..0.94f || candidateY !in 0.04f..0.96f) return false
+
+        val normalizedCandidateY = (candidateY * candidateNormalization).coerceIn(0f, 1.5f)
+        if (abs(normalizedCandidateY - centreY) > GHOST_REJECTION_THRESHOLD) return true
+
+        if (hasClippedColourChannel(centre) || hasClippedColourChannel(candidate)) return false
+        return chromaticityDistance(centre, centreY, candidate, candidateY) > GHOST_CHROMA_THRESHOLD
+    }
+
+    internal fun isGhostSampleForTest(
+        centre: Int,
+        candidate: Int,
+        candidateNormalization: Float
+    ): Boolean = shouldRejectGhostSample(centre, candidate, candidateNormalization)
+
+    private fun hasClippedColourChannel(pixel: Int): Boolean =
+        component(pixel, 16) <= 2 || component(pixel, 16) >= 253 ||
+            component(pixel, 8) <= 2 || component(pixel, 8) >= 253 ||
+            component(pixel, 0) <= 2 || component(pixel, 0) >= 253
+
+    private fun chromaticityDistance(
+        first: Int,
+        firstLuma: Float,
+        second: Int,
+        secondLuma: Float
+    ): Float {
+        val safeFirstLuma = firstLuma.coerceAtLeast(0.04f)
+        val safeSecondLuma = secondLuma.coerceAtLeast(0.04f)
+        val redDistance = abs(component(first, 16) / 255f / safeFirstLuma -
+            component(second, 16) / 255f / safeSecondLuma)
+        val greenDistance = abs(component(first, 8) / 255f / safeFirstLuma -
+            component(second, 8) / 255f / safeSecondLuma)
+        val blueDistance = abs(component(first, 0) / 255f / safeFirstLuma -
+            component(second, 0) / 255f / safeSecondLuma)
+        return (redDistance + greenDistance + blueDistance) / 3f
     }
 
     internal fun fusePixelForTest(
