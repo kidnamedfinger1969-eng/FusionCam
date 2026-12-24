@@ -27,11 +27,15 @@ internal object FusionHdrMath {
      */
     fun recommendedBracketOffsetEv(
         shadowFraction: Double,
-        highlightFraction: Double
+        highlightFraction: Double,
+        motionScore: Double = 0.0
     ): Float {
         if (!shadowFraction.isFinite() || !highlightFraction.isFinite()) return 1f
         val shadows = shadowFraction.coerceIn(0.0, 1.0)
         val highlights = highlightFraction.coerceIn(0.0, 1.0)
+        // Narrow the bracket for motion so moving subjects see less inter-frame
+        // exposure and temporal mismatch. Keep the widest bracket for static HDR.
+        if (motionScore.isFinite() && motionScore >= 0.22) return 1f
         return when {
             shadows >= 0.18 && highlights >= 0.04 -> 1.33f
             shadows >= 0.25 || highlights >= 0.08 -> 1.15f
