@@ -11,6 +11,7 @@ internal object FlashFocusPolicy {
     const val POST_FOCUS_SETTLE_MS = 200L
     const val AF_STATE_POLL_INTERVAL_MS = 50L
     const val LOW_LIGHT_FOCUS_TIMEOUT_MS = 2_800L
+    const val FOCUS_RETRY_TIMEOUT_MS = 1_200L
     private const val RECENT_TAP_FOCUS_MAX_AGE_MS = 5_000L
 
     fun shouldRunPreCaptureFocus(
@@ -47,6 +48,14 @@ internal object FlashFocusPolicy {
             FOCUS_TIMEOUT_MS
         }
     }
+
+    /** Allow one fresh AF trigger after an unsuccessful first attempt, but only
+     * while the same camera request is still active. */
+    fun shouldRetryUnsuccessfulFocus(
+        attemptNumber: Int,
+        cameraStillActive: Boolean,
+        activityActive: Boolean
+    ): Boolean = attemptNumber == 1 && cameraStillActive && activityActive
 
     fun isAfConverged(afState: Int?): Boolean =
         afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED ||
