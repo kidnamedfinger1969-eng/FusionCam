@@ -23,6 +23,58 @@ class FlashFocusPolicyTest {
     }
 
     @Test
+    fun meteredAutofocusRequiresAnAdvertisedModeAndSupportedAfRegion() {
+        assertTrue(
+            FlashFocusPolicy.supportsMeteredAutofocus(
+                availableAfModes = setOf(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE),
+                hasAfModeRequestKey = true,
+                hasAfRegionsRequestKey = true,
+                maximumAfRegions = 1
+            )
+        )
+        assertTrue(
+            FlashFocusPolicy.supportsMeteredAutofocus(
+                availableAfModes = setOf(CaptureRequest.CONTROL_AF_MODE_AUTO),
+                hasAfModeRequestKey = true,
+                hasAfRegionsRequestKey = true,
+                maximumAfRegions = 3
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.supportsMeteredAutofocus(
+                availableAfModes = setOf(CaptureRequest.CONTROL_AF_MODE_OFF),
+                hasAfModeRequestKey = true,
+                hasAfRegionsRequestKey = true,
+                maximumAfRegions = 1
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.supportsMeteredAutofocus(
+                availableAfModes = setOf(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE),
+                hasAfModeRequestKey = true,
+                hasAfRegionsRequestKey = false,
+                maximumAfRegions = 1
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.supportsMeteredAutofocus(
+                availableAfModes = setOf(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE),
+                hasAfModeRequestKey = true,
+                hasAfRegionsRequestKey = true,
+                maximumAfRegions = 0
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.supportsMeteredAutofocus(
+                availableAfModes = emptySet(),
+                hasAfModeRequestKey = false,
+                hasAfRegionsRequestKey = false,
+                maximumAfRegions = 0
+            )
+        )
+    }
+
+    @Test
     fun recentTapFocusIsUsedOnlyWithinTheRetentionWindow() {
         assertTrue(FlashFocusPolicy.shouldUseRecentTapFocus(5_000L, 1_000L))
         assertFalse(FlashFocusPolicy.shouldUseRecentTapFocus(7_000L, 1_000L))
@@ -245,6 +297,27 @@ class FlashFocusPolicyTest {
     }
 
     
+    @Test
+    fun unsupportedAutofocusNeverReceivesAConfirmedFocusLabel() {
+        assertEquals(
+            "AF NOT SUPPORTED",
+            FlashFocusPolicy.focusOutcomeLabel(
+                attempted = false,
+                confirmed = false,
+                retried = false,
+                autofocusSupported = false
+            )
+        )
+        assertEquals(
+            "AF PRECHECK NOT USED",
+            FlashFocusPolicy.focusOutcomeLabel(
+                attempted = false,
+                confirmed = false,
+                retried = false
+            )
+        )
+    }
+
     @Test
     fun flashFocusDiagnosticsDistinguishEveryCaptureOutcome() {
         assertEquals(

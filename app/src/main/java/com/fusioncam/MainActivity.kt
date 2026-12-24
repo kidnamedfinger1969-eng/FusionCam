@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var latestCameraAfStateAtMs = 0L
     @Volatile private var cameraMinimumFocusDistanceDiopters: Float? = null
     @Volatile private var cameraLensFocusDistanceSupported = false
+    @Volatile private var flashMeteredAutofocusSupported = false
     @Volatile private var latestCameraLensFocusDistanceDiopters: Float? = null
     @Volatile private var latestCameraLensFocusDistanceAtMs = 0L
     @Volatile private var latestFlashCameraAfDiagnostic = "CAMERA2 AF UNAVAILABLE"
@@ -1041,6 +1042,14 @@ class MainActivity : ComponentActivity() {
                 val availableAfModes = faceDetectionCharacteristics?.get(
                     CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES
                 )?.toSet().orEmpty()
+                flashMeteredAutofocusSupported = FlashFocusPolicy.supportsMeteredAutofocus(
+                    availableAfModes = availableAfModes,
+                    hasAfModeRequestKey = CaptureRequest.CONTROL_AF_MODE in faceRequestKeys,
+                    hasAfRegionsRequestKey = CaptureRequest.CONTROL_AF_REGIONS in faceRequestKeys,
+                    maximumAfRegions = faceDetectionCharacteristics?.get(
+                        CameraCharacteristics.CONTROL_MAX_REGIONS_AF
+                    ) ?: 0
+                )
                 val faceDetectionAvailable =
                     aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF &&
                     aiFaceSensorBounds != null
@@ -2782,6 +2791,25 @@ class MainActivity : ComponentActivity() {
                 faceAutofocus = false,
                 recentTapFocus = false
             )
+            captureWithAfSnapshot()
+            return
+        }
+        if (!flashMeteredAutofocusSupported) {
+            // CameraX may report focus success when the camera has no AF support.
+            // Do not label that no-op result as a confirmed autofocus lock.
+            latestFlashFocusDiagnostic = FlashFocusPolicy.focusOutcomeLabel(
+                attempted = false,
+                confirmed = false,
+                retried = false,
+                autofocusSupported = false
+            )
+            latestFlashFocusTargetDiagnostic = FlashFocusPolicy.focusTargetDiagnostic(
+                preflightUsed = false,
+                targetAvailable = false,
+                faceAutofocus = false,
+                recentTapFocus = false
+            )
+            toast("Autofocus is not available on this camera. Capturing without the AF preflight.")
             captureWithAfSnapshot()
             return
         }

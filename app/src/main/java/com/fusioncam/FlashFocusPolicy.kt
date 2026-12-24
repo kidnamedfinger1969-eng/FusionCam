@@ -32,6 +32,28 @@ internal object FlashFocusPolicy {
         nowElapsedMs >= lastTapElapsedMs &&
         nowElapsedMs - lastTapElapsedMs <= RECENT_TAP_FOCUS_MAX_AGE_MS
 
+    /**
+     * CameraX can report a successful focus future when AF is not supported.
+     * Require an advertised AF mode and a usable AF metering region before
+     * treating a flash preflight result as a real focus confirmation.
+     */
+    fun supportsMeteredAutofocus(
+        availableAfModes: Set<Int>,
+        hasAfModeRequestKey: Boolean,
+        hasAfRegionsRequestKey: Boolean,
+        maximumAfRegions: Int
+    ): Boolean {
+        if (!hasAfModeRequestKey || !hasAfRegionsRequestKey || maximumAfRegions <= 0) {
+            return false
+        }
+        return availableAfModes.any { mode ->
+            mode == CaptureRequest.CONTROL_AF_MODE_AUTO ||
+                mode == CaptureRequest.CONTROL_AF_MODE_MACRO ||
+                mode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE ||
+                mode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+        }
+    }
+
     fun shouldUseAppliedFaceAf(
         faceRegionApplied: Boolean,
         faceAfSupported: Boolean,
@@ -160,8 +182,10 @@ internal object FlashFocusPolicy {
     fun focusOutcomeLabel(
         attempted: Boolean,
         confirmed: Boolean,
-        retried: Boolean
+        retried: Boolean,
+        autofocusSupported: Boolean = true
     ): String = when {
+        !autofocusSupported -> "AF NOT SUPPORTED"
         !attempted -> "AF PRECHECK NOT USED"
         confirmed && retried -> "AF CONFIRMED AFTER RETRY"
         confirmed -> "AF CONFIRMED"
