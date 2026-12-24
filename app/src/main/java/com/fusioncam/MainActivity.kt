@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var cameraMinimumFocusDistanceDiopters: Float? = null
     @Volatile private var cameraLensFocusDistanceSupported = false
     @Volatile private var flashMeteredAutofocusSupported = false
+    @Volatile private var nightModeAwbLockSupported = false
     @Volatile private var latestCameraLensFocusDistanceDiopters: Float? = null
     @Volatile private var latestCameraLensFocusDistanceAtMs = 0L
     @Volatile private var latestFlashCameraAfDiagnostic = "CAMERA2 AF UNAVAILABLE"
@@ -1014,6 +1015,12 @@ class MainActivity : ComponentActivity() {
                 }.getOrNull()
                 val faceRequestKeys = faceDetectionCharacteristics
                     ?.availableCaptureRequestKeys.orEmpty().toSet()
+                nightModeAwbLockSupported = CameraManualControlSupport.supportsWhiteBalanceLock(
+                    awbLockAvailable = faceDetectionCharacteristics?.get(
+                        CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE
+                    ) == true,
+                    hasAwbLockRequestKey = CaptureRequest.CONTROL_AWB_LOCK in faceRequestKeys
+                )
                 val faceResultKeys = faceDetectionCharacteristics
                     ?.availableCaptureResultKeys.orEmpty().toSet()
                 cameraMinimumFocusDistanceDiopters = faceDetectionCharacteristics
@@ -3600,6 +3607,8 @@ class MainActivity : ComponentActivity() {
             File(cacheDir, "fusioncam-night-$token-${index + 1}.jpg")
         }
         var savedUri: Uri? = null
+        val awbLockRequested = nightModeAwbLockSupported
+        var awbLockApplied = !awbLockRequested
         var sequenceFinishing = false
         var sequenceCompleted = false
         var sequenceTimeout: Runnable? = null
@@ -3713,6 +3722,17 @@ class MainActivity : ComponentActivity() {
                 runCatching {
                     val options = CaptureRequestOptions.Builder()
                         .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+
+                        .apply {
+
+                            if (awbLockRequested) {
+
+                                setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, false)
+
+                            }
+
+                        }
+
                         .build()
                     Camera2CameraControl.from(activeCamera.cameraControl)
                         .addCaptureRequestOptions(options)
@@ -3728,6 +3748,17 @@ class MainActivity : ComponentActivity() {
             val unlockFuture = runCatching {
                 val options = CaptureRequestOptions.Builder()
                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+
+                    .apply {
+
+                        if (awbLockRequested) {
+
+                            setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, false)
+
+                        }
+
+                    }
+
                     .build()
                 Camera2CameraControl.from(activeCamera.cameraControl)
                     .addCaptureRequestOptions(options)
@@ -3893,6 +3924,11 @@ class MainActivity : ComponentActivity() {
                                     mainHandler.post {
                                         if (sequenceFinishing || sequenceCompleted) {
                                             frames[0].delete()
+                                        } else if (copied && !awbLockApplied) {
+                                            finishSequence(
+                                                false,
+                                                "Auto white balance lock was not confirmed; the centre photo was kept to avoid colour-shifted Night Mode fusion."
+                                            )
                                         } else if (copied) {
                                             captureNextFrame(1)
                                         } else {
@@ -3926,6 +3962,17 @@ class MainActivity : ComponentActivity() {
             val lockFuture = try {
                 val options = CaptureRequestOptions.Builder()
                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
+
+                    .apply {
+
+                        if (awbLockRequested) {
+
+                            setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, true)
+
+                        }
+
+                    }
+
                     .build()
                 Camera2CameraControl.from(activeCamera.cameraControl)
                     .addCaptureRequestOptions(options)
@@ -3933,16 +3980,30 @@ class MainActivity : ComponentActivity() {
                 null
             }
             if (lockFuture == null) {
-                // AE locking is optional; saved EXIF is still checked before fusion.
+                // A supported AWB lock is required for multi-frame fusion; without
+                // confirmation the centre JPEG remains the safe fallback.
+                awbLockApplied = !awbLockRequested
                 captureCentreFrame()
             } else {
                 lockFuture.addListener({
                     val lockSucceeded = runCatching { lockFuture.get() }.isSuccess
+                    awbLockApplied = !awbLockRequested || lockSucceeded
                     if (sequenceFinishing || sequenceCompleted) {
                         if (lockSucceeded) {
                             runCatching {
                                 val unlock = CaptureRequestOptions.Builder()
                                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+
+                                    .apply {
+
+                                        if (awbLockRequested) {
+
+                                            setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, false)
+
+                                        }
+
+                                    }
+
                                     .build()
                                 Camera2CameraControl.from(activeCamera.cameraControl)
                                     .addCaptureRequestOptions(unlock)
