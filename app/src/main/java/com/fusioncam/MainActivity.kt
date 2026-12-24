@@ -3722,17 +3722,11 @@ class MainActivity : ComponentActivity() {
                 runCatching {
                     val options = CaptureRequestOptions.Builder()
                         .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
-
                         .apply {
-
                             if (awbLockRequested) {
-
                                 setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, false)
-
                             }
-
                         }
-
                         .build()
                     Camera2CameraControl.from(activeCamera.cameraControl)
                         .addCaptureRequestOptions(options)
@@ -3748,17 +3742,11 @@ class MainActivity : ComponentActivity() {
             val unlockFuture = runCatching {
                 val options = CaptureRequestOptions.Builder()
                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
-
                     .apply {
-
                         if (awbLockRequested) {
-
                             setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, false)
-
                         }
-
                     }
-
                     .build()
                 Camera2CameraControl.from(activeCamera.cameraControl)
                     .addCaptureRequestOptions(options)
@@ -3962,17 +3950,11 @@ class MainActivity : ComponentActivity() {
             val lockFuture = try {
                 val options = CaptureRequestOptions.Builder()
                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
-
                     .apply {
-
                         if (awbLockRequested) {
-
                             setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, true)
-
                         }
-
                     }
-
                     .build()
                 Camera2CameraControl.from(activeCamera.cameraControl)
                     .addCaptureRequestOptions(options)
@@ -3989,21 +3971,15 @@ class MainActivity : ComponentActivity() {
                     val lockSucceeded = runCatching { lockFuture.get() }.isSuccess
                     awbLockApplied = !awbLockRequested || lockSucceeded
                     if (sequenceFinishing || sequenceCompleted) {
-                        if (lockSucceeded) {
+                        if (lockSucceeded || awbLockRequested) {
                             runCatching {
                                 val unlock = CaptureRequestOptions.Builder()
                                     .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
-
                                     .apply {
-
                                         if (awbLockRequested) {
-
                                             setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, false)
-
                                         }
-
                                     }
-
                                     .build()
                                 Camera2CameraControl.from(activeCamera.cameraControl)
                                     .addCaptureRequestOptions(unlock)
