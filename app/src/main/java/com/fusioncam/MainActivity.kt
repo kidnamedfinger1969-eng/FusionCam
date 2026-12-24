@@ -2802,7 +2802,7 @@ class MainActivity : ComponentActivity() {
                 attempted = false,
                 confirmed = false,
                 retried = false,
-                autofocusSupported = false
+                meteredAutofocusSupported = false
             )
             latestFlashFocusTargetDiagnostic = FlashFocusPolicy.focusTargetDiagnostic(
                 preflightUsed = false,
