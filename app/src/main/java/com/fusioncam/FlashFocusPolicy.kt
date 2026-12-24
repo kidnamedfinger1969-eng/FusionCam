@@ -99,6 +99,45 @@ internal object FlashFocusPolicy {
         afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE &&
             stateAgeMs in 0L..MAX_AF_STATE_AGE_MS && isAfConverged(afState)
     
+    /**
+     * Determine whether the latest reported lens position is close to the
+     * advertised minimum focus distance (the nearest focusing limit).
+     * Camera2 focus distances are diopters; missing, stale, or malformed
+     * metadata must never be interpreted as a close-subject warning.
+     */
+    fun isNearCloseFocusLimit(
+        focusDistanceDiopters: Float?,
+        minimumFocusDistanceDiopters: Float?,
+        stateAgeMs: Long
+    ): Boolean {
+        if (stateAgeMs !in 0L..MAX_AF_STATE_AGE_MS) return false
+        val current = focusDistanceDiopters ?: return false
+        val minimum = minimumFocusDistanceDiopters ?: return false
+        if (!current.isFinite() || !minimum.isFinite() ||
+            current < 0f || minimum <= 0f || current > minimum * 1.10f
+        ) return false
+        return current / minimum >= 0.90f
+    }
+
+    /** Read-only lens-position summary for the saved flash-photo report. */
+    fun lensFocusDistanceDiagnostic(
+        focusDistanceDiopters: Float?,
+        minimumFocusDistanceDiopters: Float?,
+        stateAgeMs: Long
+    ): String {
+        if (stateAgeMs !in 0L..MAX_AF_STATE_AGE_MS) return "LENS FOCUS POSITION UNAVAILABLE"
+        val current = focusDistanceDiopters ?: return "LENS FOCUS POSITION UNAVAILABLE"
+        val minimum = minimumFocusDistanceDiopters ?: return "LENS FOCUS POSITION UNAVAILABLE"
+        if (!current.isFinite() || !minimum.isFinite() ||
+            current < 0f || minimum <= 0f || current > minimum * 1.10f
+        ) return "LENS FOCUS POSITION UNAVAILABLE"
+        return when {
+            current / minimum >= 0.90f -> "LENS NEAR CLOSE-FOCUS LIMIT"
+            current / minimum >= 0.75f -> "LENS APPROACHING CLOSE-FOCUS LIMIT"
+            else -> "LENS FOCUS RANGE OK"
+        }
+    }
+
     /** Describe which preview region supplied the flash-photo AF target. */
     fun focusTargetDiagnostic(
         preflightUsed: Boolean,

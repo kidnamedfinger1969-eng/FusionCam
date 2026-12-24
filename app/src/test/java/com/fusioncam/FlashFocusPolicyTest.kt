@@ -281,6 +281,80 @@ class FlashFocusPolicyTest {
 
     
     @Test
+    fun closeFocusLimitRequiresFreshValidLensPositionMetadata() {
+        assertTrue(
+            FlashFocusPolicy.isNearCloseFocusLimit(
+                focusDistanceDiopters = 4.7f,
+                minimumFocusDistanceDiopters = 5.0f,
+                stateAgeMs = 100L
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.isNearCloseFocusLimit(
+                focusDistanceDiopters = 4.0f,
+                minimumFocusDistanceDiopters = 5.0f,
+                stateAgeMs = 100L
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.isNearCloseFocusLimit(
+                focusDistanceDiopters = 4.9f,
+                minimumFocusDistanceDiopters = 5.0f,
+                stateAgeMs = FlashFocusPolicy.MAX_AF_STATE_AGE_MS + 1L
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.isNearCloseFocusLimit(
+                focusDistanceDiopters = Float.NaN,
+                minimumFocusDistanceDiopters = 5.0f,
+                stateAgeMs = 100L
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.isNearCloseFocusLimit(
+                focusDistanceDiopters = 4.9f,
+                minimumFocusDistanceDiopters = 0f,
+                stateAgeMs = 100L
+            )
+        )
+        assertFalse(
+            FlashFocusPolicy.isNearCloseFocusLimit(
+                focusDistanceDiopters = 6.0f,
+                minimumFocusDistanceDiopters = 5.0f,
+                stateAgeMs = 100L
+            )
+        )
+    }
+
+    @Test
+    fun lensFocusDiagnosticDistinguishesNearLimitApproachAndNormalRange() {
+        assertEquals(
+            "LENS NEAR CLOSE-FOCUS LIMIT",
+            FlashFocusPolicy.lensFocusDistanceDiagnostic(4.7f, 5.0f, 100L)
+        )
+        assertEquals(
+            "LENS APPROACHING CLOSE-FOCUS LIMIT",
+            FlashFocusPolicy.lensFocusDistanceDiagnostic(4.0f, 5.0f, 100L)
+        )
+        assertEquals(
+            "LENS FOCUS RANGE OK",
+            FlashFocusPolicy.lensFocusDistanceDiagnostic(2.0f, 5.0f, 100L)
+        )
+        assertEquals(
+            "LENS FOCUS POSITION UNAVAILABLE",
+            FlashFocusPolicy.lensFocusDistanceDiagnostic(4.9f, 5.0f, 501L)
+        )
+        assertEquals(
+            "LENS FOCUS POSITION UNAVAILABLE",
+            FlashFocusPolicy.lensFocusDistanceDiagnostic(null, 5.0f, 100L)
+        )
+        assertEquals(
+            "LENS FOCUS POSITION UNAVAILABLE",
+            FlashFocusPolicy.lensFocusDistanceDiagnostic(4.9f, 0f, 100L)
+        )
+    }
+
+    @Test
     fun flashFocusTargetDiagnosticIdentifiesFaceTapCenterAndFallbackPaths() {
         assertEquals(
             "NOT USED",

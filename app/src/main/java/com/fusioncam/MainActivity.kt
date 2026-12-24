@@ -124,7 +124,12 @@ class MainActivity : ComponentActivity() {
     @Volatile private var latestCameraAfState: Int? = null
     @Volatile private var latestCameraAfMode: Int? = null
     @Volatile private var latestCameraAfStateAtMs = 0L
+    @Volatile private var cameraMinimumFocusDistanceDiopters: Float? = null
+    @Volatile private var cameraLensFocusDistanceSupported = false
+    @Volatile private var latestCameraLensFocusDistanceDiopters: Float? = null
+    @Volatile private var latestCameraLensFocusDistanceAtMs = 0L
     @Volatile private var latestFlashCameraAfDiagnostic = "CAMERA2 AF UNAVAILABLE"
+    @Volatile private var latestFlashLensFocusDiagnostic = "LENS FOCUS POSITION UNAVAILABLE"
     @Volatile private var aiUserFocusOverrideUntilMs = 0L
     private var aiFaceSensorBounds: FaceSensorBounds? = null
     private var appliedAiFaceMeteringRegion: FaceMeteringRegion? = null
@@ -1010,6 +1015,14 @@ class MainActivity : ComponentActivity() {
                     ?.availableCaptureRequestKeys.orEmpty().toSet()
                 val faceResultKeys = faceDetectionCharacteristics
                     ?.availableCaptureResultKeys.orEmpty().toSet()
+                cameraMinimumFocusDistanceDiopters = faceDetectionCharacteristics
+                    ?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+                    ?.takeIf { it.isFinite() && it > 0f }
+                cameraLensFocusDistanceSupported =
+                    cameraMinimumFocusDistanceDiopters != null &&
+                    CaptureResult.LENS_FOCUS_DISTANCE in faceResultKeys
+                latestCameraLensFocusDistanceDiopters = null
+                latestCameraLensFocusDistanceAtMs = 0L
                 aiFaceDetectionMode = faceDetectionCharacteristics?.let { characteristics ->
                     OfflineFaceDetectionSupport.selectMode(
                         availableModes = characteristics.get(
@@ -1089,10 +1102,19 @@ class MainActivity : ComponentActivity() {
                                 latestCameraAfState = result.get(CaptureResult.CONTROL_AF_STATE)
                                 latestCameraAfMode = result.get(CaptureResult.CONTROL_AF_MODE)
                                 latestCameraAfStateAtMs = SystemClock.elapsedRealtime()
+                                val lensFocusDistance = if (cameraLensFocusDistanceSupported) {
+                                    result.get(CaptureResult.LENS_FOCUS_DISTANCE)
+                                        ?.takeIf { it.isFinite() && it >= 0f }
+                                } else null
+                                latestCameraLensFocusDistanceDiopters = lensFocusDistance
+                                latestCameraLensFocusDistanceAtMs =
+                                    if (lensFocusDistance != null) SystemClock.elapsedRealtime() else 0L
                             } else {
                                 latestCameraAfState = null
                                 latestCameraAfMode = null
                                 latestCameraAfStateAtMs = 0L
+                                latestCameraLensFocusDistanceDiopters = null
+                                latestCameraLensFocusDistanceAtMs = 0L
                             }
                             val detectedFaces = if (
                                 aiFaceDetectionMode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF &&
@@ -1641,6 +1663,8 @@ class MainActivity : ComponentActivity() {
         latestCameraAfState = null
         latestCameraAfMode = null
         latestCameraAfStateAtMs = 0L
+        latestCameraLensFocusDistanceDiopters = null
+        latestCameraLensFocusDistanceAtMs = 0L
         aiUserFocusOverrideUntilMs = 0L
         aiFaceMeteringResumeRunnable?.let(mainHandler::removeCallbacks)
         aiFaceMeteringResumeRunnable = null
@@ -2664,7 +2688,23 @@ class MainActivity : ComponentActivity() {
                     ) captureAction() else photoCaptureInProgress = false
                 }, FlashFocusPolicy.POST_FOCUS_SETTLE_MS)
             } else {
-                toast("Focus still could not be confirmed after retry. Hold steady or move closer; capturing anyway.")
+                val focusPositionAgeMs = if (latestCameraLensFocusDistanceAtMs > 0L) {
+                    SystemClock.elapsedRealtime() - latestCameraLensFocusDistanceAtMs
+                } else {
+                    Long.MAX_VALUE
+                }
+                val nearCloseLimit = FlashFocusPolicy.isNearCloseFocusLimit(
+                    latestCameraLensFocusDistanceDiopters,
+                    cameraMinimumFocusDistanceDiopters,
+                    focusPositionAgeMs
+                )
+                toast(
+                    if (nearCloseLimit) {
+                        "Focus was not confirmed near the lens's close-focus limit. Move the subject slightly farther away; capturing anyway."
+                    } else {
+                        "Focus still could not be confirmed after retry. Hold steady or move closer; capturing anyway."
+                    }
+                )
                 captureAction()
             }
         }
@@ -2713,6 +2753,16 @@ class MainActivity : ComponentActivity() {
             latestFlashCameraAfDiagnostic = FlashFocusPolicy.cameraAfStateDiagnostic(
                 latestCameraAfState,
                 stateAgeMs
+            )
+            val lensFocusAgeMs = if (latestCameraLensFocusDistanceAtMs > 0L) {
+                now - latestCameraLensFocusDistanceAtMs
+            } else {
+                Long.MAX_VALUE
+            }
+            latestFlashLensFocusDiagnostic = FlashFocusPolicy.lensFocusDistanceDiagnostic(
+                latestCameraLensFocusDistanceDiopters,
+                cameraMinimumFocusDistanceDiopters,
+                lensFocusAgeMs
             )
             captureAction()
         }
@@ -3177,6 +3227,7 @@ class MainActivity : ComponentActivity() {
                         val flashFocusDiagnostic = latestFlashFocusDiagnostic
                         val flashFocusTargetDiagnostic = latestFlashFocusTargetDiagnostic
                         val flashCameraAfDiagnostic = latestFlashCameraAfDiagnostic
+                        val flashLensFocusDiagnostic = latestFlashLensFocusDiagnostic
                         val resolver = contentResolver
                         val processingCache = cacheDir
                         // Snapshot the user's setting for this exposure; a later UI change
@@ -3199,8 +3250,8 @@ class MainActivity : ComponentActivity() {
                                             savedUri?.let { StillCaptureExposure.fromUri(resolver, it) }
                                         }
                                         val exposureReport = stillExposure?.format() ?: "STILL EXPOSURE METADATA NOT REPORTED"
-                                        "$exposureReport · $flashFocusDiagnostic · TARGET $flashFocusTargetDiagnostic · $flashCameraAfDiagnostic"
-                                    }.getOrDefault("STILL EXPOSURE METADATA UNAVAILABLE · $flashFocusDiagnostic · TARGET $flashFocusTargetDiagnostic · $flashCameraAfDiagnostic")
+                                        "$exposureReport · $flashFocusDiagnostic · TARGET $flashFocusTargetDiagnostic · $flashCameraAfDiagnostic · $flashLensFocusDiagnostic"
+                                    }.getOrDefault("STILL EXPOSURE METADATA UNAVAILABLE · $flashFocusDiagnostic · TARGET $flashFocusTargetDiagnostic · $flashCameraAfDiagnostic · $flashLensFocusDiagnostic")
                                 } else null
                                 val enhanced = if (preserveCameraProcessedOutput || preserveUltraHdrGainMap) {
                                     false
