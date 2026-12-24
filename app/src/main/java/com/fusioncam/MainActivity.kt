@@ -3394,7 +3394,6 @@ class MainActivity : ComponentActivity() {
             File(cacheDir, "fusioncam-night-$token-${index + 1}.jpg")
         }
         var savedUri: Uri? = null
-        var aeLockApplied = false
         var sequenceFinishing = false
         var sequenceCompleted = false
         var sequenceTimeout: Runnable? = null
@@ -3476,67 +3475,98 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        fun releaseCaptureControls(shouldFuse: Boolean, failureMessage: String?) {
-            fun restoreExposureAndContinue() {
-                val restoreFuture = runCatching {
-                    activeCamera.cameraControl.setExposureCompensationIndex(
-                        cameraExposureCompensationIndex(activeCamera, exposureIndex)
-                    )
-                }.getOrNull()
-                if (restoreFuture != null) {
-                    restoreFuture.addListener({
-                        runCatching { restoreFuture.get() }
-                        nightModeCaptureActive = false
-                        if (::exposureSeekBar.isInitialized) exposureSeekBar.isEnabled = exposureControlWasEnabled
-                        if (::advancedPhotoButton.isInitialized) advancedPhotoButton.isEnabled = advancedButtonWasEnabled
-                        if (::aiDirectorButton.isInitialized) aiDirectorButton.isEnabled = directorButtonWasEnabled
-                        if (camera === activeCamera && aiDirectorEnabled && !proCameraActive) {
-                            updateAiFaceMetering(
-                                latestDetectedAiFaceRegion,
-                                cameraStartRequestId,
-                                aiAnalysisGeneration
-                            )
-                        }
-                        updateAiDirectorUi()
-                        queueProcessing(shouldFuse, failureMessage)
-                    }, ContextCompat.getMainExecutor(this))
-                } else {
-                    nightModeCaptureActive = false
-                    if (::exposureSeekBar.isInitialized) exposureSeekBar.isEnabled = exposureControlWasEnabled
-                    if (::advancedPhotoButton.isInitialized) advancedPhotoButton.isEnabled = advancedButtonWasEnabled
-                    if (::aiDirectorButton.isInitialized) aiDirectorButton.isEnabled = directorButtonWasEnabled
-                    if (camera === activeCamera && aiDirectorEnabled && !proCameraActive) {
-                        updateAiFaceMetering(
-                            latestDetectedAiFaceRegion,
-                            cameraStartRequestId,
-                            aiAnalysisGeneration
-                        )
-                    }
-                    updateAiDirectorUi()
-                    queueProcessing(shouldFuse, failureMessage)
-                }
-            }
+        var controlReleaseCompleted = false
+        var controlReleaseTimeout: Runnable? = null
 
-            if (aeLockApplied) {
-                val unlockFuture = runCatching {
+        fun finishControlRelease(shouldFuse: Boolean, failureMessage: String?) {
+            if (controlReleaseCompleted) return
+            controlReleaseCompleted = true
+            controlReleaseTimeout?.let(mainHandler::removeCallbacks)
+            controlReleaseTimeout = null
+            nightModeCaptureActive = false
+            if (::exposureSeekBar.isInitialized) exposureSeekBar.isEnabled = exposureControlWasEnabled
+            if (::advancedPhotoButton.isInitialized) advancedPhotoButton.isEnabled = advancedButtonWasEnabled
+            if (::aiDirectorButton.isInitialized) aiDirectorButton.isEnabled = directorButtonWasEnabled
+            if (camera === activeCamera && aiDirectorEnabled && !proCameraActive) {
+                updateAiFaceMetering(
+                    latestDetectedAiFaceRegion,
+                    cameraStartRequestId,
+                    aiAnalysisGeneration
+                )
+            }
+            updateAiDirectorUi()
+            queueProcessing(shouldFuse, failureMessage)
+        }
+
+        fun releaseCaptureControls(shouldFuse: Boolean, failureMessage: String?) {
+            controlReleaseTimeout?.let(mainHandler::removeCallbacks)
+            val timeout = Runnable {
+                controlReleaseTimeout = null
+                // A final best-effort unlock is issued, but we do not wait
+                // forever on a camera HAL that has stopped completing futures.
+                runCatching {
                     val options = CaptureRequestOptions.Builder()
                         .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
                         .build()
                     Camera2CameraControl.from(activeCamera.cameraControl)
                         .addCaptureRequestOptions(options)
-                }.getOrNull()
-                if (unlockFuture != null) {
-                    unlockFuture.addListener({
-                        runCatching { unlockFuture.get() }
-                        aeLockApplied = false
-                        restoreExposureAndContinue()
-                    }, ContextCompat.getMainExecutor(this))
-                } else {
-                    aeLockApplied = false
-                    restoreExposureAndContinue()
                 }
-            } else {
+                finishControlRelease(
+                    false,
+                    "Camera control cleanup timed out; the original centre photo was kept."
+                )
+            }
+            controlReleaseTimeout = timeout
+            mainHandler.postDelayed(timeout, 4_000L)
+
+            val unlockFuture = runCatching {
+                val options = CaptureRequestOptions.Builder()
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+                    .build()
+                Camera2CameraControl.from(activeCamera.cameraControl)
+                    .addCaptureRequestOptions(options)
+            }.getOrNull()
+
+            fun restoreExposureAndContinue() {
+                if (controlReleaseCompleted) return
+                val restoreFuture = runCatching {
+                    activeCamera.cameraControl.setExposureCompensationIndex(
+                        cameraExposureCompensationIndex(activeCamera, exposureIndex)
+                    )
+                }.getOrNull()
+                if (restoreFuture == null) {
+                    finishControlRelease(
+                        false,
+                        "Could not restore the camera exposure after Night Mode; the original photo was kept."
+                    )
+                    return
+                }
+                restoreFuture.addListener({
+                    if (controlReleaseCompleted) return@addListener
+                    val restored = runCatching { restoreFuture.get() }.isSuccess
+                    finishControlRelease(
+                        shouldFuse && restored,
+                        if (restored) failureMessage else
+                            "Could not restore the camera exposure after Night Mode; the original photo was kept."
+                    )
+                }, ContextCompat.getMainExecutor(this))
+            }
+
+            if (unlockFuture == null) {
                 restoreExposureAndContinue()
+            } else {
+                unlockFuture.addListener({
+                    if (controlReleaseCompleted) return@addListener
+                    val unlocked = runCatching { unlockFuture.get() }.isSuccess
+                    if (!unlocked) {
+                        finishControlRelease(
+                            false,
+                            "Could not release camera AE lock after Night Mode; the original photo was kept."
+                        )
+                    } else {
+                        restoreExposureAndContinue()
+                    }
+                }, ContextCompat.getMainExecutor(this))
             }
         }
 
@@ -3595,7 +3625,13 @@ class MainActivity : ComponentActivity() {
                             if (!frames[position].isFile || frames[position].length() <= 0L) {
                                 finishSequence(false, "Night Mode frame was empty; the centre photo was preserved.")
                             } else {
-                                mainHandler.post { captureNextFrame(position + 1) }
+                                mainHandler.post {
+                                    if (sequenceFinishing || sequenceCompleted) {
+                                        frames[position].delete()
+                                    } else {
+                                        captureNextFrame(position + 1)
+                                    }
+                                }
                             }
                         }
 
@@ -3649,7 +3685,11 @@ class MainActivity : ComponentActivity() {
                                         false
                                     }
                                     mainHandler.post {
-                                        if (copied) captureNextFrame(1) else {
+                                        if (sequenceFinishing || sequenceCompleted) {
+                                            frames[0].delete()
+                                        } else if (copied) {
+                                            captureNextFrame(1)
+                                        } else {
                                             finishSequence(false, "Could not stage the centre photo; original was preserved.")
                                         }
                                     }
@@ -3704,7 +3744,6 @@ class MainActivity : ComponentActivity() {
                         }
                         return@addListener
                     }
-                    aeLockApplied = lockSucceeded
                     captureCentreFrame()
                 }, ContextCompat.getMainExecutor(this))
             }
