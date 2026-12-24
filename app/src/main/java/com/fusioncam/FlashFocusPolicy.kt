@@ -102,7 +102,9 @@ internal object FlashFocusPolicy {
     /**
      * Determine whether the latest reported lens position is close to the
      * advertised minimum focus distance (the nearest focusing limit).
-     * Camera2 focus distances are diopters; missing, stale, or malformed
+     * On calibrated devices these values are diopters; on uncalibrated
+     * devices they still run from far focus (zero) toward the nearest limit,
+     * but are not physical distance measurements. Missing, stale, or malformed
      * metadata must never be interpreted as a close-subject warning.
      */
     fun isNearCloseFocusLimit(
@@ -134,7 +136,7 @@ internal object FlashFocusPolicy {
         return when {
             current / minimum >= 0.90f -> "LENS NEAR CLOSE-FOCUS LIMIT"
             current / minimum >= 0.75f -> "LENS APPROACHING CLOSE-FOCUS LIMIT"
-            else -> "LENS FOCUS RANGE OK"
+            else -> "LENS POSITION NOT NEAR LIMIT"
         }
     }
 

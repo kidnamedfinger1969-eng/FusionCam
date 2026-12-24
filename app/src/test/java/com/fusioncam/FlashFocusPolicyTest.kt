@@ -337,7 +337,7 @@ class FlashFocusPolicyTest {
             FlashFocusPolicy.lensFocusDistanceDiagnostic(4.0f, 5.0f, 100L)
         )
         assertEquals(
-            "LENS FOCUS RANGE OK",
+            "LENS POSITION NOT NEAR LIMIT",
             FlashFocusPolicy.lensFocusDistanceDiagnostic(2.0f, 5.0f, 100L)
         )
         assertEquals(

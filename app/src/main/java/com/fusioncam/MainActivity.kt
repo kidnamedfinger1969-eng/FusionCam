@@ -2702,7 +2702,7 @@ class MainActivity : ComponentActivity() {
                     if (nearCloseLimit) {
                         "Focus was not confirmed near the lens's close-focus limit. Move the subject slightly farther away; capturing anyway."
                     } else {
-                        "Focus still could not be confirmed after retry. Hold steady or move closer; capturing anyway."
+                        "Focus still could not be confirmed after retry. Hold steady and tap your subject to focus; capturing anyway."
                     }
                 )
                 captureAction()
