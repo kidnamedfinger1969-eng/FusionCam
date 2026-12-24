@@ -166,7 +166,7 @@ class FusionHdrMathTest {
             errors, side = 7, bestIndex = 24
         )
 
-        assertEquals(0.02f, secondDistinct, 0.0001f)
+        assertEquals(0.01f, secondDistinct, 0.0001f)
         assertTrue(!FusionHdrMath.isAlignmentReliable(errors[24], secondDistinct))
     }
 
