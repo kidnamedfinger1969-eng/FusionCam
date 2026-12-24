@@ -70,6 +70,12 @@ internal object NightModeFrameProcessor {
             val referenceOrientation = readOrientation(frames.first())
             if (frames.drop(1).any { readOrientation(it) != referenceOrientation }) return false
 
+            val actualExposures = ArrayList<StillCaptureExposure>(frames.size)
+            for (frame in frames) {
+                actualExposures += StillCaptureExposure.fromFile(frame) ?: return false
+            }
+            if (!NightModeExposurePolicy.areConsistent(actualExposures)) return false
+
             frames.forEach { frame ->
                 val thumbnail = decodeThumbnailLuma(frame) ?: return false
                 thumbnails += thumbnail
