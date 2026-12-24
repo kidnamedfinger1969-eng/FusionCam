@@ -1,5 +1,8 @@
 # FusionCam
 
+## What's new
+- **Adaptive low-light flash autofocus timing (development):** for regular rear-camera flash photos, the offline scene meter extends the AF convergence window from 2.2 s to 2.8 s only in dark, mostly static scenes. Moving/bright scenes retain the normal window. This does not enable the LED focus lamp; physical Galaxy A54 validation is still required.
+
 FusionCam is a native Android camera app built with Kotlin, CameraX, and an isolated Camera2 still-RAW path.
 
 ## Offline and privacy architecture
