@@ -12,6 +12,8 @@ internal object FlashFocusAssistPolicy {
     const val TORCH_ENABLE_TIMEOUT_MS = 350L
     const val STABILIZATION_MS = 120L
     const val MAX_ILLUMINATION_MS = 900L
+    const val TORCH_DISABLE_TIMEOUT_MS = 300L
+    const val TORCH_OFF_SETTLE_MS = 90L
 
     private const val MAX_DARK_SCENE_LUMINANCE = 65.0
     private const val MAX_STATIC_SCENE_MOTION = 0.22
