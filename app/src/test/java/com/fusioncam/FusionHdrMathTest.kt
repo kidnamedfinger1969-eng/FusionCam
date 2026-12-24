@@ -46,6 +46,16 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun abortsAdditionalHdrFramesOnlyForFreshStrongMotion() {
+        assertTrue(FusionHdrMath.shouldAbortBracketForMotion(0.62, 400L))
+        assertTrue(!FusionHdrMath.shouldAbortBracketForMotion(0.30, 400L))
+        assertTrue(!FusionHdrMath.shouldAbortBracketForMotion(0.62, 1_500L))
+        assertTrue(!FusionHdrMath.shouldAbortBracketForMotion(null, 400L))
+        assertTrue(!FusionHdrMath.shouldAbortBracketForMotion(Double.NaN, 400L))
+        assertTrue(!FusionHdrMath.shouldAbortBracketForMotion(0.62, -1L))
+    }
+
+    @Test
     fun invalidHdrSceneFractionsFallBackToConservativeBracket() {
         assertEquals(1f, FusionHdrMath.recommendedBracketOffsetEv(Double.NaN, 0.5), 0f)
         assertEquals(1f, FusionHdrMath.recommendedBracketOffsetEv(0.5, Double.POSITIVE_INFINITY), 0f)
