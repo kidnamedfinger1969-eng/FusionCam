@@ -78,6 +78,15 @@ class FlashFocusPolicyTest {
     }
 
     @Test
+    fun unsuccessfulFlashFocusGetsOnlyOneRetryWhileCameraRequestIsActive() {
+        assertEquals(1_200L, FlashFocusPolicy.FOCUS_RETRY_TIMEOUT_MS)
+        assertTrue(FlashFocusPolicy.shouldRetryUnsuccessfulFocus(1, true, true))
+        assertFalse(FlashFocusPolicy.shouldRetryUnsuccessfulFocus(2, true, true))
+        assertFalse(FlashFocusPolicy.shouldRetryUnsuccessfulFocus(1, false, true))
+        assertFalse(FlashFocusPolicy.shouldRetryUnsuccessfulFocus(1, true, false))
+    }
+
+    @Test
     fun onlyFocusedAfStatesCountAsConverged() {
         assertTrue(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED))
         assertTrue(FlashFocusPolicy.isAfConverged(CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED))
