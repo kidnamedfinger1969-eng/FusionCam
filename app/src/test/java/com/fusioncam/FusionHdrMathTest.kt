@@ -102,6 +102,20 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun pixelFusionKeepsCentreColourWhenAlternateFrameIsAChromaticGhost() {
+        val centre = 0xff808080.toInt()
+        val movingOrange = 0xffc8503c.toInt()
+        val result = FusionHdrMath.fusePixelWithNormalization(
+            centre, movingOrange, centre, 1.2f, 1f
+        )
+        val red = (result ushr 16) and 0xff
+        val green = (result ushr 8) and 0xff
+        val blue = result and 0xff
+        assertTrue(kotlin.math.abs(red - green) <= 4)
+        assertTrue(kotlin.math.abs(green - blue) <= 4)
+    }
+
+    @Test
     fun rejectsMovingColourWithSimilarExposureNormalizedBrightness() {
         val centre = 0xff808080.toInt()
         val movingOrange = 0xffc8503c.toInt()
