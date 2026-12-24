@@ -2591,7 +2591,11 @@ class MainActivity : ComponentActivity() {
             recentTapFocus = useRecentTap
         )
         val focusId = ++focusRequestId
-        val focusTimeoutMs = FlashFocusPolicy.focusTimeoutMs(latestAiSceneReading)
+        val sceneReadingAgeMs = SystemClock.elapsedRealtime() - latestAiSceneReadingAtMs
+        val focusTimeoutMs = FlashFocusPolicy.focusTimeoutMs(
+            latestAiSceneReading,
+            readingAgeMs = sceneReadingAgeMs
+        )
         if (faceAfAlreadyActive) {
             waitForAppliedFaceAutofocus(activeCamera, focusId, focusTimeoutMs, captureAction)
             return
