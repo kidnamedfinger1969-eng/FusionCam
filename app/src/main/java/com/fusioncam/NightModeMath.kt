@@ -104,10 +104,10 @@ internal object NightModeMath {
             LUMA_NOISE_SCALE * sqrt(max(referenceLuma, candidateLuma))
         if (lumaDifference > lumaThreshold) return false
 
-        // Chroma ratios are unstable in near-black pixels and at clipped values.
-        if (minOf(referenceLuma, candidateLuma) < MIN_CHROMA_CHECK_LUMA ||
-            hasClippedChannel(reference) || hasClippedChannel(candidate)
-        ) return true
+        // Chroma ratios are unstable in near-black pixels. Keep checking
+        // saturated channels: a bright red/blue moving object can have almost
+        // the same luminance as a neutral reference pixel.
+        if (minOf(referenceLuma, candidateLuma) < MIN_CHROMA_CHECK_LUMA) return true
 
         val safeReferenceLuma = referenceLuma.coerceAtLeast(MIN_CHROMA_CHECK_LUMA)
         val safeCandidateLuma = candidateLuma.coerceAtLeast(MIN_CHROMA_CHECK_LUMA)
@@ -118,11 +118,6 @@ internal object NightModeMath {
             ) / 3f
         return chromaDistance <= CHROMA_DISTANCE_THRESHOLD
     }
-
-    private fun hasClippedChannel(pixel: Int): Boolean =
-        component(pixel, 16) <= 2 || component(pixel, 16) >= 253 ||
-            component(pixel, 8) <= 2 || component(pixel, 8) >= 253 ||
-            component(pixel, 0) <= 2 || component(pixel, 0) >= 253
 
     private fun linearLuminance(red: Float, green: Float, blue: Float): Float =
         red * 0.2126f + green * 0.7152f + blue * 0.0722f

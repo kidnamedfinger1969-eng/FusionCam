@@ -27,6 +27,13 @@ class NightModeMathTest {
     }
 
     @Test
+    fun rejectsSaturatedMovingColoursWithNearlyNeutralLuminance() {
+        val neutral = 0xff808080.toInt()
+        assertFalse(NightModeMath.isCompatibleForTest(neutral, 0xffff0000.toInt()))
+        assertFalse(NightModeMath.isCompatibleForTest(neutral, 0xff0000ff.toInt()))
+    }
+
+    @Test
     fun rejectsLargeLuminanceOutliers() {
         assertFalse(
             NightModeMath.isCompatibleForTest(
