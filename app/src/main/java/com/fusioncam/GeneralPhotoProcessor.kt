@@ -27,6 +27,10 @@ internal object GeneralPhotoProcessor {
     private const val CHROMA_SIMILARITY_THRESHOLD = 22f
     private const val SHARPEN_THRESHOLD = 3.5f
     private const val MAX_SHARPEN_AMOUNT = 0.18f
+    private const val LUMA_DENOISE_SIMILARITY_THRESHOLD = 12f
+    private const val LUMA_DENOISE_MIN_NEIGHBOURS = 3
+    private const val LUMA_DENOISE_BASE_BLEND = 0.06f
+    private const val LUMA_DENOISE_SHADOW_BOOST = 0.16f
 
     private val preservedExifTags = arrayOf(
         ExifInterface.TAG_ORIENTATION,
@@ -223,6 +227,61 @@ internal object GeneralPhotoProcessor {
         below: Int
     ): Int = enhancePixel(center, left, right, above, below)
 
+    internal fun denoiseLuminanceForTest(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
+        below: Int
+    ): Float = denoiseLuminance(
+        luminanceOf(center),
+        luminanceOf(left),
+        luminanceOf(right),
+        luminanceOf(above),
+        luminanceOf(below)
+    )
+
+    /**
+     * Blend only with neighbours that are close in luminance. Requiring at
+     * least three matching neighbours avoids smoothing across a strong edge;
+     * the blend is a little stronger in shadows, where visible JPEG noise is
+     * usually more distracting. This is a small spatial filter, not detail
+     * reconstruction or a substitute for multi-frame denoising.
+     */
+    private fun denoiseLuminance(
+        centerY: Float,
+        leftY: Float,
+        rightY: Float,
+        aboveY: Float,
+        belowY: Float
+    ): Float {
+        var neighbourSum = 0f
+        var similarNeighbours = 0
+        if (abs(leftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += leftY
+            similarNeighbours++
+        }
+        if (abs(rightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += rightY
+            similarNeighbours++
+        }
+        if (abs(aboveY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += aboveY
+            similarNeighbours++
+        }
+        if (abs(belowY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += belowY
+            similarNeighbours++
+        }
+        if (similarNeighbours < LUMA_DENOISE_MIN_NEIGHBOURS) return centerY
+
+        val localAverage = neighbourSum / similarNeighbours
+        val shadowWeight = (1f - (centerY / 255f).coerceIn(0f, 1f))
+        val blend = LUMA_DENOISE_BASE_BLEND +
+            LUMA_DENOISE_SHADOW_BOOST * shadowWeight
+        return centerY + (localAverage - centerY) * blend
+    }
+
     private fun enhancePixel(
         center: Int,
         left: Int,
@@ -277,13 +336,18 @@ internal object GeneralPhotoProcessor {
         val chromaBlue = (blue - centerY) +
             (chromaBlueSum / similarCount - (blue - centerY)) * blend
 
+        // Denoise the luminance gently in locally consistent areas before
+        // sharpening. Using the denoised value here avoids re-amplifying the
+        // small fluctuations that this spatial filter just reduced.
+        val denoisedY = denoiseLuminance(centerY, leftY, rightY, aboveY, belowY)
+
         // A restrained luma unsharp mask only acts on contrast transitions;
         // low-amplitude changes are left alone to avoid emphasizing fine noise.
         val neighbourAverage = (leftY + rightY + aboveY + belowY) * 0.25f
-        val detail = centerY - neighbourAverage
+        val detail = denoisedY - neighbourAverage
         val sharpenAmount = ((abs(detail) - SHARPEN_THRESHOLD) / 22f)
             .coerceIn(0f, 1f) * MAX_SHARPEN_AMOUNT
-        val sharpenedY = centerY + detail * sharpenAmount
+        val sharpenedY = denoisedY + detail * sharpenAmount
 
         // Very mild toe/contrast shaping. This cannot recreate clipped detail;
         // it only makes the already-rendered JPEG a little less flat.

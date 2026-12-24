@@ -6,6 +6,45 @@ import org.junit.Test
 
 class GeneralPhotoProcessorTest {
     @Test
+    fun adaptiveLuminanceDenoiseReducesLowContrastShadowNoise() {
+        val centre = 0xff242424.toInt()
+        val result = GeneralPhotoProcessor.denoiseLuminanceForTest(
+            centre,
+            0xff1e1e1e.toInt(),
+            0xff212121.toInt(),
+            0xff232323.toInt(),
+            0xff202020.toInt()
+        )
+        val centreY = 36f
+        val neighbourMean = (30f + 33f + 35f + 32f) / 4f
+        assertTrue(kotlin.math.abs(result - neighbourMean) < kotlin.math.abs(centreY - neighbourMean))
+        assertTrue(result < centreY)
+    }
+
+    @Test
+    fun adaptiveLuminanceDenoisePreservesStrongEdges() {
+        val centre = 0xffb4b4b4.toInt()
+        val result = GeneralPhotoProcessor.denoiseLuminanceForTest(
+            centre,
+            0xff3c3c3c.toInt(),
+            0xff414141.toInt(),
+            0xff464646.toInt(),
+            0xffaaaaaa.toInt()
+        )
+        assertEquals(180f, result, 0.001f)
+    }
+
+    @Test
+    fun adaptiveLuminanceDenoiseDoesNotAlterUniformPixels() {
+        val pixel = 0xff303030.toInt()
+        assertEquals(
+            48f,
+            GeneralPhotoProcessor.denoiseLuminanceForTest(pixel, pixel, pixel, pixel, pixel),
+            0.001f
+        )
+    }
+
+    @Test
     fun preservesSelectedJpegQualityAndClampsInvalidValues() {
         assertEquals(100, GeneralPhotoProcessor.normalizeJpegQuality(100))
         assertEquals(95, GeneralPhotoProcessor.normalizeJpegQuality(95))
