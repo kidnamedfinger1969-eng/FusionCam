@@ -171,6 +171,10 @@ class MainActivity : ComponentActivity() {
     private var selectedWhiteBalanceMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
     private var exposureRequestId = 0
     private var pendingVideoStart = false
+    // These track the actual bound use-case configuration; videoCapture can exist
+    // even when the camera is still bound in Photo mode.
+    private var videoCaptureBound = false
+    private var cameraBindingInProgress = false
     // Permission can be granted before the asynchronous CameraX bind completes.
     private var pendingVideoStartAfterCameraReady = false
     private lateinit var modeButton: Button
@@ -277,10 +281,11 @@ class MainActivity : ComponentActivity() {
                 !isFinishing && !isDestroyed
             ) {
                 // CameraX binding is asynchronous; wait for the new use cases.
-                if (camera != null && videoCapture != null) {
+                if (videoMode && camera != null && videoCaptureBound && !cameraBindingInProgress) {
                     captureOrRecord()
                 } else {
                     pendingVideoStartAfterCameraReady = true
+                    if (!cameraBindingInProgress) startCamera()
                 }
             } else if (!isFinishing && !isDestroyed) {
                 toast("Video start cancelled because the camera screen is no longer active or microphone permission was denied.")
@@ -884,7 +889,7 @@ class MainActivity : ComponentActivity() {
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             val cameraReady = if (videoMode) {
-                videoCapture != null || highSpeedController != null
+                videoCaptureBound || highSpeedController != null
             } else imageCapture != null
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
                 hasCameraPermission() && (cameraReady || recording != null)
@@ -895,7 +900,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            val cameraReady = if (videoMode) videoCapture != null else imageCapture != null
+            val cameraReady = if (videoMode) videoCaptureBound else imageCapture != null
             if (event.repeatCount == 0 &&
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
                 hasCameraPermission() &&
@@ -943,6 +948,12 @@ class MainActivity : ComponentActivity() {
         ) return
 
         val requestId = ++cameraStartRequestId
+        cameraBindingInProgress = true
+        videoCaptureBound = false
+        shutterButton.isEnabled = false
+        if (videoMode && ::recordingStatsLabel.isInitialized) {
+            recordingStatsLabel.text = "CAMERA · PREPARING"
+        }
         // A focus callback from the previous camera binding must not repaint
         // the reticle after a lens switch or camera restart.
         focusRequestId++
@@ -962,6 +973,8 @@ class MainActivity : ComponentActivity() {
                 // A provider failure happens before the bind try/catch below.
                 // Clear deferred recording state here as well so a later
                 // unrelated camera restart cannot unexpectedly start video.
+                cameraBindingInProgress = false
+                videoCaptureBound = false
                 pendingVideoStartAfterCameraReady = false
                 toast("Camera initialization failed: ${e.message ?: "provider unavailable"}")
                 return@addListener
@@ -1310,6 +1323,15 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                // videoCapture is constructed for capability inspection in both modes,
+                // but is recording-ready only when the successful binding actually
+                // includes that use case.
+                cameraBindingInProgress = false
+                videoCaptureBound = videoMode && videoCapture != null && !videoQualityBindingUnavailable
+                shutterButton.isEnabled = if (videoMode) videoCaptureBound else true
+                if (videoMode) {
+                    recordingStatsLabel.text = if (videoCaptureBound) "READY · MP4" else "VIDEO NOT READY"
+                }
                 updateAiDirectorUi()
                 if (selectedAdvancedPhotoMode == null || videoMode) restoreSavedWhiteBalance(camera)
                 refreshVideoFrameRateSupport()
@@ -1367,18 +1389,22 @@ class MainActivity : ComponentActivity() {
                 // Start only after CameraX has finished binding the fresh use cases.
                 if (pendingVideoStartAfterCameraReady) {
                     pendingVideoStartAfterCameraReady = false
-                    previewView.post {
+                    // Allow the newly bound camera/encoder surfaces a short settling
+                    // interval before retrying a permission-deferred first recording.
+                    previewView.postDelayed({
                         if (!isFinishing && !isDestroyed &&
                             lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
-                            camera != null && videoCapture != null
+                            videoMode && camera != null && videoCaptureBound && !cameraBindingInProgress
                         ) {
                             captureOrRecord()
                         } else if (!isFinishing && !isDestroyed) {
-                            toast("Video start cancelled because the camera is not ready.")
+                            toast("Video start cancelled because the video camera is not ready.")
                         }
-                    }
+                    }, 350L)
                 }
             } catch (e: Exception) {
+                cameraBindingInProgress = false
+                videoCaptureBound = false
                 pendingVideoStartAfterCameraReady = false
                 // A failed bind may leave some use cases attached. Release the
                 // partial configuration and discard references before a retry.
@@ -2598,6 +2624,12 @@ class MainActivity : ComponentActivity() {
                 permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                 return
             }
+            if (!videoCaptureBound || cameraBindingInProgress || camera == null) {
+                pendingVideoStartAfterCameraReady = true
+                if (!cameraBindingInProgress) startCamera()
+                toast("Video camera is still preparing. Please wait.")
+                return
+            }
             val name = "FusionCam_${stamp()}.mp4"
             val requestedVideoQuality = selectedVideoQuality
             val requestedVideoResolution = selectedVideoExpectedResolution
@@ -3389,6 +3421,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         videoMode = !videoMode
+        videoCaptureBound = false
+        shutterButton.isEnabled = false
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
         updateFlashButtonState()
         refreshRawCaptureButton()
@@ -6054,6 +6088,8 @@ class MainActivity : ComponentActivity() {
         }
         // Stop preview analysis as well as the camera when the Activity backgrounds.
         suspendAiAnalysis()
+        cameraBindingInProgress = false
+        videoCaptureBound = false
         cameraProvider?.unbindAll()
         camera = null
         previewUseCase = null
