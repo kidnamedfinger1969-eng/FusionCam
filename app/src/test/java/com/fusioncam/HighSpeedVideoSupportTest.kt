@@ -154,7 +154,7 @@ class HighSpeedVideoSupportTest {
             HighSpeedVideoBitratePolicy.select(1280, 720, 120, 1_000_000..18_000_000)
         )
         assertEquals(
-            24_000_000,
+            40_000_000,
             HighSpeedVideoBitratePolicy.select(1920, 1080, 120, 24_000_000..40_000_000)
         )
     }
