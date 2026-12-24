@@ -36,13 +36,28 @@ internal object FlashFocusPolicy {
     ): Boolean = faceRegionApplied && faceAfSupported &&
         continuousAfActive && !recentTapFocus
 
+    const val MAX_SCENE_READING_AGE_MS = 1_200L
+
     /**
-     * Give autofocus a little more time only when the offline preview meter
-     * sees a dark, mostly static scene. Moving scenes keep the normal bound.
+     * Give autofocus a little more time only when a recent offline preview
+     * reading describes a valid, dark and mostly static scene. Stale or
+     * malformed readings fall back to the normal timeout.
      */
-    fun focusTimeoutMs(sceneReading: OfflineSceneReading?): Long {
-        if (sceneReading == null) return FOCUS_TIMEOUT_MS
-        return if (sceneReading.averageLuminance < 65.0 && sceneReading.motionScore < 0.22) {
+    fun focusTimeoutMs(
+        sceneReading: OfflineSceneReading?,
+        readingAgeMs: Long
+    ): Long {
+        if (sceneReading == null || readingAgeMs < 0L ||
+            readingAgeMs > MAX_SCENE_READING_AGE_MS
+        ) return FOCUS_TIMEOUT_MS
+
+        val luminance = sceneReading.averageLuminance
+        val motion = sceneReading.motionScore
+        if (!luminance.isFinite() || luminance !in 0.0..255.0 ||
+            !motion.isFinite() || motion !in 0.0..1.0
+        ) return FOCUS_TIMEOUT_MS
+
+        return if (luminance < 65.0 && motion < 0.22) {
             LOW_LIGHT_FOCUS_TIMEOUT_MS
         } else {
             FOCUS_TIMEOUT_MS
