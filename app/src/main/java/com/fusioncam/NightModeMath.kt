@@ -7,15 +7,14 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Pixel-level fusion primitive for a future multi-frame Night Mode pipeline.
+ * Pixel-level fusion primitive used by the on-device Night Mode burst pipeline.
  *
  * Inputs must already be geometrically aligned and captured with compatible
  * exposure/white-balance settings. The first sample is the reference frame.
  * We average only samples that agree with that reference, preserving the
  * reference at moving edges or when too few stable samples remain.
- *
- * This class is deliberately not wired into capture yet; burst acquisition,
- * alignment, tiled full-resolution I/O and save/rollback remain separate work.
+ * Burst acquisition, alignment, tiled full-resolution I/O and transactional
+ * save/rollback are handled by the separate NightModeFrameProcessor.
  */
 internal object NightModeMath {
     const val MIN_FRAME_COUNT = 3
