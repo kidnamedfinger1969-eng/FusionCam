@@ -36,6 +36,22 @@ internal object VideoOutputResolutionInspector {
         }
     }
 
+
+    /**
+     * Describes dimensions read from the finalized file. When the encoder
+     * output differs from the capability-selected request, keep the real
+     * dimensions visible and show the requested dimensions for comparison.
+     */
+    fun describeActualResolution(
+        requested: VideoDimensions?,
+        actual: VideoDimensions?
+    ): String = when {
+        actual == null -> "RESOLUTION UNVERIFIED"
+        requested == null -> actual.describe()
+        matches(requested, actual) -> actual.describe()
+        else -> "${actual.describe()} (requested ${requested.describe()})"
+    }
+
     fun matches(expected: VideoDimensions, actual: VideoDimensions): Boolean {
         if (expected.width <= 0 || expected.height <= 0 ||
             actual.width <= 0 || actual.height <= 0

@@ -24,4 +24,37 @@ class VideoOutputResolutionInspectorTest {
     fun rejectsInvalidDimensions() {
         assertFalse(VideoOutputResolutionInspector.matches(VideoDimensions(0, 2160), VideoDimensions(0, 2160)))
     }
+
+    @Test
+    fun reportsActualHighSpeedDimensionsInsteadOfAssumingRequestedSize() {
+        assertEquals(
+            "1920×1080",
+            VideoOutputResolutionInspector.describeActualResolution(
+                VideoDimensions(1920, 1080), VideoDimensions(1920, 1080)
+            )
+        )
+        assertEquals(
+            "1080×1920",
+            VideoOutputResolutionInspector.describeActualResolution(
+                VideoDimensions(1920, 1080), VideoDimensions(1080, 1920)
+            )
+        )
+    }
+
+    @Test
+    fun exposesHighSpeedResolutionMismatchAndNeverClaimsUnknownDimensions() {
+        assertEquals(
+            "1280×720 (requested 1920×1080)",
+            VideoOutputResolutionInspector.describeActualResolution(
+                VideoDimensions(1920, 1080), VideoDimensions(1280, 720)
+            )
+        )
+        assertEquals(
+            "RESOLUTION UNVERIFIED",
+            VideoOutputResolutionInspector.describeActualResolution(
+                VideoDimensions(1920, 1080), null
+            )
+        )
+    }
+
 }

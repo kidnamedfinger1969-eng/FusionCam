@@ -2200,7 +2200,8 @@ class MainActivity : ComponentActivity() {
                                     file,
                                     highSpeedDisplayNameForRate(displayName, encodedFrameRate),
                                     encodedFrameRate,
-                                    mode.frameRate
+                                    mode.frameRate,
+                                    VideoDimensions(mode.size.width, mode.size.height)
                                 )
                             }
                         }
@@ -2258,7 +2259,7 @@ class MainActivity : ComponentActivity() {
         highSpeedTimerRunnable = null
         shutterButton.isEnabled = false
         shutterButton.text = "…"
-        recordingStatsLabel.text = "FINALIZING · 720P 120 FPS"
+        recordingStatsLabel.text = "FINALIZING · 120 FPS VIDEO"
         controller.stop()
     }
 
@@ -2281,6 +2282,9 @@ class MainActivity : ComponentActivity() {
 
         val displayName = highSpeedDisplayName ?: file.name.substringAfter('_')
         val targetFrameRate = activeHighSpeedMode?.frameRate ?: HighSpeedVideoSupport.TARGET_FPS
+        val targetResolution = activeHighSpeedMode?.size?.let {
+            VideoDimensions(it.width, it.height)
+        }
         val resolvedDisplayName = highSpeedDisplayNameForRate(displayName, encodedFrameRate)
         val output = highSpeedOutputFile ?: file
         highSpeedOutputFile = null
@@ -2296,8 +2300,10 @@ class MainActivity : ComponentActivity() {
         updateVideoQualityLabel()
 
         if (success && output.isFile && output.length() > 0L) {
-            recordingStatsLabel.text = "SAVED · 720P ${highSpeedFrameRateLabel(encodedFrameRate)}"
-            saveHighSpeedVideoFile(output, resolvedDisplayName, encodedFrameRate, targetFrameRate)
+            recordingStatsLabel.text = "SAVING · VERIFYING MP4"
+            saveHighSpeedVideoFile(
+                output, resolvedDisplayName, encodedFrameRate, targetFrameRate, targetResolution
+            )
         } else {
             output.delete()
             recordingStatsLabel.text = "120 FPS · FAILED"
@@ -2407,7 +2413,8 @@ class MainActivity : ComponentActivity() {
         source: File,
         displayName: String,
         encodedFrameRate: EncodedVideoFrameRateStats?,
-        targetFrameRate: Int
+        targetFrameRate: Int,
+        requestedResolution: VideoDimensions?
     ) {
         if (!source.isFile || source.length() <= 0L) {
             source.delete()
@@ -2419,19 +2426,40 @@ class MainActivity : ComponentActivity() {
         }?.let { " (below the $targetFrameRate FPS target)" }.orEmpty()
 
         if (StorageDestination.mode(this) == StorageDestination.MODE_EXTERNAL) {
-            copyExternalCaptureAsync(
-                source,
-                "Movies/FusionCam",
-                displayName,
-                "video/mp4",
-                "$actualRateLabel video saved to selected external storage$targetNote",
-                "$actualRateLabel video captured, but external copy failed; a recovery copy remains in FusionCam's private storage."
-            )
+            try {
+                storageExecutor.execute {
+                    val actualResolution = VideoOutputResolutionInspector.readFromFile(source)
+                    val resolutionLabel = VideoOutputResolutionInspector.describeActualResolution(
+                        requestedResolution, actualResolution
+                    )
+                    val copied = StorageDestination.copyCaptureToExternal(
+                        applicationContext, source, "Movies/FusionCam", displayName, "video/mp4"
+                    )
+                    val report = "$resolutionLabel · $actualRateLabel"
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            recordingStatsLabel.text = if (copied) "SAVED · $report" else "RECOVERY COPY · $report"
+                            toast(
+                                if (copied) "$report video saved to selected external storage$targetNote"
+                                else "$report video captured, but external copy failed; a recovery copy remains in FusionCam's private storage."
+                            )
+                        }
+                    }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                if (!isFinishing && !isDestroyed) {
+                    toast("$actualRateLabel video captured; storage saving could not be queued. A recovery copy remains in FusionCam.")
+                }
+            }
             return
         }
 
         try {
             storageExecutor.execute {
+                val actualResolution = VideoOutputResolutionInspector.readFromFile(source)
+                val resolutionLabel = VideoOutputResolutionInspector.describeActualResolution(
+                    requestedResolution, actualResolution
+                )
                 val resolver = applicationContext.contentResolver
                 var destination: Uri? = null
                 try {
@@ -2452,8 +2480,9 @@ class MainActivity : ComponentActivity() {
                     source.delete()
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
-                            recordingStatsLabel.text = "SAVED · 720P $actualRateLabel"
-                            toast("$actualRateLabel video saved to Movies/FusionCam$targetNote")
+                            val report = "$resolutionLabel · $actualRateLabel"
+                            recordingStatsLabel.text = "SAVED · $report"
+                            toast("$report video saved to Movies/FusionCam$targetNote")
                         }
                     }
                 } catch (error: Exception) {
