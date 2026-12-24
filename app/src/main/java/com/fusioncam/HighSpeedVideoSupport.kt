@@ -176,7 +176,7 @@ internal object HighSpeedVideoFeasibility {
                                 width = mode.size.width,
                                 height = mode.size.height,
                                 frameRate = targetFps,
-                                supportedRange = videoCapabilities.bitrateRange
+                                supportedRange = videoCapabilities.bitrateRange.lower..videoCapabilities.bitrateRange.upper
                             ) ?: return@encoderLoop
                             candidates += HighSpeedVideoRecordingMode(
                                 cameraId = cameraId,
