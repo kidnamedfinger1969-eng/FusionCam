@@ -1742,10 +1742,12 @@ class MainActivity : ComponentActivity() {
         activeCamera: Camera,
         action: FocusMeteringAction,
         focusId: Int,
+        shouldContinue: () -> Boolean = { true },
         onFocusResult: ((Boolean) -> Unit)? = null
     ) {
+        if (!shouldContinue()) return
         if (!aiFaceMeteringSupported || !aiDirectorEnabled || proCameraActive) {
-            startUserFocusAction(activeCamera, action, focusId, onFocusResult)
+            startUserFocusAction(activeCamera, action, focusId, shouldContinue, onFocusResult)
             return
         }
 
@@ -1779,11 +1781,24 @@ class MainActivity : ComponentActivity() {
                 if (camera !== activeCamera || focusId != focusRequestId ||
                     isFinishing || isDestroyed
                 ) return@addListener
+                if (!shouldContinue()) {
+                    // The caller's AF timeout may have fired while this Camera2
+                    // interop request was queued. Do not launch the stale AF action.
+                    aiUserFocusOverrideUntilMs = 0L
+                    if (aiDirectorEnabled && !proCameraActive) {
+                        updateAiFaceMetering(
+                            latestDetectedAiFaceRegion,
+                            cameraStartRequestId,
+                            aiAnalysisGeneration
+                        )
+                    }
+                    return@addListener
+                }
                 val clearSucceeded = runCatching { clearFuture.get() }.isSuccess
                 if (!clearSucceeded) aiFaceMeteringSupported = false
                 appliedAiFaceMeteringRegion = null
                 updateAiDirectorUi()
-                startUserFocusAction(activeCamera, action, focusId, onFocusResult)
+                startUserFocusAction(activeCamera, action, focusId, shouldContinue, onFocusResult)
                 aiFaceMeteringResumeRunnable?.let(mainHandler::removeCallbacks)
                 val resume = Runnable {
                     aiFaceMeteringResumeRunnable = null
@@ -1803,7 +1818,15 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             aiFaceMeteringSupported = false
             aiUserFocusOverrideUntilMs = 0L
-            startUserFocusAction(activeCamera, action, focusId, onFocusResult)
+            if (shouldContinue()) {
+                startUserFocusAction(activeCamera, action, focusId, shouldContinue, onFocusResult)
+            } else if (camera === activeCamera && aiDirectorEnabled && !proCameraActive) {
+                updateAiFaceMetering(
+                    latestDetectedAiFaceRegion,
+                    cameraStartRequestId,
+                    aiAnalysisGeneration
+                )
+            }
         }
     }
 
@@ -1811,12 +1834,16 @@ class MainActivity : ComponentActivity() {
         activeCamera: Camera,
         action: FocusMeteringAction,
         focusId: Int,
+        shouldContinue: () -> Boolean = { true },
         onFocusResult: ((Boolean) -> Unit)? = null
     ) {
-        if (camera !== activeCamera || focusId != focusRequestId || isFinishing || isDestroyed) {
-            onFocusResult?.invoke(false)
-            return
-        }
+        if (!FlashFocusPolicy.canContinueFocusAttempt(
+                attemptStillActive = shouldContinue(),
+                cameraStillActive = camera === activeCamera && focusId == focusRequestId,
+                activityActive = !isFinishing && !isDestroyed &&
+                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            )
+        ) return
         val focusFuture = activeCamera.cameraControl.startFocusAndMetering(action)
         focusFuture?.let { future ->
             future.addListener({
@@ -1826,7 +1853,9 @@ class MainActivity : ComponentActivity() {
                     (focusIndicator.background as? android.graphics.drawable.GradientDrawable)
                         ?.setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), color)
                 }
-                if (focusId == focusRequestId) onFocusResult?.invoke(successful)
+                if (focusId == focusRequestId && shouldContinue()) {
+                    onFocusResult?.invoke(successful)
+                }
             }, ContextCompat.getMainExecutor(this))
         } ?: onFocusResult?.invoke(false)
     }
@@ -2523,10 +2552,12 @@ class MainActivity : ComponentActivity() {
         }
 
         var completed = false
+        var retryFocusAttemptActive = true
         var timeout: Runnable? = null
         fun finish(successful: Boolean) {
             if (completed) return
             completed = true
+            retryFocusAttemptActive = false
             timeout?.let(mainHandler::removeCallbacks)
             if (camera !== activeCamera || focusId != focusRequestId ||
                 isFinishing || isDestroyed
@@ -2549,7 +2580,19 @@ class MainActivity : ComponentActivity() {
         shutterButton.text = "FOCUS RETRY…"
         timeout = Runnable { finish(false) }
         mainHandler.postDelayed(timeout!!, FlashFocusPolicy.FOCUS_RETRY_TIMEOUT_MS)
-        focusWithUserPriority(activeCamera, focusAction, focusId) { successful ->
+        focusWithUserPriority(
+            activeCamera,
+            focusAction,
+            focusId,
+            shouldContinue = {
+                FlashFocusPolicy.canContinueFocusAttempt(
+                    attemptStillActive = retryFocusAttemptActive,
+                    cameraStillActive = camera === activeCamera && focusId == focusRequestId,
+                    activityActive = !isFinishing && !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                )
+            }
+        ) { successful ->
             finish(successful)
         }
     }
@@ -2613,11 +2656,13 @@ class MainActivity : ComponentActivity() {
             return
         }
         var completed = false
+        var initialFocusAttemptActive = true
         var timeout: Runnable? = null
 
         fun continueCapture(focusSuccessful: Boolean) {
             if (completed) return
             completed = true
+            initialFocusAttemptActive = false
             timeout?.let(mainHandler::removeCallbacks)
             if (camera !== activeCamera || isFinishing || isDestroyed) {
                 photoCaptureInProgress = false
@@ -2643,7 +2688,19 @@ class MainActivity : ComponentActivity() {
         shutterButton.text = "FOCUS…"
         timeout = Runnable { continueCapture(false) }
         mainHandler.postDelayed(timeout!!, focusTimeoutMs)
-        focusWithUserPriority(activeCamera, focusAction, focusId) { successful ->
+        focusWithUserPriority(
+            activeCamera,
+            focusAction,
+            focusId,
+            shouldContinue = {
+                FlashFocusPolicy.canContinueFocusAttempt(
+                    attemptStillActive = initialFocusAttemptActive,
+                    cameraStillActive = camera === activeCamera && focusId == focusRequestId,
+                    activityActive = !isFinishing && !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                )
+            }
+        ) { successful ->
             continueCapture(successful)
         }
     }
