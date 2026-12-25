@@ -25,7 +25,10 @@ internal object FlashCaptureMetadata {
         sensorSensitivity: Int? = null,
         sensorExposureTimeNs: Long? = null,
         autofocusState: Int? = null,
-        lensFocusDistanceDiopters: Float? = null
+        lensFocusDistanceDiopters: Float? = null,
+        aeExposureCompensationRequestIndex: Int? = null,
+        aeExposureCompensationResultIndex: Int? = null,
+        aeExposureCompensationStepEv: Float? = null
     ): String {
         val ae = when (aeMode) {
             CaptureRequest.CONTROL_AE_MODE_OFF -> "OFF"
@@ -83,6 +86,12 @@ internal object FlashCaptureMetadata {
             ?.takeIf { it.isFinite() && it >= 0f }
             ?.let { String.format(Locale.US, "FOCUS DISTANCE %.2f D", it) }
             ?: "FOCUS DISTANCE NOT REPORTED"
+        val exposureCompensationLabel = formatExposureCompensation(
+            requestIndex = aeExposureCompensationRequestIndex,
+            resultIndex = aeExposureCompensationResultIndex,
+            stepEv = aeExposureCompensationStepEv
+        )
+
         val behavior = when (aeMode) {
             CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH,
             CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH,
@@ -99,8 +108,28 @@ internal object FlashCaptureMetadata {
         }
 
         return "CAM2 STILL · AE $ae · FLASH $flash · STATE $state · STRENGTH $strength · " +
-            "AE STATE $aeStateLabel · AF STATE $autofocusLabel · $focusDistanceLabel · " +
+            "AE STATE $aeStateLabel · $exposureCompensationLabel · " +
+            "AF STATE $autofocusLabel · $focusDistanceLabel · " +
             "$isoLabel · $shutterLabel · $behavior"
+    }
+
+    private fun formatExposureCompensation(
+        requestIndex: Int?,
+        resultIndex: Int?,
+        stepEv: Float?
+    ): String {
+        val requestLabel = requestIndex?.toString() ?: "NOT REPORTED"
+        val resultIndexLabel = resultIndex?.toString() ?: "NOT REPORTED"
+        val resultEv = resultIndex?.let { index ->
+            stepEv
+                ?.takeIf { it.isFinite() && it > 0f }
+                ?.let { index * it }
+                ?.takeIf { it.isFinite() }
+        }
+        val resultLabel = resultEv?.let {
+            "$resultIndexLabel (${String.format(Locale.US, "%.2f EV", it)})"
+        } ?: resultIndexLabel
+        return "AE COMP REQ $requestLabel / RESULT $resultLabel"
     }
 
     private fun formatExposureTime(exposureTimeNs: Long?): String {
