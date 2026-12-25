@@ -130,6 +130,9 @@ class MainActivity : ComponentActivity() {
     // A temporary rear LED torch pulse may assist AF in fresh, dark, static flash scenes.
     private var flashFocusAssistCamera: Camera? = null
     private var flashFocusAssistOffRunnable: Runnable? = null
+    // Preserve the actual torch-off result beyond the assist timer: AF may
+    // finish later and must not assume the LED has already switched off.
+    private var flashFocusAssistTorchOffConfirmed = true
     private var flashFocusAssistGeneration = 0
     @Volatile private var nightModeAwbLockSupported = false
     @Volatile private var latestCameraLensFocusDistanceDiopters: Float? = null
@@ -2870,35 +2873,38 @@ class MainActivity : ComponentActivity() {
      */
     private fun stopFlashFocusAssist(onStopped: ((Boolean) -> Unit)? = null) {
         flashFocusAssistGeneration++
+        val stopGeneration = flashFocusAssistGeneration
         flashFocusAssistOffRunnable?.let(mainHandler::removeCallbacks)
         flashFocusAssistOffRunnable = null
         val assistCamera = flashFocusAssistCamera
         flashFocusAssistCamera = null
-        if (assistCamera == null || onStopped == null) {
-            onStopped?.invoke(true)
-            if (assistCamera != null) {
-                runCatching { assistCamera.cameraControl.enableTorch(false) }
-            }
+        if (assistCamera == null) {
+            // A maximum-illumination timer may already have requested torch-off.
+            // Keep its asynchronous result instead of assuming it succeeded.
+            onStopped?.invoke(flashFocusAssistTorchOffConfirmed)
             return
         }
 
         val offFuture = try {
             assistCamera.cameraControl.enableTorch(false)
         } catch (_: Exception) {
-            // The first request failed synchronously. Make one best-effort
-            // cleanup request, but never proceed with the flash capture.
+            if (stopGeneration == flashFocusAssistGeneration) {
+                flashFocusAssistTorchOffConfirmed = false
+            }
+            // Make one cleanup attempt, but never fire the flash on an unconfirmed hand-off.
             runCatching { assistCamera.cameraControl.enableTorch(false) }
-            onStopped(false)
+            onStopped?.invoke(false)
             return
         }
         var completed = false
         val timeout = Runnable {
             if (!completed) {
                 completed = true
-                // Reassert torch-off as cleanup, but treat the timeout as an
-                // unconfirmed hand-off and cancel this photo.
+                if (stopGeneration == flashFocusAssistGeneration) {
+                    flashFocusAssistTorchOffConfirmed = false
+                }
                 runCatching { assistCamera.cameraControl.enableTorch(false) }
-                onStopped(false)
+                onStopped?.invoke(false)
             }
         }
         mainHandler.postDelayed(timeout, FlashFocusAssistPolicy.TORCH_DISABLE_TIMEOUT_MS)
@@ -2910,22 +2916,24 @@ class MainActivity : ComponentActivity() {
                     offFuture.get()
                     true
                 }.getOrDefault(false)
+                if (stopGeneration == flashFocusAssistGeneration) {
+                    flashFocusAssistTorchOffConfirmed = disableSucceeded
+                }
                 val mayCapture = FlashFocusAssistPolicy.shouldContinueWithFlashCapture(
                     torchOffRequestSucceeded = disableSucceeded,
                     timedOut = false
                 )
                 if (mayCapture) {
-                    // Give the LED/camera pipeline a brief hand-off interval before
-                    // ImageCapture starts its own flash sequence.
-                    mainHandler.postDelayed(
-                        { onStopped(true) },
-                        FlashFocusAssistPolicy.TORCH_OFF_SETTLE_MS
-                    )
+                    // Settle the LED/camera pipeline before a waiting ImageCapture flash.
+                    onStopped?.let { callback ->
+                        mainHandler.postDelayed(
+                            { callback(stopGeneration == flashFocusAssistGeneration && flashFocusAssistTorchOffConfirmed) },
+                            FlashFocusAssistPolicy.TORCH_OFF_SETTLE_MS
+                        )
+                    }
                 } else {
-                    // Do not combine a possibly active assist LED with the
-                    // camera's flash pulse.
                     runCatching { assistCamera.cameraControl.enableTorch(false) }
-                    onStopped(false)
+                    onStopped?.invoke(false)
                 }
             }
         }, ContextCompat.getMainExecutor(this))
@@ -2955,8 +2963,10 @@ class MainActivity : ComponentActivity() {
 
         // Clear any previous pulse before creating a new, independently bounded one.
         stopFlashFocusAssist()
-        val generation = flashFocusAssistGeneration
+        val generation = ++flashFocusAssistGeneration
         flashFocusAssistCamera = activeCamera
+        // Treat the LED as potentially on from the moment its enable request is issued.
+        flashFocusAssistTorchOffConfirmed = false
         var continuationStarted = false
         var enableTimeout: Runnable? = null
 
@@ -5152,7 +5162,15 @@ class MainActivity : ComponentActivity() {
             // surfaced to the user instead of silently ignored. The base slider
             // value stays unchanged; only the camera-applied value is biased.
             setExposure(exposureIndex)
-            active.cameraControl.enableTorch(videoMode && flashOn)
+            val torchFuture = active.cameraControl.enableTorch(videoMode && flashOn)
+            if (!videoMode || !flashOn) {
+                // A user-requested torch-off is a recovery path after an unconfirmed assist shutdown.
+                torchFuture.addListener({
+                    if (runCatching { torchFuture.get() }.isSuccess) {
+                        flashFocusAssistTorchOffConfirmed = true
+                    }
+                }, ContextCompat.getMainExecutor(this))
+            }
         }
     }
 
