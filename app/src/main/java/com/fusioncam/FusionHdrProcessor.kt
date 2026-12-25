@@ -73,8 +73,13 @@ internal object FusionHdrProcessor {
                 thumbnails += thumbnail
             }
             val centreThumbnail = thumbnails[0]
+            // Fusion is useful only when both alternate frames can be
+            // aligned confidently with the centre frame. A guessed zero shift
+            // can create doubled edges when the phone moved between exposures.
             val underThumbShift = estimateTranslation(centreThumbnail, thumbnails[1])
+                ?: return false
             val overThumbShift = estimateTranslation(centreThumbnail, thumbnails[2])
+                ?: return false
             val underShift = Shift(
                 (underThumbShift.x * width.toFloat() / centreThumbnail.width).roundToInt(),
                 (underThumbShift.y * height.toFloat() / centreThumbnail.height).roundToInt()
@@ -154,7 +159,7 @@ internal object FusionHdrProcessor {
         }
     }
 
-    private fun estimateTranslation(reference: Bitmap, candidate: Bitmap): Shift {
+    private fun estimateTranslation(reference: Bitmap, candidate: Bitmap): Shift? {
         val width = reference.width
         val height = reference.height
         if (width < 64 || height < 64) return Shift(0, 0)
@@ -222,11 +227,10 @@ internal object FusionHdrProcessor {
         val secondBestError = FusionHdrMath.secondBestDistinctAlignmentError(
             alignmentErrors, side, bestIndex
         )
-        // Low-texture/ambiguous previews are safer fused without a guessed shift.
-        return if (FusionHdrMath.isAlignmentReliable(bestError, secondBestError)) {
-            best
-        } else {
-            Shift(0, 0)
+        // Low-texture/ambiguous alignment is not a zero-shift guarantee.
+        // Reject the merge so the untouched centre exposure is preserved.
+        return best.takeIf {
+            FusionHdrMath.isAlignmentReliable(bestError, secondBestError)
         }
     }
 
