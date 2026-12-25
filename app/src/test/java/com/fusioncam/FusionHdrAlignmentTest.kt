@@ -65,15 +65,18 @@ class FusionHdrAlignmentTest {
     }
 
     @Test
-    fun rejectsNonFiniteAndOutOfRangeLuminanceSamplesAnywhereInTheBuffers() {
+    fun rejectsMalformedLuminanceSamplesUsedByTheAlignmentSearch() {
         val width = 64
         val height = 64
         val valid = texturedFrame(width, height)
+        // Defaults use radius 7 and stride 8, so (15, 15) is the first
+        // sampled reference/candidate coordinate.
+        val sampledIndex = 15 * width + 15
 
-        val nanReference = valid.copyOf().apply { this[lastIndex] = Float.NaN }
-        val infiniteCandidate = valid.copyOf().apply { this[lastIndex] = Float.POSITIVE_INFINITY }
-        val negativeReference = valid.copyOf().apply { this[lastIndex] = -0.01f }
-        val overRangeCandidate = valid.copyOf().apply { this[lastIndex] = 1.01f }
+        val nanReference = valid.copyOf().apply { this[sampledIndex] = Float.NaN }
+        val infiniteCandidate = valid.copyOf().apply { this[sampledIndex] = Float.POSITIVE_INFINITY }
+        val negativeReference = valid.copyOf().apply { this[sampledIndex] = -0.01f }
+        val overRangeCandidate = valid.copyOf().apply { this[sampledIndex] = 1.01f }
 
         assertFalse(FusionHdrAlignment.estimateTranslation(nanReference, valid, width, height).reliable)
         assertFalse(FusionHdrAlignment.estimateTranslation(valid, infiniteCandidate, width, height).reliable)

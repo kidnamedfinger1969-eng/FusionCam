@@ -36,17 +36,6 @@ internal object FusionHdrAlignment {
         val requiredSamples = width.toLong() * height.toLong()
         if (requiredSamples > reference.size || requiredSamples > candidate.size) return invalid
 
-        // Thumbnails normally come from Bitmap pixels and are already in range,
-        // but keep this pure helper defensive: a NaN, infinity, negative value,
-        // or value above one must never bias the exposure-normalized search.
-        for (index in 0 until requiredSamples.toInt()) {
-            val referenceLuma = reference[index]
-            val candidateLuma = candidate[index]
-            if (!referenceLuma.isFinite() || referenceLuma !in 0f..1f ||
-                !candidateLuma.isFinite() || candidateLuma !in 0f..1f
-            ) return invalid
-        }
-
         val margin = searchRadius + sampleStride
         if (margin * 2 >= width || margin * 2 >= height) return invalid
 
@@ -56,7 +45,9 @@ internal object FusionHdrAlignment {
         while (y < height - margin) {
             var x = margin
             while (x < width - margin) {
-                referenceMean += reference[y * width + x]
+                val referenceLuma = reference[y * width + x]
+                if (!referenceLuma.isFinite() || referenceLuma !in 0f..1f) return invalid
+                referenceMean += referenceLuma
                 sampleCount++
                 x += sampleStride
             }
@@ -78,7 +69,9 @@ internal object FusionHdrAlignment {
                 while (y < height - margin) {
                     var x = margin
                     while (x < width - margin) {
-                        candidateMean += candidate[(y + dy) * width + x + dx]
+                        val candidateLuma = candidate[(y + dy) * width + x + dx]
+                        if (!candidateLuma.isFinite() || candidateLuma !in 0f..1f) return invalid
+                        candidateMean += candidateLuma
                         x += sampleStride
                     }
                     y += sampleStride
