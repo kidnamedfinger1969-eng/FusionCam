@@ -161,7 +161,8 @@ internal object AdaptivePhotoRegionClassifier {
             ) * 0.25f
         return horizontal >= 2 && vertical >= 2 &&
             horizontal + vertical >= MIN_TEXTURE_EDGE_COUNT &&
-            diagonal >= TEXTURE_DIAGONAL_THRESHOLD
+            (diagonal >= TEXTURE_DIAGONAL_THRESHOLD ||
+                horizontal + vertical >= STRONG_GRID_TEXTURE_EDGE_COUNT)
     }
 
     private fun luma(pixel: Int): Float =
@@ -178,5 +179,6 @@ internal object AdaptivePhotoRegionClassifier {
     private const val MAX_TEXTURE_RANGE = 220f
     private const val TEXTURE_EDGE_THRESHOLD = 7f
     private const val MIN_TEXTURE_EDGE_COUNT = 7
+    private const val STRONG_GRID_TEXTURE_EDGE_COUNT = 9
     private const val TEXTURE_DIAGONAL_THRESHOLD = 8f
 }
