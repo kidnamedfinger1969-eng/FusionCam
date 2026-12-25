@@ -68,7 +68,9 @@ class NightModeLocalAlignmentTest {
 
         assertEquals(1f, row.first(), 0f)
         assertEquals(0.1f, row.last(), 0.001f)
-        assertTrue(row.zipWithNext().all { (a, b) -> b <= a })
+        for (index in 1 until row.size) {
+            assertTrue("Confidence should interpolate monotonically.", row[index] <= row[index - 1])
+        }
         assertTrue(row.all { it in 0.05f..1f })
     }
 
