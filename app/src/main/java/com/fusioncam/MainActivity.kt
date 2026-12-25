@@ -494,7 +494,7 @@ class MainActivity : ComponentActivity() {
         cameraTopBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(10))
+            setPadding(dp(12), dp(8), dp(12), dp(6))
         }
         flashButton = pill("FLASH OFF") { cycleFlash() }.apply {
             contentDescription = "Turn flash on"
@@ -507,16 +507,16 @@ class MainActivity : ComponentActivity() {
             textSize = 22f
             contentDescription = "Switch between front and rear cameras"
         }
-        cameraTopBar.addView(flashButton, LinearLayout.LayoutParams(0, dp(44), 1f))
-        cameraTopBar.addView(title, LinearLayout.LayoutParams(0, dp(44), 1.4f))
-        cameraTopBar.addView(switch, LinearLayout.LayoutParams(0, dp(44), 1f))
+        cameraTopBar.addView(flashButton, LinearLayout.LayoutParams(0, dp(40), 1f))
+        cameraTopBar.addView(title, LinearLayout.LayoutParams(0, dp(40), 1.4f))
+        cameraTopBar.addView(switch, LinearLayout.LayoutParams(0, dp(40), 1f))
         root.addView(cameraTopBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         // Compact zoom choices sit just above the main camera controls.
         zoomChoices = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setPadding(dp(8), dp(3), dp(8), dp(3))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dp(22).toFloat()
                 setColor(0x99000000.toInt())
@@ -526,7 +526,7 @@ class MainActivity : ComponentActivity() {
         cameraControlPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(16), dp(12), dp(16), dp(16))
+            setPadding(dp(10), dp(8), dp(10), dp(10))
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(0xE6000000.toInt(), 0xF5000000.toInt())
@@ -540,13 +540,14 @@ class MainActivity : ComponentActivity() {
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(zoomChoices, android.view.ViewGroup.LayoutParams(-2, dp(38)))
+            addView(zoomChoices, android.view.ViewGroup.LayoutParams(-2, dp(32)))
         }
-        cameraControlPanel.addView(zoomScroll, LinearLayout.LayoutParams(-1, dp(38)))
+        cameraControlPanel.addView(zoomScroll, LinearLayout.LayoutParams(-1, dp(32)))
         zoomLabel = text("1.0×", 12f, Color.WHITE)
         zoomLabel.alpha = 0.9f
+        zoomLabel.gravity = Gravity.CENTER
+        zoomLabel.textSize = 11f
         zoomLabel.contentDescription = "Current camera zoom: 1 times"
-        cameraControlPanel.addView(zoomLabel)
         zoomSeekBar = SeekBar(this).apply {
             contentDescription = "Camera zoom control. Swipe to adjust zoom."
             max = 1000
@@ -563,11 +564,19 @@ class MainActivity : ComponentActivity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        cameraControlPanel.addView(zoomSeekBar, LinearLayout.LayoutParams(-1, dp(26)))
+        val zoomControlRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        zoomControlRow.addView(zoomLabel, LinearLayout.LayoutParams(dp(42), dp(24)))
+        zoomControlRow.addView(zoomSeekBar, LinearLayout.LayoutParams(0, dp(24), 1f))
+        cameraControlPanel.addView(zoomControlRow, LinearLayout.LayoutParams(-1, dp(24)))
 
         exposureLabel = text("EXPOSURE  0.0 EV", 11f, Color.LTGRAY)
         exposureLabel.contentDescription = "Exposure compensation: zero EV"
-        cameraControlPanel.addView(exposureLabel)
+        exposureLabel.textSize = 10f
+        exposureLabel.gravity = Gravity.CENTER_VERTICAL
+        exposureLabel.maxLines = 1
         exposureSeekBar = SeekBar(this).apply {
             contentDescription = "Exposure compensation control. Swipe to adjust exposure."
             max = 12
@@ -585,7 +594,13 @@ class MainActivity : ComponentActivity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        cameraControlPanel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, dp(25)))
+        val exposureControlRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        exposureControlRow.addView(exposureLabel, LinearLayout.LayoutParams(dp(108), dp(24)))
+        exposureControlRow.addView(exposureSeekBar, LinearLayout.LayoutParams(0, dp(24), 1f))
+        cameraControlPanel.addView(exposureControlRow, LinearLayout.LayoutParams(-1, dp(24)))
         // Diagnostics and less-frequently-used modes start collapsed so the preview
         // and everyday camera controls take priority in portrait orientation.
         advancedControlsPanel = LinearLayout(this).apply {
@@ -609,16 +624,23 @@ class MainActivity : ComponentActivity() {
 
         aiDirectorButton = pill("AI DIRECTOR · ON") { toggleAiDirector() }.apply {
             contentDescription = "Toggle the offline AI Camera Director"
+            textSize = 10.5f
         }
-        cameraControlPanel.addView(aiDirectorButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
-            topMargin = dp(4)
-        })
-        aiDirectorStatusLabel = text("AI · WAITING FOR LIVE VIEW", 8.5f, 0xFFB7C0C7.toInt()).apply {
-            gravity = Gravity.CENTER
+        aiDirectorStatusLabel = text("AI · WAITING FOR LIVE VIEW", 8f, 0xFFB7C0C7.toInt()).apply {
+            gravity = Gravity.CENTER_VERTICAL
             maxLines = 2
+            setPadding(dp(6), 0, 0, 0)
             contentDescription = "Offline AI scene analysis and automatic exposure status"
         }
-        cameraControlPanel.addView(aiDirectorStatusLabel, LinearLayout.LayoutParams(-1, dp(30)))
+        val aiDirectorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        aiDirectorRow.addView(aiDirectorButton, LinearLayout.LayoutParams(dp(132), dp(32)))
+        aiDirectorRow.addView(aiDirectorStatusLabel, LinearLayout.LayoutParams(0, dp(32), 1f))
+        cameraControlPanel.addView(aiDirectorRow, LinearLayout.LayoutParams(-1, dp(32)).apply {
+            topMargin = dp(3)
+        })
         updateAiDirectorUi()
 
         // Keep Pro Camera controls and RAW capture as two distinct features.
@@ -652,11 +674,11 @@ class MainActivity : ComponentActivity() {
         gridButton = pill("GRID OFF") { toggleGrid() }
         photoQualityButton = pill("PHOTO · MAX") { cyclePhotoQuality() }
         videoQualityButton = pill("VIDEO · AUTO") { cycleVideoQuality() }.apply { visibility = View.GONE }
-        quickSettings.addView(timerButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(3) })
-        quickSettings.addView(gridButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        quickSettings.addView(photoQualityButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
-        quickSettings.addView(videoQualityButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
-        cameraControlPanel.addView(quickSettings)
+        quickSettings.addView(timerButton, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(3) })
+        quickSettings.addView(gridButton, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        quickSettings.addView(photoQualityButton, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginStart = dp(3) })
+        quickSettings.addView(videoQualityButton, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginStart = dp(3) })
+        cameraControlPanel.addView(quickSettings, LinearLayout.LayoutParams(-1, dp(34)))
 
         advancedPhotoButton = pill("ADV PHOTO · STANDARD") { showAdvancedPhotoOptions() }
         advancedControlsPanel.addView(advancedPhotoButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
@@ -706,20 +728,20 @@ class MainActivity : ComponentActivity() {
         }.apply {
             contentDescription = "Show diagnostics and advanced camera controls"
         }
-        cameraControlPanel.addView(moreControlsButton, LinearLayout.LayoutParams(-1, dp(36)).apply {
-            topMargin = dp(5)
+        cameraControlPanel.addView(moreControlsButton, LinearLayout.LayoutParams(-1, dp(32)).apply {
+            topMargin = dp(3)
         })
         cameraControlPanel.addView(advancedControlsPanel, LinearLayout.LayoutParams(-1, -2))
 
         recordingStatsLabel = text("READY · MP4", 10f, Color.LTGRAY)
         recordingStatsLabel.gravity = Gravity.CENTER
         recordingStatsLabel.visibility = if (videoMode) View.VISIBLE else View.GONE
-        cameraControlPanel.addView(recordingStatsLabel, LinearLayout.LayoutParams(-1, dp(22)))
+        cameraControlPanel.addView(recordingStatsLabel, LinearLayout.LayoutParams(-1, dp(18)))
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(6), 0, 0)
         }
         val gallery = pill("GALLERY") { openGallery() }
         modeButton = TextView(this).apply {
@@ -745,17 +767,17 @@ class MainActivity : ComponentActivity() {
             text = ""
             textSize = 32f
             setTextColor(Color.WHITE)
-            minWidth = dp(76)
-            minHeight = dp(76)
+            minWidth = dp(68)
+            minHeight = dp(68)
             background = circleBackground(false)
             setTextColor(Color.DKGRAY)
             setOnClickListener { captureOrRecord() }
         }
-        controls.addView(gallery, LinearLayout.LayoutParams(0, dp(48), 1f))
-        controls.addView(shutterButton, LinearLayout.LayoutParams(dp(82), dp(82)).apply {
-            marginStart = dp(14); marginEnd = dp(14)
+        controls.addView(gallery, LinearLayout.LayoutParams(0, dp(42), 1f))
+        controls.addView(shutterButton, LinearLayout.LayoutParams(dp(72), dp(72)).apply {
+            marginStart = dp(10); marginEnd = dp(10)
         })
-        controls.addView(modeButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(modeButton, LinearLayout.LayoutParams(0, dp(42), 1f))
         cameraPrimaryControls = controls
         cameraControlPanel.addView(controls)
 
@@ -870,7 +892,7 @@ class MainActivity : ComponentActivity() {
         if (landscape) {
             cameraControlPanel.addView(cameraPrimaryControls, 0)
             cameraControlPanel.addView(recordingStatsLabel, 1)
-            cameraControlPanel.setPadding(dp(12), dp(10), dp(12), dp(12))
+            cameraControlPanel.setPadding(dp(8), dp(8), dp(8), dp(8))
         } else {
             cameraControlPanel.addView(recordingStatsLabel)
             cameraControlPanel.addView(cameraPrimaryControls)
