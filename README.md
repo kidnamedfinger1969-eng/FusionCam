@@ -1,6 +1,7 @@
 # FusionCam
 
 ## What's new
+- **Compact camera control tray:** secondary diagnostics, Pro/RAW/storage tools, advanced photo modes, and video tools now start inside an expandable More Controls section. The everyday preview, zoom/exposure controls, AI Director, quick settings, and shutter remain directly available. This reduces the default portrait control tray height without removing feature access; verify layout and touch targets on the Galaxy A54.
 - **Camera preview screen-timeout fix:** the Android camera Activity now holds the display awake while the camera screen is visible and releases the flag when the Activity stops. Android's normal timeout remains in effect outside FusionCam; physical Galaxy A54 behavior still needs confirmation.
 - **Video first-start readiness fix:** FusionCam now distinguishes a constructed `VideoCapture` recorder from one actually bound to the active camera. The shutter and first-run microphone-permission continuation wait for the Video-mode binding to finish; a permission-deferred start also allows the camera surface a brief settling interval before recording begins.
 - **One-time video startup recovery:** a recoverable CameraX source/encoder failure before the first `Start` event now triggers one camera rebind and retry, including when the selected bitrate is already Auto. High/Maximum bitrate switches to Auto for that retry. Failures after recording starts, explicit stops, storage/output errors, and a second startup failure are not retried.

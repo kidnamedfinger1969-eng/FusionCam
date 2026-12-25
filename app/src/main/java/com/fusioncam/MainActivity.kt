@@ -206,6 +206,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var sensorReadoutLabel: TextView
     private lateinit var aiDirectorButton: Button
     private lateinit var aiDirectorStatusLabel: TextView
+    private lateinit var moreControlsButton: Button
+    private lateinit var advancedControlsPanel: LinearLayout
     private var liveSensorReadout = "SENSOR READOUT · WAITING"
     private var recentFlashCaptureReadouts: List<String> = emptyList()
     // Correlates Camera2 still-result metadata with the in-flight CameraX photo.
@@ -584,6 +586,12 @@ class MainActivity : ComponentActivity() {
             })
         }
         cameraControlPanel.addView(exposureSeekBar, LinearLayout.LayoutParams(-1, dp(25)))
+        // Diagnostics and less-frequently-used modes start collapsed so the preview
+        // and everyday camera controls take priority in portrait orientation.
+        advancedControlsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
         sensorReadoutLabel = text("SENSOR READOUT · WAITING", 8.5f, 0xFFB7C0C7.toInt()).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.025f
@@ -597,7 +605,7 @@ class MainActivity : ComponentActivity() {
                 toast("Camera exposure report copied.")
             }
         }
-        cameraControlPanel.addView(sensorReadoutLabel, LinearLayout.LayoutParams(-1, dp(44)))
+        advancedControlsPanel.addView(sensorReadoutLabel, LinearLayout.LayoutParams(-1, dp(44)))
 
         aiDirectorButton = pill("AI DIRECTOR · ON") { toggleAiDirector() }.apply {
             contentDescription = "Toggle the offline AI Camera Director"
@@ -631,7 +639,7 @@ class MainActivity : ComponentActivity() {
         proActions.addView(storageButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             marginStart = dp(3)
         })
-        cameraControlPanel.addView(proActions, LinearLayout.LayoutParams(-1, dp(40)).apply {
+        advancedControlsPanel.addView(proActions, LinearLayout.LayoutParams(-1, dp(40)).apply {
             topMargin = dp(6)
             bottomMargin = dp(8)
         })
@@ -651,7 +659,7 @@ class MainActivity : ComponentActivity() {
         cameraControlPanel.addView(quickSettings)
 
         advancedPhotoButton = pill("ADV PHOTO · STANDARD") { showAdvancedPhotoOptions() }
-        cameraControlPanel.addView(advancedPhotoButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
+        advancedControlsPanel.addView(advancedPhotoButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
             topMargin = dp(5)
         })
 
@@ -670,13 +678,13 @@ class MainActivity : ComponentActivity() {
         videoToolsRow.addView(videoBitrateButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(3) })
         videoToolsRow.addView(videoFpsButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
         videoToolsRow.addView(videoPauseButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(3) })
-        cameraControlPanel.addView(videoToolsRow)
+        advancedControlsPanel.addView(videoToolsRow)
 
         rawVideoSurveyButton = pill("RAW VIDEO · DIAGNOSTICS") {
             runRawVideoSurvey()
         }
         rawVideoSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
-        cameraControlPanel.addView(rawVideoSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
+        advancedControlsPanel.addView(rawVideoSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
             topMargin = dp(4)
         })
 
@@ -684,9 +692,24 @@ class MainActivity : ComponentActivity() {
             showHighSpeedVideoOptions()
         }
         highSpeedSurveyButton.visibility = if (videoMode) View.VISIBLE else View.GONE
-        cameraControlPanel.addView(highSpeedSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
+        advancedControlsPanel.addView(highSpeedSurveyButton, LinearLayout.LayoutParams(-1, dp(38)).apply {
             topMargin = dp(4)
         })
+
+        moreControlsButton = pill("MORE CONTROLS  ▾") {
+            val expanded = advancedControlsPanel.visibility != View.VISIBLE
+            advancedControlsPanel.visibility = if (expanded) View.VISIBLE else View.GONE
+            moreControlsButton.text = if (expanded) "FEWER CONTROLS  ▴" else "MORE CONTROLS  ▾"
+            moreControlsButton.contentDescription =
+                if (expanded) "Hide diagnostics and advanced camera controls"
+                else "Show diagnostics and advanced camera controls"
+        }.apply {
+            contentDescription = "Show diagnostics and advanced camera controls"
+        }
+        cameraControlPanel.addView(moreControlsButton, LinearLayout.LayoutParams(-1, dp(36)).apply {
+            topMargin = dp(5)
+        })
+        cameraControlPanel.addView(advancedControlsPanel, LinearLayout.LayoutParams(-1, -2))
 
         recordingStatsLabel = text("READY · MP4", 10f, Color.LTGRAY)
         recordingStatsLabel.gravity = Gravity.CENTER
