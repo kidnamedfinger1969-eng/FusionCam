@@ -1,8 +1,12 @@
 package com.fusioncam
 
+import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.net.Uri
 import java.io.File
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Frame-rate measurement taken from encoded MP4 presentation timestamps.
@@ -63,30 +67,73 @@ internal object EncodedVideoFileInspector {
         val extractor = MediaExtractor()
         return try {
             extractor.setDataSource(file.absolutePath)
-            val videoTrack = (0 until extractor.trackCount).firstOrNull { index ->
-                runCatching {
-                    extractor.getTrackFormat(index)
-                        .getString(MediaFormat.KEY_MIME)
-                        ?.startsWith("video/") == true
-                }.getOrDefault(false)
-            } ?: return null
-
-            val format = extractor.getTrackFormat(videoTrack)
-            val nominalRate = if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
-                runCatching { format.getInteger(MediaFormat.KEY_FRAME_RATE) }.getOrNull()
-            } else null
-
-            val analyzer = EncodedVideoFrameRateAnalyzer()
-            extractor.selectTrack(videoTrack)
-            while (extractor.sampleTrackIndex >= 0) {
-                analyzer.addSampleTimestampUs(extractor.sampleTime)
-                if (!extractor.advance()) break
-            }
-            analyzer.result(nominalRate)
+            inspectVideoTrack(extractor)
         } catch (_: Exception) {
             null
         } finally {
             runCatching { extractor.release() }
+        }
+    }
+
+    fun inspect(context: Context, uri: Uri): EncodedVideoFrameRateStats? {
+        if (uri == Uri.EMPTY) return null
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, uri, null)
+            inspectVideoTrack(extractor)
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
+    private fun inspectVideoTrack(extractor: MediaExtractor): EncodedVideoFrameRateStats? {
+        val videoTrack = (0 until extractor.trackCount).firstOrNull { index ->
+            runCatching {
+                extractor.getTrackFormat(index)
+                    .getString(MediaFormat.KEY_MIME)
+                    ?.startsWith("video/") == true
+            }.getOrDefault(false)
+        } ?: return null
+
+        val format = extractor.getTrackFormat(videoTrack)
+        val nominalRate = if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+            runCatching { format.getInteger(MediaFormat.KEY_FRAME_RATE) }.getOrNull()
+        } else null
+
+        val analyzer = EncodedVideoFrameRateAnalyzer()
+        extractor.selectTrack(videoTrack)
+        while (extractor.sampleTrackIndex >= 0) {
+            analyzer.addSampleTimestampUs(extractor.sampleTime)
+            if (!extractor.advance()) break
+        }
+        return analyzer.result(nominalRate)
+    }
+}
+
+/**
+ * Human-readable verification for the frame rate actually encoded into an MP4.
+ * A mismatch is reported only when the measured average is outside a modest
+ * tolerance; AUTO mode reports the measured rate without comparing it to a target.
+ */
+internal object EncodedVideoFrameRateReport {
+    fun describe(
+        stats: EncodedVideoFrameRateStats?,
+        requestedFrameRate: Int?
+    ): String {
+        val measured = stats?.averageFramesPerSecond
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?: return "FPS UNVERIFIED"
+        val measuredLabel = String.format(Locale.US, "%.1f", measured)
+        val requested = requestedFrameRate?.takeIf { it > 0 }
+        val tolerance = requested?.let { maxOf(1.0, it * 0.05) }
+        return if (requested != null && tolerance != null &&
+            abs(measured - requested.toDouble()) > tolerance
+        ) {
+            "FPS MISMATCH · requested $requested · encoded $measuredLabel FPS"
+        } else {
+            "ENCODED ~$measuredLabel FPS"
         }
     }
 }

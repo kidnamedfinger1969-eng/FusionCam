@@ -2458,7 +2458,8 @@ class MainActivity : ComponentActivity() {
         outputUri: Uri,
         displayName: String,
         requestedQuality: Quality,
-        requestedResolution: VideoDimensions?
+        requestedResolution: VideoDimensions?,
+        requestedFrameRate: Int?
     ) {
         val inspectAndReport = Runnable {
             val actualResolution = runCatching {
@@ -2470,6 +2471,18 @@ class MainActivity : ComponentActivity() {
                     else -> null
                 }
             }.getOrNull()
+            val encodedFrameRate = runCatching {
+                when {
+                    externalVideoFile != null ->
+                        EncodedVideoFileInspector.inspect(externalVideoFile)
+                    outputUri != Uri.EMPTY ->
+                        EncodedVideoFileInspector.inspect(applicationContext, outputUri)
+                    else -> null
+                }
+            }.getOrNull()
+            val frameRateReport = EncodedVideoFrameRateReport.describe(
+                encodedFrameRate, requestedFrameRate
+            )
 
             val qualityLabel = when (requestedQuality) {
                 Quality.UHD -> "4K UHD"
@@ -2481,11 +2494,15 @@ class MainActivity : ComponentActivity() {
             val matches = actualResolution != null && requestedResolution != null &&
                 VideoOutputResolutionInspector.matches(requestedResolution, actualResolution)
             val report = when {
-                actualResolution == null -> "Video saved · actual resolution could not be verified"
-                requestedResolution == null -> "Video saved · " + actualResolution.describe()
-                matches -> qualityLabel + " video saved · " + actualResolution.describe()
-                else -> "RESOLUTION MISMATCH · requested " + requestedResolution.describe() +
-                    ", encoded " + actualResolution.describe()
+                actualResolution == null ->
+                    "Video saved · actual resolution could not be verified · $frameRateReport"
+                requestedResolution == null ->
+                    "Video saved · " + actualResolution.describe() + " · " + frameRateReport
+                matches ->
+                    qualityLabel + " video saved · " + actualResolution.describe() + " · " + frameRateReport
+                else ->
+                    "RESOLUTION MISMATCH · requested " + requestedResolution.describe() +
+                        ", encoded " + actualResolution.describe() + " · " + frameRateReport
             }
 
             runOnUiThread {
@@ -3291,6 +3308,7 @@ class MainActivity : ComponentActivity() {
             val name = "FusionCam_${stamp()}.mp4"
             val requestedVideoQuality = selectedVideoQuality
             val requestedVideoResolution = selectedVideoExpectedResolution
+            val requestedVideoFrameRate = selectedVideoFps.takeIf { it > 0 }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
@@ -3419,7 +3437,8 @@ class MainActivity : ComponentActivity() {
                             outputUri = event.outputResults.outputUri,
                             displayName = name,
                             requestedQuality = requestedVideoQuality,
-                            requestedResolution = requestedVideoResolution
+                            requestedResolution = requestedVideoResolution,
+                            requestedFrameRate = requestedVideoFrameRate
                         )
                     } else {
                         externalVideoFile?.delete()
