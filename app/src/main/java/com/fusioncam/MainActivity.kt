@@ -1323,7 +1323,13 @@ class MainActivity : ComponentActivity() {
                                 sensorSensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY),
                                 sensorExposureTimeNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
                                 autofocusState = result.get(CaptureResult.CONTROL_AF_STATE),
-                                lensFocusDistanceDiopters = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
+                                lensFocusDistanceDiopters = result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+                                aeExposureCompensationRequestIndex =
+                                    request.get(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION),
+                                aeExposureCompensationResultIndex =
+                                    result.get(CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION),
+                                aeExposureCompensationStepEv = camera?.cameraInfo
+                                    ?.exposureState?.exposureCompensationStep?.toFloat()
                             )
                             completedFlashStillMetadataId = metadataId
                         }
