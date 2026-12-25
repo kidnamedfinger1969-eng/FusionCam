@@ -66,8 +66,8 @@ class FusionHdrAlignmentTest {
             flat, flat.copyOf(), 96, 88, searchRadius = 5, sampleStride = 3
         )
         assertFalse(result.reliable)
-        assertEquals(0, result.offsetX)
-        assertEquals(0, result.offsetY)
+        assertEquals(0f, result.offsetX, 0f)
+        assertEquals(0f, result.offsetY, 0f)
     }
 
     @Test
