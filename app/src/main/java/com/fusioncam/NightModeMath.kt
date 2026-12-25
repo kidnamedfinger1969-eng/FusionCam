@@ -12,7 +12,9 @@ import kotlin.math.sqrt
  * Inputs must already be geometrically aligned and captured with compatible
  * exposure/white-balance settings. The first sample is the reference frame.
  * We average only samples that agree with that reference, preserving the
- * reference at moving edges or when too few stable samples remain.
+ * reference at moving edges or when too few stable samples remain. When a
+ * five-point neighbourhood is supplied, local edge gradients also influence
+ * each candidate's confidence.
  * Burst acquisition, alignment, tiled full-resolution I/O and transactional
  * save/rollback are handled by the separate NightModeFrameProcessor.
  */
@@ -25,8 +27,11 @@ internal object NightModeMath {
     private const val MIN_CHROMA_CHECK_LUMA = 0.025f
     private const val CHROMA_DISTANCE_THRESHOLD = 0.38f
     private const val MIN_TEMPORAL_CONFIDENCE_WEIGHT = 0.05f
+    private const val MIN_SPATIAL_CONFIDENCE_WEIGHT = 0.05f
+    private const val LOCAL_CONTEXT_SIZE = 5
     private const val LUMA_CONFIDENCE_STRENGTH = 2.0f
     private const val CHROMA_CONFIDENCE_STRENGTH = 1.5f
+    private const val SPATIAL_CONFIDENCE_STRENGTH = 2.5f
     private const val LINEAR_TO_SRGB_TABLE_SIZE = 4_096
 
     private val SRGB_TO_LINEAR = FloatArray(256) { channel ->
@@ -57,11 +62,16 @@ internal object NightModeMath {
      * An invalid count, missing reference or oversized burst also falls back
      * to the reference rather than silently combining an unknown frame set.
      */
-    fun fuseAlignedPixel(samples: IntArray, sampleCount: Int): Int {
+    fun fuseAlignedPixel(
+        samples: IntArray,
+        sampleCount: Int,
+        contextSamples: IntArray? = null
+    ): Int {
         if (samples.isEmpty()) return 0
         val reference = samples[0]
         if (sampleCount !in MIN_FRAME_COUNT..MAX_FRAME_COUNT ||
-            sampleCount > samples.size
+            sampleCount > samples.size ||
+            (contextSamples != null && contextSamples.size < sampleCount * LOCAL_CONTEXT_SIZE)
         ) return reference
 
         var acceptedCount = 1
@@ -72,7 +82,12 @@ internal object NightModeMath {
 
         for (index in 1 until sampleCount) {
             val candidate = samples[index]
-            val confidence = temporalConfidenceWeight(reference, candidate) ?: continue
+            val temporalConfidence = temporalConfidenceWeight(reference, candidate) ?: continue
+            val spatialConfidence = contextSamples?.let {
+                spatialConfidenceWeight(it, index)
+            } ?: 1f
+            val confidence = temporalConfidence * spatialConfidence
+            if (!confidence.isFinite() || confidence < MIN_SPATIAL_CONFIDENCE_WEIGHT) continue
             redSum += SRGB_TO_LINEAR[component(candidate, 16)] * confidence
             greenSum += SRGB_TO_LINEAR[component(candidate, 8)] * confidence
             blueSum += SRGB_TO_LINEAR[component(candidate, 0)] * confidence
@@ -96,6 +111,72 @@ internal object NightModeMath {
     /** Exposes the robust temporal weight to deterministic unit tests. */
     internal fun temporalConfidenceWeightForTest(reference: Int, candidate: Int): Float =
         temporalConfidenceWeight(reference, candidate) ?: 0f
+
+    /** Compares local horizontal and vertical luma gradients around an aligned pixel. */
+    internal fun spatialConfidenceWeightForTest(
+        referenceNeighborhood: IntArray,
+        candidateNeighborhood: IntArray
+    ): Float {
+        if (referenceNeighborhood.size != LOCAL_CONTEXT_SIZE ||
+            candidateNeighborhood.size != LOCAL_CONTEXT_SIZE
+        ) return 0f
+        val context = IntArray(LOCAL_CONTEXT_SIZE * 2)
+        referenceNeighborhood.copyInto(context, destinationOffset = 0)
+        candidateNeighborhood.copyInto(context, destinationOffset = LOCAL_CONTEXT_SIZE)
+        return spatialConfidenceWeight(context, 1)
+    }
+
+    private fun spatialConfidenceWeight(contextSamples: IntArray, candidateIndex: Int): Float =
+        spatialConfidenceWeight(
+            contextSamples,
+            referenceOffset = 0,
+            candidateOffset = candidateIndex * LOCAL_CONTEXT_SIZE
+        )
+
+    private fun spatialConfidenceWeight(
+        neighborhoods: IntArray,
+        referenceOffset: Int,
+        candidateOffset: Int
+    ): Float {
+        // Gamma-domain integer luma keeps this extra per-pixel check inexpensive;
+        // the actual colour averaging below remains linear-light.
+        val referenceHorizontal =
+            fastLuminance8(neighborhoods[referenceOffset + 2]) -
+                fastLuminance8(neighborhoods[referenceOffset + 1])
+        val candidateHorizontal =
+            fastLuminance8(neighborhoods[candidateOffset + 2]) -
+                fastLuminance8(neighborhoods[candidateOffset + 1])
+        val referenceVertical =
+            fastLuminance8(neighborhoods[referenceOffset + 4]) -
+                fastLuminance8(neighborhoods[referenceOffset + 3])
+        val candidateVertical =
+            fastLuminance8(neighborhoods[candidateOffset + 4]) -
+                fastLuminance8(neighborhoods[candidateOffset + 3])
+
+        val meanGradientDifference = (
+            abs(referenceHorizontal - candidateHorizontal) +
+                abs(referenceVertical - candidateVertical)
+            ) * 0.5f
+        val centreLuma = max(
+            fastLuminance8(neighborhoods[referenceOffset]),
+            fastLuminance8(neighborhoods[candidateOffset])
+        )
+        val threshold = 9f + 37f * sqrt(centreLuma / 255f)
+        if (!meanGradientDifference.isFinite() || !threshold.isFinite() || threshold <= 0f) {
+            return MIN_SPATIAL_CONFIDENCE_WEIGHT
+        }
+        val normalizedResidual = meanGradientDifference / threshold
+        return (1f / (
+            1f + SPATIAL_CONFIDENCE_STRENGTH * normalizedResidual * normalizedResidual
+        )).coerceIn(MIN_SPATIAL_CONFIDENCE_WEIGHT, 1f)
+    }
+
+    private fun fastLuminance8(pixel: Int): Int {
+        val red = component(pixel, 16)
+        val green = component(pixel, 8)
+        val blue = component(pixel, 0)
+        return (red * 77 + green * 150 + blue * 29 + 128) shr 8
+    }
 
     /**
      * Returns a bounded confidence weight for one aligned temporal sample.

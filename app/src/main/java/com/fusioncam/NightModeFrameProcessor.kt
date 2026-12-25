@@ -209,19 +209,24 @@ internal object NightModeFrameProcessor {
         val frameCount = decoders.size
         val regions = arrayOfNulls<Bitmap>(frameCount)
         val regionTops = IntArray(frameCount)
-        val rowPixels = Array(frameCount) { IntArray(width) }
+        val topRows = Array(frameCount) { IntArray(width) }
+        val centreRows = Array(frameCount) { IntArray(width) }
+        val bottomRows = Array(frameCount) { IntArray(width) }
         val outputRow = IntArray(width)
         val samples = IntArray(frameCount)
+        // Five values per frame: centre, left, right, above and below.
+        val contextSamples = IntArray(frameCount * 5)
 
         var tileTop = 0
         while (tileTop < height) {
             val tileBottom = min(height, tileTop + TILE_HEIGHT)
             try {
                 for (frameIndex in 0 until frameCount) {
-                    val sourceTop = tileTop + shifts[frameIndex].y
-                    val sourceBottom = tileBottom + shifts[frameIndex].y
-                    val validTop = max(0, sourceTop)
-                    val validBottom = min(height, sourceBottom)
+                    // One-pixel overlap provides local edge context across tile boundaries.
+                    val sourceTop = tileTop + shifts[frameIndex].y - 1
+                    val sourceBottom = tileBottom + shifts[frameIndex].y + 1
+                    val validTop = min(height, max(0, sourceTop))
+                    val validBottom = min(height, max(0, sourceBottom))
                     regionTops[frameIndex] = validTop
                     if (validBottom > validTop) {
                         regions[frameIndex] = decodeRegion(
@@ -235,24 +240,31 @@ internal object NightModeFrameProcessor {
                         val sourceY = y + shifts[index].y
                         sourceY in 0 until height && regions[index] != null
                     }
+                    val validContextRows = validRows && (0 until frameCount).all { index ->
+                        val sourceY = y + shifts[index].y
+                        sourceY in 1 until height - 1
+                    }
                     if (validRows) {
                         for (index in 0 until frameCount) {
                             val sourceY = y + shifts[index].y
-                            regions[index]!!.getPixels(
-                                rowPixels[index],
-                                0,
-                                width,
-                                0,
-                                sourceY - regionTops[index],
-                                width,
-                                1
+                            val region = regions[index]!!
+                            val rowInRegion = sourceY - regionTops[index]
+                            region.getPixels(
+                                centreRows[index], 0, width, 0, rowInRegion, width, 1
                             )
+                            if (validContextRows) {
+                                region.getPixels(
+                                    topRows[index], 0, width, 0, rowInRegion - 1, width, 1
+                                )
+                                region.getPixels(
+                                    bottomRows[index], 0, width, 0, rowInRegion + 1, width, 1
+                                )
+                            }
                         }
                     } else {
-                        // The reference row is always available and is safer than
-                        // fusing pixels that fall outside any shifted source frame.
+                        // If any shifted row falls outside the image, use the reference.
                         regions[0]!!.getPixels(
-                            rowPixels[0], 0, width, 0, y - regionTops[0], width, 1
+                            centreRows[0], 0, width, 0, y - regionTops[0], width, 1
                         )
                     }
 
@@ -262,11 +274,32 @@ internal object NightModeFrameProcessor {
                         }
                         if (validColumns) {
                             for (index in 0 until frameCount) {
-                                samples[index] = rowPixels[index][x + shifts[index].x]
+                                val sourceX = x + shifts[index].x
+                                samples[index] = centreRows[index][sourceX]
                             }
-                            outputRow[x] = NightModeMath.fuseAlignedPixel(samples, frameCount)
+                            val validContextColumns = validContextRows &&
+                                (0 until frameCount).all { index ->
+                                    x + shifts[index].x in 1 until width - 1
+                                }
+                            if (validContextColumns) {
+                                for (index in 0 until frameCount) {
+                                    val sourceX = x + shifts[index].x
+                                    val contextOffset = index * 5
+                                    contextSamples[contextOffset] = centreRows[index][sourceX]
+                                    contextSamples[contextOffset + 1] = centreRows[index][sourceX - 1]
+                                    contextSamples[contextOffset + 2] = centreRows[index][sourceX + 1]
+                                    contextSamples[contextOffset + 3] = topRows[index][sourceX]
+                                    contextSamples[contextOffset + 4] = bottomRows[index][sourceX]
+                                }
+                                outputRow[x] = NightModeMath.fuseAlignedPixel(
+                                    samples, frameCount, contextSamples
+                                )
+                            } else {
+                                // Image borders use the existing pixel-only confidence path.
+                                outputRow[x] = NightModeMath.fuseAlignedPixel(samples, frameCount)
+                            }
                         } else {
-                            outputRow[x] = rowPixels[0][x]
+                            outputRow[x] = centreRows[0][x]
                         }
                     }
                     output.setPixels(outputRow, 0, width, 0, y, width, 1)

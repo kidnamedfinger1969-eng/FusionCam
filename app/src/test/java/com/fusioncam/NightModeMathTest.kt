@@ -53,6 +53,38 @@ class NightModeMathTest {
     }
 
     @Test
+    fun downweightsCandidateWhoseLocalEdgePatternDoesNotMatch() {
+        val reference = intArrayOf(
+            0xff808080.toInt(),
+            0xff404040.toInt(),
+            0xffc0c0c0.toInt(),
+            0xff808080.toInt(),
+            0xff808080.toInt()
+        )
+        val matching = intArrayOf(
+            0xff828282.toInt(),
+            0xff424242.toInt(),
+            0xffc2c2c2.toInt(),
+            0xff828282.toInt(),
+            0xff828282.toInt()
+        )
+        val shiftedEdge = intArrayOf(
+            0xff828282.toInt(),
+            0xffc2c2c2.toInt(),
+            0xff424242.toInt(),
+            0xff828282.toInt(),
+            0xff828282.toInt()
+        )
+
+        val matchingWeight = NightModeMath.spatialConfidenceWeightForTest(reference, matching)
+        val shiftedEdgeWeight = NightModeMath.spatialConfidenceWeightForTest(reference, shiftedEdge)
+
+        assertTrue(matchingWeight > shiftedEdgeWeight)
+        assertTrue(shiftedEdgeWeight >= 0.05f)
+        assertTrue(matchingWeight <= 1f)
+    }
+
+    @Test
     fun rejectsMovingObjectWithDifferentColourAtSimilarBrightness() {
         val neutral = 0xff808080.toInt()
         val movingOrange = 0xffc8503c.toInt()
