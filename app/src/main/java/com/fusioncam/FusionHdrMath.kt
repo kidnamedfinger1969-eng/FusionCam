@@ -176,7 +176,7 @@ internal object FusionHdrMath {
         under: StillCaptureExposure,
         over: StillCaptureExposure
     ): FusionHdrExposureCalibration? {
-        if (listOf(centre, under, over).any { it.flashFired == true }) return null
+        if (listOf(centre, under, over).any { it.flashFired != false }) return null
 
         val centreLogExposure = log2Exposure(centre) ?: return null
         val underLogExposure = log2Exposure(under) ?: return null

@@ -245,6 +245,7 @@ class FusionHdrMathTest {
         assertNull(FusionHdrMath.calibrateActualExposure(centre, darker.copy(iso = null), brighter))
         assertNull(FusionHdrMath.calibrateActualExposure(centre, darker.copy(exposureTimeNs = 0L), brighter))
         assertNull(FusionHdrMath.calibrateActualExposure(centre, darker, brighter.copy(flashFired = true)))
+        assertNull(FusionHdrMath.calibrateActualExposure(centre, darker.copy(flashFired = null), brighter))
     }
 
     @Test

@@ -56,6 +56,13 @@ internal object FusionHdrProcessor {
                 over = exposures[2]
             ) ?: return false
 
+            // Pixel arrays can have identical dimensions while their EXIF
+            // display orientations differ if the phone rotates mid-bracket.
+            val referenceOrientation = readOrientation(frames.first())
+            if (frames.drop(1).any { readOrientation(it) != referenceOrientation }) {
+                return false
+            }
+
             frames.forEach { file ->
                 val decoder = BitmapRegionDecoder.newInstance(file.absolutePath, false)
                     ?: return false
@@ -316,6 +323,12 @@ internal object FusionHdrProcessor {
         (((pixel ushr 16) and 0xff) * 0.2126f +
             ((pixel ushr 8) and 0xff) * 0.7152f +
             (pixel and 0xff) * 0.0722f) / 255f
+
+    private fun readOrientation(file: File): Int =
+        ExifInterface(file).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+        )
 
     private fun copyExif(source: File, destination: File) {
         val original = ExifInterface(source)
