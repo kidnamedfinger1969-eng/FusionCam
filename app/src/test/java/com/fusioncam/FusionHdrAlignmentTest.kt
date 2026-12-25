@@ -64,6 +64,23 @@ class FusionHdrAlignmentTest {
         assertFalse(FusionHdrAlignment.estimateTranslation(FloatArray(8), data, 64, 64).reliable)
     }
 
+    @Test
+    fun rejectsNonFiniteAndOutOfRangeLuminanceSamplesAnywhereInTheBuffers() {
+        val width = 64
+        val height = 64
+        val valid = texturedFrame(width, height)
+
+        val nanReference = valid.copyOf().apply { this[lastIndex] = Float.NaN }
+        val infiniteCandidate = valid.copyOf().apply { this[lastIndex] = Float.POSITIVE_INFINITY }
+        val negativeReference = valid.copyOf().apply { this[lastIndex] = -0.01f }
+        val overRangeCandidate = valid.copyOf().apply { this[lastIndex] = 1.01f }
+
+        assertFalse(FusionHdrAlignment.estimateTranslation(nanReference, valid, width, height).reliable)
+        assertFalse(FusionHdrAlignment.estimateTranslation(valid, infiniteCandidate, width, height).reliable)
+        assertFalse(FusionHdrAlignment.estimateTranslation(negativeReference, valid, width, height).reliable)
+        assertFalse(FusionHdrAlignment.estimateTranslation(valid, overRangeCandidate, width, height).reliable)
+    }
+
     private fun texturedFrame(width: Int, height: Int): FloatArray =
         FloatArray(width * height) { index ->
             val x = index % width
