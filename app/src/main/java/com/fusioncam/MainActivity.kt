@@ -5849,10 +5849,13 @@ class MainActivity : ComponentActivity() {
             } else null
             val flashStrengthRequestAvailable = Build.VERSION.SDK_INT >= 35 &&
                 CaptureRequest.FLASH_STRENGTH_LEVEL in requestKeys
-            val manualFlashStrengthSupported = flashInfoAvailable &&
-                flashSingleStrengthMax != null && flashSingleStrengthMax > 1 &&
-                flashTorchStrengthMax != null && flashTorchStrengthMax > 1 &&
-                flashStrengthRequestAvailable
+            val flashStrengthSupport = FlashStrengthSupport.evaluate(
+                apiLevel = Build.VERSION.SDK_INT,
+                flashUnitAvailable = flashInfoAvailable,
+                singleStrengthMaxLevel = flashSingleStrengthMax,
+                torchStrengthMaxLevel = flashTorchStrengthMax,
+                hasStrengthRequestKey = flashStrengthRequestAvailable
+            )
             val streamMap = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             val jpegStandardSizes = streamMap
                 ?.getOutputSizes(android.graphics.ImageFormat.JPEG)?.toList().orEmpty()
@@ -5968,19 +5971,8 @@ class MainActivity : ComponentActivity() {
                 .append(compensationRange?.let { "${it.lower}..${it.upper}" } ?: "not advertised")
                 .append(" · step ").append(compensationStep?.toString() ?: "not advertised").append("\n")
             output.append("Flash unit available: ").append(flashInfoAvailable).append("\n")
-            output.append("Manual flash strength control: ").append(
-                when {
-                    Build.VERSION.SDK_INT < 35 -> "requires Android API 35 or newer"
-                    manualFlashStrengthSupported -> "advertised (runtime request validation still required)"
-                    !flashInfoAvailable -> "unavailable: no flash unit reported"
-                    flashSingleStrengthMax == null || flashTorchStrengthMax == null ->
-                        "not advertised by this camera"
-                    flashSingleStrengthMax <= 1 || flashTorchStrengthMax <= 1 ->
-                        "not supported: hardware reports no multi-level flash output"
-                    !flashStrengthRequestAvailable -> "not supported: FLASH_STRENGTH_LEVEL request key missing"
-                    else -> "not fully advertised"
-                }
-            ).append("\n")
+            output.append("Manual flash strength control: ")
+                .append(flashStrengthSupport.description).append("\n")
             output.append("Single-flash strength: max ").append(
                 flashSingleStrengthMax?.toString() ?: "not advertised"
             ).append(" · default ").append(
