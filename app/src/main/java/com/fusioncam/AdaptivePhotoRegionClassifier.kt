@@ -139,16 +139,24 @@ internal object AdaptivePhotoRegionClassifier {
         if (range < MIN_TEXTURE_RANGE || range > MAX_TEXTURE_RANGE) return false
 
         var horizontal = 0
-        if (abs(ul - ur) >= TEXTURE_EDGE_THRESHOLD) horizontal++
-        if (abs(l - r) >= TEXTURE_EDGE_THRESHOLD) horizontal++
-        if (abs(ll - lr) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(ul - a) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(a - ur) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(l - c) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(c - r) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(ll - b) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(b - lr) >= TEXTURE_EDGE_THRESHOLD) horizontal++
 
         var vertical = 0
-        if (abs(ul - ll) >= TEXTURE_EDGE_THRESHOLD) vertical++
-        if (abs(a - b) >= TEXTURE_EDGE_THRESHOLD) vertical++
-        if (abs(ur - lr) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(ul - l) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(l - ll) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(a - c) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(c - b) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(ur - r) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(r - lr) >= TEXTURE_EDGE_THRESHOLD) vertical++
 
-        val diagonal = (abs(ul - lr) + abs(ur - ll)) * 0.5f
+        val diagonal = (
+            abs(ul - c) + abs(ur - c) + abs(ll - c) + abs(lr - c)
+            ) * 0.25f
         return horizontal >= 2 && vertical >= 2 &&
             horizontal + vertical >= MIN_TEXTURE_EDGE_COUNT &&
             diagonal >= TEXTURE_DIAGONAL_THRESHOLD
@@ -166,6 +174,6 @@ internal object AdaptivePhotoRegionClassifier {
     private const val MIN_TEXTURE_RANGE = 14f
     private const val MAX_TEXTURE_RANGE = 220f
     private const val TEXTURE_EDGE_THRESHOLD = 7f
-    private const val MIN_TEXTURE_EDGE_COUNT = 5
+    private const val MIN_TEXTURE_EDGE_COUNT = 7
     private const val TEXTURE_DIAGONAL_THRESHOLD = 8f
 }

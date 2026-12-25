@@ -22,6 +22,7 @@ import kotlin.math.min
  */
 internal object GeneralPhotoProcessor {
     private const val MAX_PROCESSING_PIXELS = 16_000_000L
+    private const val REGION_PROFILE_BLOCK_SIZE = 16
     private const val DEFAULT_JPEG_OUTPUT_QUALITY = 98
     private const val CHROMA_DENOISE_BLEND = 0.12f
     private const val CHROMA_SIMILARITY_THRESHOLD = 22f
@@ -185,9 +186,59 @@ internal object GeneralPhotoProcessor {
      * Four reusable scanlines are enough for the cross-shaped neighbourhood.
      * Source rows are retained until their neighbours have been processed.
      */
+    private data class RegionProfileGrid(
+        val columns: Int,
+        val masks: IntArray
+    )
+
+    /**
+     * Classifies one representative 3x3 neighbourhood per 16x16 block.
+     * This keeps region analysis inexpensive on the A54 and avoids repeating
+     * colour/texture classification for every full-resolution output pixel.
+     */
+    private fun buildRegionProfileGrid(bitmap: Bitmap): RegionProfileGrid {
+        val width = bitmap.width
+        val height = bitmap.height
+        val block = REGION_PROFILE_BLOCK_SIZE
+        val columns = (width + block - 1) / block
+        val rows = (height + block - 1) / block
+        val masks = IntArray(columns * rows)
+        val upper = IntArray(width)
+        val center = IntArray(width)
+        val lower = IntArray(width)
+
+        for (gridY in 0 until rows) {
+            val sampleY = min(height - 1, gridY * block + block / 2)
+            val upperY = max(0, sampleY - 1)
+            val lowerY = min(height - 1, sampleY + 1)
+            bitmap.getPixels(upper, 0, width, 0, upperY, width, 1)
+            bitmap.getPixels(center, 0, width, 0, sampleY, width, 1)
+            bitmap.getPixels(lower, 0, width, 0, lowerY, width, 1)
+
+            for (gridX in 0 until columns) {
+                val x = min(width - 1, gridX * block + block / 2)
+                val left = max(0, x - 1)
+                val right = min(width - 1, x + 1)
+                masks[gridY * columns + gridX] = AdaptivePhotoRegionClassifier.classify(
+                    center[x],
+                    center[left],
+                    center[right],
+                    upper[x],
+                    lower[x],
+                    upper[left],
+                    upper[right],
+                    lower[left],
+                    lower[right]
+                )
+            }
+        }
+        return RegionProfileGrid(columns, masks)
+    }
+
     private fun enhanceBitmapRows(bitmap: Bitmap) {
         val width = bitmap.width
         val height = bitmap.height
+        val regionProfiles = buildRegionProfileGrid(bitmap)
         var previous = IntArray(width)
         var current = IntArray(width)
         var next = IntArray(width)
@@ -210,9 +261,15 @@ internal object GeneralPhotoProcessor {
                 val upperRight = previous[min(width - 1, x + 1)]
                 val lowerLeft = next[max(0, x - 1)]
                 val lowerRight = next[min(width - 1, x + 1)]
+                val blockRow = y / REGION_PROFILE_BLOCK_SIZE
+                val blockColumn = x / REGION_PROFILE_BLOCK_SIZE
+                val regionMask = regionProfiles.masks[
+                    blockRow * regionProfiles.columns + blockColumn
+                ]
                 output[x] = enhancePixel(
                     current[x], left, right, previous[x], next[x],
-                    upperLeft, upperRight, lowerLeft, lowerRight
+                    upperLeft, upperRight, lowerLeft, lowerRight,
+                    regionMaskOverride = regionMask
                 )
             }
             bitmap.setPixels(output, 0, width, 0, y, width, 1)
@@ -403,16 +460,21 @@ internal object GeneralPhotoProcessor {
         upperLeft: Int,
         upperRight: Int,
         lowerLeft: Int,
-        lowerRight: Int
+        lowerRight: Int,
+        regionMaskOverride: Int = -1
     ): Int {
         val red = (center ushr 16) and 0xff
         val green = (center ushr 8) and 0xff
         val blue = center and 0xff
         val centerY = luminance(red, green, blue)
-        val regionMask = AdaptivePhotoRegionClassifier.classify(
-            center, left, right, above, below,
-            upperLeft, upperRight, lowerLeft, lowerRight
-        )
+        val regionMask = if (regionMaskOverride >= 0) {
+            regionMaskOverride
+        } else {
+            AdaptivePhotoRegionClassifier.classify(
+                center, left, right, above, below,
+                upperLeft, upperRight, lowerLeft, lowerRight
+            )
+        }
         val isSkin = (regionMask and AdaptivePhotoRegionClassifier.SKIN) != 0
         val isLandscape = (regionMask and AdaptivePhotoRegionClassifier.LANDSCAPE) != 0
         val isFineTexture = (regionMask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
