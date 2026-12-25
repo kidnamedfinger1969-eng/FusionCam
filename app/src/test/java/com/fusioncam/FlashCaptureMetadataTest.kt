@@ -69,7 +69,9 @@ class FlashCaptureMetadataTest {
             flashStrengthLevel = null,
             aeState = CaptureResult.CONTROL_AE_STATE_CONVERGED,
             sensorSensitivity = 1600,
-            sensorExposureTimeNs = 20_000_000L
+            sensorExposureTimeNs = 20_000_000L,
+            autofocusState = CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED,
+            lensFocusDistanceDiopters = 2.5f
         )
 
         assertTrue(report.contains("AE STATE CONVERGED"))
@@ -89,7 +91,9 @@ class FlashCaptureMetadataTest {
             flashStrengthLevel = null,
             aeState = CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED,
             sensorSensitivity = 800,
-            sensorExposureTimeNs = 1_500_000_000L
+            sensorExposureTimeNs = 1_500_000_000L,
+            autofocusState = CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED,
+            lensFocusDistanceDiopters = 0.0f
         )
 
         assertTrue(report.contains("AE STATE FLASH REQUIRED"))
