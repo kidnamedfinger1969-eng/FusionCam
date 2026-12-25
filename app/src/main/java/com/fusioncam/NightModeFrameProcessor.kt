@@ -8,6 +8,7 @@ import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -30,7 +31,7 @@ internal object NightModeFrameProcessor {
     private const val JPEG_QUALITY = 97
 
     private data class Thumbnail(val width: Int, val height: Int, val luma: ByteArray)
-    private data class Shift(val x: Int, val y: Int)
+    private data class Shift(val x: Float, val y: Float)
 
     fun fuseFiles(
         frames: List<File>,
@@ -87,7 +88,7 @@ internal object NightModeFrameProcessor {
 
             val shifts = ArrayList<Shift>(frames.size)
             val alignmentReliability = MutableList(frames.size) { false }
-            shifts += Shift(0, 0)
+            shifts += Shift(0f, 0f)
             alignmentReliability[0] = true
             for (index in 1 until frames.size) {
                 val estimate = NightModeAlignment.estimateTranslation(
@@ -99,12 +100,12 @@ internal object NightModeFrameProcessor {
                 if (estimate.reliable) {
                     alignmentReliability[index] = true
                     shifts += Shift(
-                        (estimate.offsetX * width.toFloat() / reference.width).roundToInt(),
-                        (estimate.offsetY * height.toFloat() / reference.height).roundToInt()
+                        estimate.offsetX * width.toFloat() / reference.width,
+                        estimate.offsetY * height.toFloat() / reference.height
                     )
                 } else {
                     // Do not guess an offset. Keep other reliable burst frames usable.
-                    shifts += Shift(0, 0)
+                    shifts += Shift(0f, 0f)
                 }
             }
 
@@ -214,6 +215,11 @@ internal object NightModeFrameProcessor {
         val bottomRows = Array(frameCount) { IntArray(width) }
         val outputRow = IntArray(width)
         val samples = IntArray(frameCount)
+        // Reused coordinate buffers avoid allocating in the full-resolution pixel loop.
+        val sourceY = FloatArray(frameCount)
+        val sourceY0 = IntArray(frameCount)
+        val sourceX = FloatArray(frameCount)
+        val sourceX0 = IntArray(frameCount)
         // Five values per frame: centre, left, right, above and below.
         val contextSamples = IntArray(frameCount * 5)
 
@@ -222,9 +228,10 @@ internal object NightModeFrameProcessor {
             val tileBottom = min(height, tileTop + TILE_HEIGHT)
             try {
                 for (frameIndex in 0 until frameCount) {
-                    // One-pixel overlap provides local edge context across tile boundaries.
-                    val sourceTop = tileTop + shifts[frameIndex].y - 1
-                    val sourceBottom = tileBottom + shifts[frameIndex].y + 1
+                    val shiftY = shifts[frameIndex].y
+                    // Decode overlap for vertical bilinear sampling and local edge context.
+                    val sourceTop = floor(tileTop + shiftY).toInt() - 1
+                    val sourceBottom = floor(tileBottom - 1 + shiftY).toInt() + 2
                     val validTop = min(height, max(0, sourceTop))
                     val validBottom = min(height, max(0, sourceBottom))
                     regionTops[frameIndex] = validTop
@@ -236,66 +243,79 @@ internal object NightModeFrameProcessor {
                 }
 
                 for (y in tileTop until tileBottom) {
+                    for (index in 0 until frameCount) {
+                        sourceY[index] = y.toFloat() + shifts[index].y
+                        sourceY0[index] = floor(sourceY[index]).toInt()
+                    }
                     val validRows = (0 until frameCount).all { index ->
-                        val sourceY = y + shifts[index].y
-                        sourceY in 0 until height && regions[index] != null
+                        sourceY0[index] in 0 until height - 1 && regions[index] != null
                     }
                     val validContextRows = validRows && (0 until frameCount).all { index ->
-                        val sourceY = y + shifts[index].y
-                        sourceY in 1 until height - 1
+                        sourceY0[index] in 1 until height - 1
                     }
                     if (validRows) {
                         for (index in 0 until frameCount) {
-                            val sourceY = y + shifts[index].y
                             val region = regions[index]!!
-                            val rowInRegion = sourceY - regionTops[index]
+                            val rowInRegion = sourceY0[index] - regionTops[index]
                             region.getPixels(
                                 centreRows[index], 0, width, 0, rowInRegion, width, 1
+                            )
+                            // The following row is needed for fractional vertical shifts.
+                            region.getPixels(
+                                bottomRows[index], 0, width, 0, rowInRegion + 1, width, 1
                             )
                             if (validContextRows) {
                                 region.getPixels(
                                     topRows[index], 0, width, 0, rowInRegion - 1, width, 1
                                 )
-                                region.getPixels(
-                                    bottomRows[index], 0, width, 0, rowInRegion + 1, width, 1
-                                )
                             }
                         }
                     } else {
-                        // If any shifted row falls outside the image, use the reference.
+                        // Any unsafe shifted row falls back to the unmodified reference.
                         regions[0]!!.getPixels(
                             centreRows[0], 0, width, 0, y - regionTops[0], width, 1
                         )
                     }
 
                     for (x in 0 until width) {
+                        for (index in 0 until frameCount) {
+                            sourceX[index] = x.toFloat() + shifts[index].x
+                            sourceX0[index] = floor(sourceX[index]).toInt()
+                        }
                         val validColumns = validRows && (0 until frameCount).all { index ->
-                            x + shifts[index].x in 0 until width
+                            sourceX0[index] in 0 until width - 1
                         }
                         if (validColumns) {
                             for (index in 0 until frameCount) {
-                                val sourceX = x + shifts[index].x
-                                samples[index] = centreRows[index][sourceX]
+                                val sx = sourceX0[index]
+                                samples[index] = NightModeMath.interpolateBilinearArgb(
+                                    centreRows[index][sx],
+                                    centreRows[index][sx + 1],
+                                    bottomRows[index][sx],
+                                    bottomRows[index][sx + 1],
+                                    sourceX[index] - sx,
+                                    sourceY[index] - sourceY0[index]
+                                )
                             }
                             val validContextColumns = validContextRows &&
                                 (0 until frameCount).all { index ->
-                                    x + shifts[index].x in 1 until width - 1
+                                    sourceX0[index] in 1 until width - 1
                                 }
                             if (validContextColumns) {
                                 for (index in 0 until frameCount) {
-                                    val sourceX = x + shifts[index].x
+                                    val sx = sourceX0[index]
                                     val contextOffset = index * 5
-                                    contextSamples[contextOffset] = centreRows[index][sourceX]
-                                    contextSamples[contextOffset + 1] = centreRows[index][sourceX - 1]
-                                    contextSamples[contextOffset + 2] = centreRows[index][sourceX + 1]
-                                    contextSamples[contextOffset + 3] = topRows[index][sourceX]
-                                    contextSamples[contextOffset + 4] = bottomRows[index][sourceX]
+                                    contextSamples[contextOffset] = samples[index]
+                                    contextSamples[contextOffset + 1] = centreRows[index][sx - 1]
+                                    contextSamples[contextOffset + 2] = centreRows[index][sx + 1]
+                                    contextSamples[contextOffset + 3] = topRows[index][sx]
+                                    contextSamples[contextOffset + 4] = bottomRows[index][sx]
                                 }
                                 outputRow[x] = NightModeMath.fuseAlignedPixel(
                                     samples, frameCount, contextSamples
                                 )
                             } else {
-                                // Image borders use the existing pixel-only confidence path.
+                                // Image borders use the established pixel-only confidence path.
                                 outputRow[x] = NightModeMath.fuseAlignedPixel(samples, frameCount)
                             }
                         } else {
