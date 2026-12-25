@@ -2916,22 +2916,26 @@ class MainActivity : ComponentActivity() {
                     offFuture.get()
                     true
                 }.getOrDefault(false)
-                if (stopGeneration == flashFocusAssistGeneration) {
-                    flashFocusAssistTorchOffConfirmed = disableSucceeded
-                }
                 val mayCapture = FlashFocusAssistPolicy.shouldContinueWithFlashCapture(
                     torchOffRequestSucceeded = disableSucceeded,
                     timedOut = false
                 )
                 if (mayCapture) {
-                    // Settle the LED/camera pipeline before a waiting ImageCapture flash.
-                    onStopped?.let { callback ->
-                        mainHandler.postDelayed(
-                            { callback(stopGeneration == flashFocusAssistGeneration && flashFocusAssistTorchOffConfirmed) },
-                            FlashFocusAssistPolicy.TORCH_OFF_SETTLE_MS
-                        )
-                    }
+                    // Keep the shared state unconfirmed until the full LED/camera
+                    // hand-off interval has elapsed. This also covers timer-driven
+                    // shutdowns where no capture callback is waiting yet.
+                    mainHandler.postDelayed(
+                        {
+                            val stillCurrent = stopGeneration == flashFocusAssistGeneration
+                            if (stillCurrent) flashFocusAssistTorchOffConfirmed = true
+                            onStopped?.invoke(stillCurrent)
+                        },
+                        FlashFocusAssistPolicy.TORCH_OFF_SETTLE_MS
+                    )
                 } else {
+                    if (stopGeneration == flashFocusAssistGeneration) {
+                        flashFocusAssistTorchOffConfirmed = false
+                    }
                     runCatching { assistCamera.cameraControl.enableTorch(false) }
                     onStopped?.invoke(false)
                 }
