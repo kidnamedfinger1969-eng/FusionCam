@@ -61,7 +61,7 @@ class EncodedVideoFrameRateAnalyzerTest {
     }
 
     @Test
-    fun ignoresNegativeEndOfStreamSentinels() {
+    fun ignoresMinusOneEndOfStreamSentinels() {
         val analyzer = EncodedVideoFrameRateAnalyzer().apply {
             addSampleTimestampUs(-1L)
             addSampleTimestampUs(0L)
@@ -69,5 +69,27 @@ class EncodedVideoFrameRateAnalyzerTest {
             addSampleTimestampUs(-1L)
         }
         assertEquals(120.0, analyzer.result()!!.averageFramesPerSecond, 0.1)
+    } 
+    @Test
+    fun measuresPresentationTimestampsWithNegativeCompositionOffsets() {
+        val analyzer = EncodedVideoFrameRateAnalyzer().apply {
+            addSampleTimestampUs(-20_000L)
+            addSampleTimestampUs(-11_667L)
+            addSampleTimestampUs(-3_334L)
+        }
+
+        assertEquals(3L, analyzer.result()?.frameCount)
+        assertEquals(120.0, analyzer.result()!!.averageFramesPerSecond, 0.1)
+    }
+
+    @Test
+    fun rejectsTimestampSpansThatWouldOverflowDurationArithmetic() {
+        val analyzer = EncodedVideoFrameRateAnalyzer().apply {
+            addSampleTimestampUs(Long.MIN_VALUE)
+            addSampleTimestampUs(0L)
+            addSampleTimestampUs(Long.MAX_VALUE)
+        }
+
+        assertNull(analyzer.result())
     }
 }

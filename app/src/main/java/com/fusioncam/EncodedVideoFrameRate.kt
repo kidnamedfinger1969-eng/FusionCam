@@ -28,7 +28,9 @@ internal class EncodedVideoFrameRateAnalyzer {
     private var hasInvalidTimestampOrder = false
 
     fun addSampleTimestampUs(timestampUs: Long) {
-        if (timestampUs < 0L) return
+        // MediaExtractor uses -1 as its end-of-stream sentinel. Other negative
+        // presentation timestamps can be valid when an MP4 has a composition offset.
+        if (timestampUs == -1L) return
         val previous = lastTimestampUs
         if (previous != null && timestampUs <= previous) {
             hasInvalidTimestampOrder = true
@@ -43,6 +45,10 @@ internal class EncodedVideoFrameRateAnalyzer {
         if (hasInvalidTimestampOrder || frameCount < 2L) return null
         val first = firstTimestampUs ?: return null
         val last = lastTimestampUs ?: return null
+        // Guard subtraction before calculating the duration. Extreme/corrupt
+        // timestamp spans must be reported as unverified, not overflow into a
+        // plausible-looking positive frame rate.
+        if (first < 0L && last > Long.MAX_VALUE + first) return null
         val duration = last - first
         if (duration <= 0L) return null
         val fps = (frameCount - 1L).toDouble() * 1_000_000.0 / duration.toDouble()
