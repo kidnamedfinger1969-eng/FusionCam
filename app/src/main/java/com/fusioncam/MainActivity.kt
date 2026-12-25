@@ -2876,11 +2876,18 @@ class MainActivity : ComponentActivity() {
         val stopGeneration = flashFocusAssistGeneration
         flashFocusAssistOffRunnable?.let(mainHandler::removeCallbacks)
         flashFocusAssistOffRunnable = null
-        val assistCamera = flashFocusAssistCamera
+        val previousAssistCamera = flashFocusAssistCamera
+        // If the old camera session failed to confirm torch-off, retry against
+        // the currently bound camera after a resume/rebind. Otherwise, a
+        // transient background failure could permanently block flash captures.
+        val assistCamera = previousAssistCamera ?: if (
+            FlashFocusAssistPolicy.shouldRequestTorchOff(
+                assistCameraAvailable = false,
+                torchOffConfirmed = flashFocusAssistTorchOffConfirmed
+            )
+        ) camera else null
         flashFocusAssistCamera = null
         if (assistCamera == null) {
-            // A maximum-illumination timer may already have requested torch-off.
-            // Keep its asynchronous result instead of assuming it succeeded.
             onStopped?.invoke(flashFocusAssistTorchOffConfirmed)
             return
         }

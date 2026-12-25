@@ -26,6 +26,14 @@ internal object FlashFocusAssistPolicy {
         torchOffRequestSucceeded: Boolean,
         timedOut: Boolean
     ): Boolean = torchOffRequestSucceeded && !timedOut
+    /**
+     * Retry torch-off on the current camera session when no assist camera is
+     * retained but the previous session never confirmed that its LED stopped.
+     */
+    fun shouldRequestTorchOff(
+        assistCameraAvailable: Boolean,
+        torchOffConfirmed: Boolean
+    ): Boolean = assistCameraAvailable || !torchOffConfirmed
 
     fun shouldUseTemporaryAssist(
         flashEnabled: Boolean,

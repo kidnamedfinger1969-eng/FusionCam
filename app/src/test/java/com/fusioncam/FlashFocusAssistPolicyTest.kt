@@ -96,6 +96,29 @@ class FlashFocusAssistPolicyTest {
     }
 
     @Test
+    fun retriesTorchOffAfterSessionRebindOnlyWhenPriorStateIsUnconfirmed() {
+        assertTrue(
+            FlashFocusAssistPolicy.shouldRequestTorchOff(
+                assistCameraAvailable = false, torchOffConfirmed = false
+            )
+        )
+        assertFalse(
+            FlashFocusAssistPolicy.shouldRequestTorchOff(
+                assistCameraAvailable = false, torchOffConfirmed = true
+            )
+        )
+        assertTrue(
+            FlashFocusAssistPolicy.shouldRequestTorchOff(
+                assistCameraAvailable = true, torchOffConfirmed = false
+            )
+        )
+        assertTrue(
+            FlashFocusAssistPolicy.shouldRequestTorchOff(
+                assistCameraAvailable = true, torchOffConfirmed = true
+            )
+        )
+    }
+    @Test
     fun illuminationAndFallbackWindowsRemainStrictlyBounded() {
         assertEquals(350L, FlashFocusAssistPolicy.TORCH_ENABLE_TIMEOUT_MS)
         assertEquals(120L, FlashFocusAssistPolicy.STABILIZATION_MS)
