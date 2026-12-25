@@ -73,6 +73,8 @@ class FlashCaptureMetadataTest {
         )
 
         assertTrue(report.contains("AE STATE CONVERGED"))
+        assertTrue(report.contains("AF STATE FOCUSED LOCKED"))
+        assertTrue(report.contains("FOCUS DISTANCE 2.50 D"))
         assertTrue(report.contains("ISO 1600"))
         assertTrue(report.contains("SHUTTER 1/50s"))
     }
@@ -91,6 +93,8 @@ class FlashCaptureMetadataTest {
         )
 
         assertTrue(report.contains("AE STATE FLASH REQUIRED"))
+        assertTrue(report.contains("AF STATE NOT FOCUSED LOCKED"))
+        assertTrue(report.contains("FOCUS DISTANCE 0.00 D"))
         assertTrue(report.contains("ISO 800"))
         assertTrue(report.contains("SHUTTER 1.50s"))
     }
@@ -109,6 +113,8 @@ class FlashCaptureMetadataTest {
         )
 
         assertTrue(report.contains("AE STATE NOT REPORTED"))
+        assertTrue(report.contains("AF STATE NOT REPORTED"))
+        assertTrue(report.contains("FOCUS DISTANCE NOT REPORTED"))
         assertTrue(report.contains("ISO NOT REPORTED"))
         assertTrue(report.contains("SHUTTER NOT REPORTED"))
         assertTrue(report.contains("STATE NOT REPORTED"))
@@ -139,3 +145,4 @@ class FlashCaptureMetadataTest {
         assertTrue(missing.contains("MANUAL FLASH CONTROL MODE"))
     }
 }
+

@@ -1,6 +1,7 @@
 # FusionCam
 
 ## What's new
+- **Still-photo flash focus diagnostics:** the completed Camera2 still result now records the reported autofocus state and lens focus distance alongside flash, AE, ISO, and shutter metadata. This is read-only evidence for comparing sharp and blurry A54 flash photos; it does not change autofocus timing or flash power.
 - **Regular video output verification:** finalized MP4 files are now inspected for encoded presentation-timestamp frame rate as well as actual dimensions. Fixed-FPS requests report a mismatch when the measured average falls outside the tolerance; Auto mode shows the measured rate without assuming 30 FPS. Missing/unreadable timestamps remain explicitly unverified. This is file-level verification, not a guarantee of smooth playback or sustained sensor cadence.
 - **Compact camera control tray:** secondary diagnostics, Pro/RAW/storage tools, advanced photo modes, and video tools now start inside an expandable More Controls section. The everyday preview, zoom/exposure controls, AI Director, quick settings, and shutter remain directly available. This reduces the default portrait control tray height without removing feature access; verify layout and touch targets on the Galaxy A54.
 - **Camera preview screen-timeout fix:** the Android camera Activity now holds the display awake while the camera screen is visible and releases the flag when the Activity stops. Android's normal timeout remains in effect outside FusionCam; physical Galaxy A54 behavior still needs confirmation.

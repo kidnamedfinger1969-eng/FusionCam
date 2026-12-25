@@ -23,7 +23,9 @@ internal object FlashCaptureMetadata {
         flashStrengthLevel: Int?,
         aeState: Int? = null,
         sensorSensitivity: Int? = null,
-        sensorExposureTimeNs: Long? = null
+        sensorExposureTimeNs: Long? = null,
+        autofocusState: Int? = null,
+        lensFocusDistanceDiopters: Float? = null
     ): String {
         val ae = when (aeMode) {
             CaptureRequest.CONTROL_AE_MODE_OFF -> "OFF"
@@ -67,6 +69,20 @@ internal object FlashCaptureMetadata {
             ?.let { "ISO $it" }
             ?: "ISO NOT REPORTED"
         val shutterLabel = "SHUTTER " + formatExposureTime(sensorExposureTimeNs)
+        val autofocusLabel = when (autofocusState) {
+            CaptureResult.CONTROL_AF_STATE_INACTIVE -> "INACTIVE"
+            CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN -> "PASSIVE SCAN"
+            CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED -> "PASSIVE FOCUSED"
+            CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN -> "ACTIVE SCAN"
+            CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED -> "FOCUSED LOCKED"
+            CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED -> "NOT FOCUSED LOCKED"
+            CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED -> "PASSIVE UNFOCUSED"
+            else -> "NOT REPORTED"
+        }
+        val focusDistanceLabel = lensFocusDistanceDiopters
+            ?.takeIf { it.isFinite() && it >= 0f }
+            ?.let { String.format(Locale.US, "FOCUS DISTANCE %.2f D", it) }
+            ?: "FOCUS DISTANCE NOT REPORTED"
         val behavior = when (aeMode) {
             CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH,
             CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH,
@@ -83,7 +99,8 @@ internal object FlashCaptureMetadata {
         }
 
         return "CAM2 STILL · AE $ae · FLASH $flash · STATE $state · STRENGTH $strength · " +
-            "AE STATE $aeStateLabel · $isoLabel · $shutterLabel · $behavior"
+            "AE STATE $aeStateLabel · AF STATE $autofocusLabel · $focusDistanceLabel · " +
+            "$isoLabel · $shutterLabel · $behavior"
     }
 
     private fun formatExposureTime(exposureTimeNs: Long?): String {
