@@ -8,9 +8,9 @@ import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * FusionCam's full-resolution custom exposure-fusion engine.
@@ -27,7 +27,7 @@ internal object FusionHdrProcessor {
     private const val TILE_HEIGHT = 96
     private const val JPEG_QUALITY = 97
 
-    private data class Shift(val x: Int, val y: Int)
+    private data class Shift(val x: Float, val y: Float)
 
     /** Frames must be ordered centre, under-exposed, over-exposed. */
     fun fuseFiles(
@@ -85,12 +85,12 @@ internal object FusionHdrProcessor {
             val overThumbShift = estimateTranslation(centreThumbnail, thumbnails[2])
                 ?: return false
             val underShift = Shift(
-                (underThumbShift.x * width.toFloat() / centreThumbnail.width).roundToInt(),
-                (underThumbShift.y * height.toFloat() / centreThumbnail.height).roundToInt()
+                underThumbShift.x * width.toFloat() / centreThumbnail.width,
+                underThumbShift.y * height.toFloat() / centreThumbnail.height
             )
             val overShift = Shift(
-                (overThumbShift.x * width.toFloat() / centreThumbnail.width).roundToInt(),
-                (overThumbShift.y * height.toFloat() / centreThumbnail.height).roundToInt()
+                overThumbShift.x * width.toFloat() / centreThumbnail.width,
+                overThumbShift.y * height.toFloat() / centreThumbnail.height
             )
 
             output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -221,8 +221,10 @@ internal object FusionHdrProcessor {
         val width = centreDecoder.width
         val height = centreDecoder.height
         val centreRow = IntArray(width)
-        val underRow = IntArray(width)
-        val overRow = IntArray(width)
+        val underTopRow = IntArray(width)
+        val underBottomRow = IntArray(width)
+        val overTopRow = IntArray(width)
+        val overBottomRow = IntArray(width)
         val outputRow = IntArray(width)
 
         var tileTop = 0
@@ -230,38 +232,93 @@ internal object FusionHdrProcessor {
             val tileBottom = min(height, tileTop + TILE_HEIGHT)
             val centreTile = decodeRegion(centreDecoder, tileTop, tileBottom)
                 ?: throw IllegalStateException("Could not decode centre exposure region.")
-            val underTop = (tileTop + underShift.y).coerceAtLeast(0)
-            val underBottom = (tileBottom + underShift.y).coerceAtMost(height)
-            val overTop = (tileTop + overShift.y).coerceAtLeast(0)
-            val overBottom = (tileBottom + overShift.y).coerceAtMost(height)
-            val underTile = if (underBottom > underTop) decodeRegion(underDecoder, underTop, underBottom) else null
-            val overTile = if (overBottom > overTop) decodeRegion(overDecoder, overTop, overBottom) else null
+
+            // Include the following row needed by bilinear vertical sampling.
+            val underTop = floor(tileTop + underShift.y).toInt().coerceIn(0, height)
+            val underBottom = (floor(tileBottom - 1 + underShift.y).toInt() + 2)
+                .coerceIn(0, height)
+            val overTop = floor(tileTop + overShift.y).toInt().coerceIn(0, height)
+            val overBottom = (floor(tileBottom - 1 + overShift.y).toInt() + 2)
+                .coerceIn(0, height)
+            val underTile = if (underBottom > underTop) {
+                decodeRegion(underDecoder, underTop, underBottom)
+            } else null
+            val overTile = if (overBottom > overTop) {
+                decodeRegion(overDecoder, overTop, overBottom)
+            } else null
+
             try {
                 for (y in tileTop until tileBottom) {
-                    val centreLocalY = y - tileTop
-                    centreTile.getPixels(centreRow, 0, width, 0, centreLocalY, width, 1)
-                    val underSourceY = y + underShift.y
-                    val overSourceY = y + overShift.y
-                    val underValidY = underTile != null && underSourceY in 0 until height
-                    val overValidY = overTile != null && overSourceY in 0 until height
+                    centreTile.getPixels(centreRow, 0, width, 0, y - tileTop, width, 1)
+
+                    val underSourceY = y.toFloat() + underShift.y
+                    val overSourceY = y.toFloat() + overShift.y
+                    val underY0 = floor(underSourceY).toInt()
+                    val overY0 = floor(overSourceY).toInt()
+                    val underFractionY = underSourceY - underY0
+                    val overFractionY = overSourceY - overY0
+
+                    val underValidY = underTile != null &&
+                        underY0 in 0 until height &&
+                        (underFractionY == 0f || underY0 < height - 1)
+                    val overValidY = overTile != null &&
+                        overY0 in 0 until height &&
+                        (overFractionY == 0f || overY0 < height - 1)
+
                     if (underValidY) {
-                        underTile!!.getPixels(underRow, 0, width, 0, underSourceY - underTop, width, 1)
+                        val row = underY0 - underTop
+                        val nextRow = min(underY0 + 1, height - 1) - underTop
+                        underTile!!.getPixels(underTopRow, 0, width, 0, row, width, 1)
+                        underTile.getPixels(underBottomRow, 0, width, 0, nextRow, width, 1)
                     }
                     if (overValidY) {
-                        overTile!!.getPixels(overRow, 0, width, 0, overSourceY - overTop, width, 1)
+                        val row = overY0 - overTop
+                        val nextRow = min(overY0 + 1, height - 1) - overTop
+                        overTile!!.getPixels(overTopRow, 0, width, 0, row, width, 1)
+                        overTile.getPixels(overBottomRow, 0, width, 0, nextRow, width, 1)
                     }
+
                     for (x in 0 until width) {
-                        val underX = x + underShift.x
-                        val overX = x + overShift.x
+                        val underSourceX = x.toFloat() + underShift.x
+                        val overSourceX = x.toFloat() + overShift.x
+                        val underX0 = floor(underSourceX).toInt()
+                        val overX0 = floor(overSourceX).toInt()
+                        val underFractionX = underSourceX - underX0
+                        val overFractionX = overSourceX - overX0
+                        val underValidX = underX0 in 0 until width &&
+                            (underFractionX == 0f || underX0 < width - 1)
+                        val overValidX = overX0 in 0 until width &&
+                            (overFractionX == 0f || overX0 < width - 1)
+
                         outputRow[x] = if (
-                            underValidY && overValidY &&
-                            underX in 0 until width && overX in 0 until width
+                            underValidY && overValidY && underValidX && overValidX
                         ) {
+                            val underRight = min(underX0 + 1, width - 1)
+                            val overRight = min(overX0 + 1, width - 1)
+                            val underPixel = FusionHdrMath.interpolateBilinearArgb(
+                                underTopRow[underX0],
+                                underTopRow[underRight],
+                                underBottomRow[underX0],
+                                underBottomRow[underRight],
+                                underFractionX,
+                                underFractionY
+                            )
+                            val overPixel = FusionHdrMath.interpolateBilinearArgb(
+                                overTopRow[overX0],
+                                overTopRow[overRight],
+                                overBottomRow[overX0],
+                                overBottomRow[overRight],
+                                overFractionX,
+                                overFractionY
+                            )
                             FusionHdrMath.fusePixelWithNormalization(
-                                centreRow[x], underRow[underX], overRow[overX],
+                                centreRow[x], underPixel, overPixel,
                                 underNormalization, overNormalization
                             )
-                        } else centreRow[x]
+                        } else {
+                            // The untouched centre frame is the safe border fallback.
+                            centreRow[x]
+                        }
                     }
                     output.setPixels(outputRow, 0, width, 0, y, width, 1)
                 }

@@ -9,8 +9,8 @@ import kotlin.math.max
  * each Bitmap so the search loop never calls Android's per-pixel Bitmap API.
  */
 internal data class FusionHdrAlignmentResult(
-    val offsetX: Int,
-    val offsetY: Int,
+    val offsetX: Float,
+    val offsetY: Float,
     val bestError: Float,
     val secondBestError: Float,
     val reliable: Boolean
@@ -108,6 +108,22 @@ internal object FusionHdrAlignment {
         if (bestIndex < 0) return invalid
         val bestDx = bestIndex % side - searchRadius
         val bestDy = bestIndex / side - searchRadius
+        val bestGridX = bestDx + searchRadius
+        val bestGridY = bestDy + searchRadius
+        val horizontalRefinement = if (bestGridX in 1 until side - 1) {
+            refineSubpixelOffset(
+                alignmentErrors[bestGridY * side + bestGridX - 1],
+                alignmentErrors[bestGridY * side + bestGridX],
+                alignmentErrors[bestGridY * side + bestGridX + 1]
+            )
+        } else 0f
+        val verticalRefinement = if (bestGridY in 1 until side - 1) {
+            refineSubpixelOffset(
+                alignmentErrors[(bestGridY - 1) * side + bestGridX],
+                alignmentErrors[bestGridY * side + bestGridX],
+                alignmentErrors[(bestGridY + 1) * side + bestGridX]
+            )
+        } else 0f
         val secondBestError = FusionHdrMath.secondBestDistinctAlignmentError(
             alignmentErrors,
             side,
@@ -115,17 +131,32 @@ internal object FusionHdrAlignment {
         )
         val reliable = FusionHdrMath.isAlignmentReliable(bestError, secondBestError)
         return FusionHdrAlignmentResult(
-            offsetX = if (reliable) bestDx else 0,
-            offsetY = if (reliable) bestDy else 0,
+            offsetX = if (reliable) bestDx + horizontalRefinement else 0f,
+            offsetY = if (reliable) bestDy + verticalRefinement else 0f,
             bestError = bestError,
             secondBestError = secondBestError,
             reliable = reliable
         )
     }
 
+    /** Fits a bounded parabola around the best integer correlation peak. */
+    private fun refineSubpixelOffset(
+        previousError: Float,
+        centreError: Float,
+        nextError: Float
+    ): Float {
+        if (!previousError.isFinite() || !centreError.isFinite() || !nextError.isFinite()) {
+            return 0f
+        }
+        val curvature = previousError - 2f * centreError + nextError
+        if (!curvature.isFinite() || curvature <= 0.000001f) return 0f
+        val offset = 0.5f * (previousError - nextError) / curvature
+        return offset.takeIf { it.isFinite() && it in -0.5f..0.5f } ?: 0f
+    }
+
     private fun unreliableResult() = FusionHdrAlignmentResult(
-        offsetX = 0,
-        offsetY = 0,
+        offsetX = 0f,
+        offsetY = 0f,
         bestError = Float.POSITIVE_INFINITY,
         secondBestError = Float.POSITIVE_INFINITY,
         reliable = false

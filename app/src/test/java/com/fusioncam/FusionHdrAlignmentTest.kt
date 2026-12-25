@@ -18,8 +18,8 @@ class FusionHdrAlignmentTest {
         )
 
         assertTrue("Expected a reliable HDR alignment, got $result", result.reliable)
-        assertEquals(2, result.offsetX)
-        assertEquals(-1, result.offsetY)
+        assertEquals(2f, result.offsetX, 0.2f)
+        assertEquals(-1f, result.offsetY, 0.2f)
         assertTrue(result.bestError < 0.05f)
         assertTrue(result.secondBestError > result.bestError)
     }
@@ -39,8 +39,24 @@ class FusionHdrAlignmentTest {
         )
 
         assertTrue("Expected exposure-normalized alignment, got $result", result.reliable)
-        assertEquals(-2, result.offsetX)
-        assertEquals(2, result.offsetY)
+        assertEquals(-2f, result.offsetX, 0.2f)
+        assertEquals(2f, result.offsetY, 0.2f)
+    }
+
+    @Test
+    fun refinesFractionalGlobalTranslationForSmoothTexturedThumbnails() {
+        val width = 128
+        val height = 112
+        val reference = smoothTexturedFrame(width, height)
+        val candidate = fractionallyTranslated(
+            reference, width, height, shiftX = 1.35f, shiftY = -0.65f
+        )
+        val result = FusionHdrAlignment.estimateTranslation(
+            reference, candidate, width, height, searchRadius = 5, sampleStride = 2
+        )
+        assertTrue("Expected reliable subpixel HDR alignment, got $result", result.reliable)
+        assertEquals(1.35f, result.offsetX, 0.35f)
+        assertEquals(-0.65f, result.offsetY, 0.35f)
     }
 
     @Test
@@ -82,6 +98,48 @@ class FusionHdrAlignmentTest {
         assertFalse(FusionHdrAlignment.estimateTranslation(valid, infiniteCandidate, width, height).reliable)
         assertFalse(FusionHdrAlignment.estimateTranslation(negativeReference, valid, width, height).reliable)
         assertFalse(FusionHdrAlignment.estimateTranslation(valid, overRangeCandidate, width, height).reliable)
+    }
+
+    private fun smoothTexturedFrame(width: Int, height: Int): FloatArray =
+        FloatArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            val value = 105.0 +
+                43.0 * kotlin.math.sin(x * 0.075) +
+                37.0 * kotlin.math.cos(y * 0.093) +
+                22.0 * kotlin.math.sin((x + y) * 0.041) +
+                13.0 * kotlin.math.cos((x * 0.7 - y) * 0.067)
+            (value.coerceIn(8.0, 245.0) / 255.0).toFloat()
+        }
+
+    private fun fractionallyTranslated(
+        reference: FloatArray,
+        width: Int,
+        height: Int,
+        shiftX: Float,
+        shiftY: Float
+    ): FloatArray {
+        fun sample(x: Float, y: Float): Float {
+            if (x < 0f || y < 0f || x >= width - 1f || y >= height - 1f) {
+                return 48f / 255f
+            }
+            val x0 = x.toInt()
+            val y0 = y.toInt()
+            val fx = x - x0
+            val fy = y - y0
+            val topLeft = reference[y0 * width + x0]
+            val topRight = reference[y0 * width + x0 + 1]
+            val bottomLeft = reference[(y0 + 1) * width + x0]
+            val bottomRight = reference[(y0 + 1) * width + x0 + 1]
+            val top = topLeft + (topRight - topLeft) * fx
+            val bottom = bottomLeft + (bottomRight - bottomLeft) * fx
+            return top + (bottom - top) * fy
+        }
+        return FloatArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            sample(x - shiftX, y - shiftY)
+        }
     }
 
     private fun texturedFrame(width: Int, height: Int): FloatArray =

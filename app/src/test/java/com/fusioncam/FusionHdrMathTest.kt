@@ -257,6 +257,54 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun bilinearSamplingPreservesIntegerCoordinatePixels() {
+        val pixel = 0xff3579bdu.toInt()
+        assertEquals(
+            pixel,
+            FusionHdrMath.interpolateBilinearArgb(
+                pixel, 0xffffffff.toInt(), 0xff000000.toInt(), 0xff123456.toInt(), 0f, 0f
+            )
+        )
+        assertEquals(
+            pixel,
+            FusionHdrMath.interpolateBilinearArgb(pixel, pixel, pixel, pixel, 0.37f, 0.82f)
+        )
+    }
+
+    @Test
+    fun bilinearSamplingInterpolatesFourNeighboursAtHalfPixel() {
+        val result = FusionHdrMath.interpolateBilinearArgb(
+            0xff000000.toInt(),
+            0xff646464.toInt(),
+            0xffc8c8c8.toInt(),
+            0xffffffff.toInt(),
+            0.5f,
+            0.5f
+        )
+        assertEquals(139, (result ushr 16) and 0xff)
+        assertEquals(139, (result ushr 8) and 0xff)
+        assertEquals(139, result and 0xff)
+        assertEquals(0xff, result ushr 24)
+    }
+
+    @Test
+    fun bilinearSamplingRejectsInvalidFractionsByReturningTopLeft() {
+        val reference = 0xff123456.toInt()
+        assertEquals(
+            reference,
+            FusionHdrMath.interpolateBilinearArgb(
+                reference, 0xffffffff.toInt(), 0, 0, Float.NaN, 0.5f
+            )
+        )
+        assertEquals(
+            reference,
+            FusionHdrMath.interpolateBilinearArgb(
+                reference, 0xffffffff.toInt(), 0, 0, 0.5f, 1.1f
+            )
+        )
+    }
+
+    @Test
     fun prefersAnUnclippedExposureForBrightHighlights() {
         val clipped = 0xffffffff.toInt()
         val detailed = 0xff808080.toInt()

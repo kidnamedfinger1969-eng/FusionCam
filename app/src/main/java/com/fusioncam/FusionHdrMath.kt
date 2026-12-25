@@ -214,6 +214,43 @@ internal object FusionHdrMath {
     private const val MAX_ACTUAL_BRACKET_OFFSET_EV = 3.0f
     private const val LN_2 = 0.6931471805599453
 
+    /**
+     * Subpixel sample from four neighbouring ARGB pixels. Fixed-point channel
+     * interpolation keeps per-pixel work bounded; exposure fusion applies its
+     * established well-exposed weighting and ghost-rejection checks afterwards.
+     */
+    internal fun interpolateBilinearArgb(
+        topLeft: Int,
+        topRight: Int,
+        bottomLeft: Int,
+        bottomRight: Int,
+        fractionX: Float,
+        fractionY: Float
+    ): Int {
+        if (!fractionX.isFinite() || !fractionY.isFinite() ||
+            fractionX !in 0f..1f || fractionY !in 0f..1f
+        ) return topLeft
+
+        val weightX = (fractionX * 256f).roundToInt().coerceIn(0, 256)
+        val weightY = (fractionY * 256f).roundToInt().coerceIn(0, 256)
+        val inverseX = 256 - weightX
+        val inverseY = 256 - weightY
+
+        fun channel(shift: Int): Int {
+            val top = component(topLeft, shift) * inverseX +
+                component(topRight, shift) * weightX
+            val bottom = component(bottomLeft, shift) * inverseX +
+                component(bottomRight, shift) * weightX
+            return ((top * inverseY + bottom * weightY + 32_768) shr 16)
+                .coerceIn(0, 255)
+        }
+
+        return (topLeft and -0x1000000) or
+            (channel(16) shl 16) or
+            (channel(8) shl 8) or
+            channel(0)
+    }
+
     /** Convenience wrapper used by tests and non-streaming callers. */
     fun fusePixel(
         centre: Int,
