@@ -373,8 +373,8 @@ class FusionHdrMathTest {
     @Test
     fun hdrRegionProtectionKeepsWellExposedSkinTextureCloserToCentre() {
         val centre = 0xff808080.toInt()
-        val under = 0xff686868.toInt()
-        val over = 0xffa0a0a0.toInt()
+        val under = 0xff707070.toInt()
+        val over = 0xffb0b0b0.toInt()
         val general = FusionHdrMath.fusePixelWithNormalization(
             centre, under, over, 1f, 1f
         )
