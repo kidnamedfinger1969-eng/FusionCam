@@ -24,6 +24,9 @@ internal object NightModeMath {
     private const val LUMA_NOISE_SCALE = 0.16f
     private const val MIN_CHROMA_CHECK_LUMA = 0.025f
     private const val CHROMA_DISTANCE_THRESHOLD = 0.38f
+    private const val MIN_TEMPORAL_CONFIDENCE_WEIGHT = 0.05f
+    private const val LUMA_CONFIDENCE_STRENGTH = 2.0f
+    private const val CHROMA_CONFIDENCE_STRENGTH = 1.5f
     private const val LINEAR_TO_SRGB_TABLE_SIZE = 4_096
 
     private val SRGB_TO_LINEAR = FloatArray(256) { channel ->
@@ -62,22 +65,24 @@ internal object NightModeMath {
         ) return reference
 
         var acceptedCount = 1
+        var totalWeight = 1f
         var redSum = SRGB_TO_LINEAR[component(reference, 16)]
         var greenSum = SRGB_TO_LINEAR[component(reference, 8)]
         var blueSum = SRGB_TO_LINEAR[component(reference, 0)]
 
         for (index in 1 until sampleCount) {
             val candidate = samples[index]
-            if (!isCompatible(reference, candidate)) continue
-            redSum += SRGB_TO_LINEAR[component(candidate, 16)]
-            greenSum += SRGB_TO_LINEAR[component(candidate, 8)]
-            blueSum += SRGB_TO_LINEAR[component(candidate, 0)]
+            val confidence = temporalConfidenceWeight(reference, candidate) ?: continue
+            redSum += SRGB_TO_LINEAR[component(candidate, 16)] * confidence
+            greenSum += SRGB_TO_LINEAR[component(candidate, 8)] * confidence
+            blueSum += SRGB_TO_LINEAR[component(candidate, 0)] * confidence
+            totalWeight += confidence
             acceptedCount++
         }
 
         if (acceptedCount < MIN_FRAME_COUNT) return reference
 
-        val divisor = acceptedCount.toFloat()
+        val divisor = totalWeight
         val red = linearToSrgbByte(redSum / divisor)
         val green = linearToSrgbByte(greenSum / divisor)
         val blue = linearToSrgbByte(blueSum / divisor)
@@ -86,9 +91,22 @@ internal object NightModeMath {
 
     /** Rejects a candidate whose luminance or chromaticity differs from the reference. */
     internal fun isCompatibleForTest(reference: Int, candidate: Int): Boolean =
-        isCompatible(reference, candidate)
+        temporalConfidenceWeight(reference, candidate) != null
 
-    private fun isCompatible(reference: Int, candidate: Int): Boolean {
+    /** Exposes the robust temporal weight to deterministic unit tests. */
+    internal fun temporalConfidenceWeightForTest(reference: Int, candidate: Int): Float =
+        temporalConfidenceWeight(reference, candidate) ?: 0f
+
+    /**
+     * Returns a bounded confidence weight for one aligned temporal sample.
+     *
+     * Samples outside the luminance/chromaticity gates are rejected. Samples
+     * inside the gates are not treated as equally trustworthy: residuals close
+     * to a gate boundary receive less influence than samples that closely
+     * match the reference. This keeps multi-frame averaging useful for sensor
+     * noise while reducing blur from small residual motion/alignment errors.
+     */
+    private fun temporalConfidenceWeight(reference: Int, candidate: Int): Float? {
         val referenceRed = SRGB_TO_LINEAR[component(reference, 16)]
         val referenceGreen = SRGB_TO_LINEAR[component(reference, 8)]
         val referenceBlue = SRGB_TO_LINEAR[component(reference, 0)]
@@ -101,21 +119,42 @@ internal object NightModeMath {
         val lumaDifference = abs(referenceLuma - candidateLuma)
         val lumaThreshold = MIN_LINEAR_LUMA_DIFFERENCE +
             LUMA_NOISE_SCALE * sqrt(max(referenceLuma, candidateLuma))
-        if (lumaDifference > lumaThreshold) return false
+        if (!lumaThreshold.isFinite() || lumaThreshold <= 0f ||
+            lumaDifference > lumaThreshold
+        ) return null
 
+        var chromaConfidence = 1f
         // Chroma ratios are unstable in near-black pixels. Keep checking
-        // saturated channels: a bright red/blue moving object can have almost
-        // the same luminance as a neutral reference pixel.
-        if (minOf(referenceLuma, candidateLuma) < MIN_CHROMA_CHECK_LUMA) return true
+        // luminance there, but do not let meaningless colour ratios lower the
+        // confidence of a dark sample.
+        if (minOf(referenceLuma, candidateLuma) >= MIN_CHROMA_CHECK_LUMA) {
+            val safeReferenceLuma = referenceLuma.coerceAtLeast(MIN_CHROMA_CHECK_LUMA)
+            val safeCandidateLuma = candidateLuma.coerceAtLeast(MIN_CHROMA_CHECK_LUMA)
+            val chromaDistance = (
+                abs(referenceRed / safeReferenceLuma - candidateRed / safeCandidateLuma) +
+                    abs(referenceGreen / safeReferenceLuma - candidateGreen / safeCandidateLuma) +
+                    abs(referenceBlue / safeReferenceLuma - candidateBlue / safeCandidateLuma)
+                ) / 3f
+            if (!chromaDistance.isFinite() || chromaDistance > CHROMA_DISTANCE_THRESHOLD) {
+                return null
+            }
 
-        val safeReferenceLuma = referenceLuma.coerceAtLeast(MIN_CHROMA_CHECK_LUMA)
-        val safeCandidateLuma = candidateLuma.coerceAtLeast(MIN_CHROMA_CHECK_LUMA)
-        val chromaDistance = (
-            abs(referenceRed / safeReferenceLuma - candidateRed / safeCandidateLuma) +
-                abs(referenceGreen / safeReferenceLuma - candidateGreen / safeCandidateLuma) +
-                abs(referenceBlue / safeReferenceLuma - candidateBlue / safeCandidateLuma)
-            ) / 3f
-        return chromaDistance <= CHROMA_DISTANCE_THRESHOLD
+            val normalizedChromaResidual = chromaDistance / CHROMA_DISTANCE_THRESHOLD
+            chromaConfidence = 1f / (
+                1f + CHROMA_CONFIDENCE_STRENGTH *
+                    normalizedChromaResidual * normalizedChromaResidual
+                )
+        }
+
+        val normalizedLumaResidual = lumaDifference / lumaThreshold
+        val lumaConfidence = 1f / (
+            1f + LUMA_CONFIDENCE_STRENGTH *
+                normalizedLumaResidual * normalizedLumaResidual
+            )
+        return (lumaConfidence * chromaConfidence).coerceIn(
+            MIN_TEMPORAL_CONFIDENCE_WEIGHT,
+            1f
+        )
     }
 
     private fun linearLuminance(red: Float, green: Float, blue: Float): Float =

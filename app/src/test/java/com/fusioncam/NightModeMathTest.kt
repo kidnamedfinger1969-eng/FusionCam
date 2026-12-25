@@ -20,6 +20,39 @@ class NightModeMathTest {
     }
 
     @Test
+    fun downweightsAcceptedSamplesThatDifferMoreFromTheReference() {
+        val reference = 0xff808080.toInt()
+        val closeSample = 0xff828282.toInt()
+        val distantSample = 0xffa0a0a0.toInt()
+
+        val closeWeight = NightModeMath.temporalConfidenceWeightForTest(reference, closeSample)
+        val distantWeight = NightModeMath.temporalConfidenceWeightForTest(reference, distantSample)
+
+        assertTrue(closeWeight > distantWeight)
+        assertTrue(distantWeight >= 0.05f)
+        assertTrue(closeWeight <= 1f)
+    }
+
+    @Test
+    fun confidenceWeightedFusionSuppressesAcceptedTemporalOutlier() {
+        val reference = 0xff808080.toInt()
+        val result = NightModeMath.fuseAlignedPixel(
+            intArrayOf(
+                reference,
+                0xff828282.toInt(),
+                0xff818181.toInt(),
+                0xffa0a0a0.toInt(),
+                0xff808080.toInt()
+            ),
+            sampleCount = 5
+        )
+        val output = (result ushr 16) and 0xff
+
+        assertTrue("Expected a result brighter than the reference noise floor.", output >= 128)
+        assertTrue("A weak outlier should not pull the blend toward an equal-weight average.", output < 136)
+    }
+
+    @Test
     fun rejectsMovingObjectWithDifferentColourAtSimilarBrightness() {
         val neutral = 0xff808080.toInt()
         val movingOrange = 0xffc8503c.toInt()
