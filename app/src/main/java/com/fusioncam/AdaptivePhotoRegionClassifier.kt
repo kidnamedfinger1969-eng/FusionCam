@@ -172,23 +172,23 @@ internal object AdaptivePhotoRegionClassifier {
         // checker/grid patterns often have four opposing edges and four
         // same-luminance diagonals; those diagonals are coherent context,
         // not evidence against the repeating pattern.
-        if (ul >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
-        if (a >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
-        if (ur >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
-        if (l >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
-        if (r >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
-        if (ll >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
-        if (b >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
-        if (lr >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
+        if (ul >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (a >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (ur >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (l >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (r >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (ll >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (b >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (lr >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
 
-        if (ul <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
-        if (a <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
-        if (ur <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
-        if (l <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
-        if (r <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
-        if (ll <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
-        if (b <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
-        if (lr <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
+        if (ul <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (a <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (ur <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (l <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (r <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (ll <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (b <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (lr <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
 
         val coherentPolarity =
             max(brighterOrSimilarNeighbours, darkerOrSimilarNeighbours) >=
@@ -215,7 +215,8 @@ internal object AdaptivePhotoRegionClassifier {
     private const val MAX_TEXTURE_RANGE = 220f
     private const val TEXTURE_EDGE_THRESHOLD = 7f
     private const val MIN_TEXTURE_EDGE_COUNT = 7
-    private const val MIN_TEXTURE_POLARITY_NEIGHBOURS = 5
+    private const val MIN_TEXTURE_POLARITY_NEIGHBOURS = 6
+    private const val TEXTURE_POLARITY_NEUTRAL_THRESHOLD = 3f
     private const val STRONG_GRID_TEXTURE_EDGE_COUNT = 9
     private const val TEXTURE_DIAGONAL_THRESHOLD = 8f
 }
