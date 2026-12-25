@@ -1,5 +1,18 @@
 package com.fusioncam
 
+/** Bounded wait policy for correlating the saved still with its Camera2 result. */
+internal object FlashStillMetadataAwaitPolicy {
+    const val RESULT_TIMEOUT_MS = 500L
+
+    fun shouldAwait(
+        captureId: Long,
+        activeCaptureId: Long,
+        completedCaptureId: Long
+    ): Boolean = captureId > 0L &&
+        activeCaptureId == captureId &&
+        completedCaptureId != captureId
+}
+
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max

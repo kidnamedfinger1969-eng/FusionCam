@@ -69,4 +69,53 @@ class FlashStillExposureVerificationTest {
             )
         )
     }
+
+    @Test
+    fun waitsOnlyForTheCurrentlyActiveUncompletedFlashCapture() {
+        assertEquals(
+            true,
+            FlashStillMetadataAwaitPolicy.shouldAwait(
+                captureId = 7L,
+                activeCaptureId = 7L,
+                completedCaptureId = 0L
+            )
+        )
+    }
+
+    @Test
+    fun skipsWaitWhenTheMatchingResultHasAlreadyArrived() {
+        assertEquals(
+            false,
+            FlashStillMetadataAwaitPolicy.shouldAwait(
+                captureId = 7L,
+                activeCaptureId = 7L,
+                completedCaptureId = 7L
+            )
+        )
+    }
+
+    @Test
+    fun refusesToWaitForCancelledOrSupersededCaptures() {
+        assertEquals(
+            false,
+            FlashStillMetadataAwaitPolicy.shouldAwait(
+                captureId = 7L,
+                activeCaptureId = 8L,
+                completedCaptureId = 0L
+            )
+        )
+        assertEquals(
+            false,
+            FlashStillMetadataAwaitPolicy.shouldAwait(
+                captureId = 0L,
+                activeCaptureId = 0L,
+                completedCaptureId = 0L
+            )
+        )
+    }
+
+    @Test
+    fun cameraResultWaitRemainsStrictlyBounded() {
+        assertEquals(500L, FlashStillMetadataAwaitPolicy.RESULT_TIMEOUT_MS)
+    }
 }

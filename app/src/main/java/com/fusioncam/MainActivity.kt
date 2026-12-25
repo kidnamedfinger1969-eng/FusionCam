@@ -74,12 +74,19 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    private data class FlashStillMetadataReadback(
+        val diagnostic: String,
+        val sensorSensitivity: Int?,
+        val exposureTimeNs: Long?
+    )
+
     private lateinit var previewView: PreviewView
     private lateinit var highSpeedPreviewView: TextureView
     private lateinit var cameraRootView: FrameLayout
@@ -214,12 +221,14 @@ class MainActivity : ComponentActivity() {
     private var liveSensorReadout = "SENSOR READOUT · WAITING"
     private var recentFlashCaptureReadouts: List<String> = emptyList()
     // Correlates Camera2 still-result metadata with the in-flight CameraX photo.
+    private val flashStillMetadataLock = Any()
     private var nextFlashStillMetadataId = 0L
-    @Volatile private var activeFlashStillMetadataId = 0L
-    @Volatile private var completedFlashStillMetadataId = 0L
-    @Volatile private var latestFlashStillCamera2Metadata = "CAMERA2 STILL RESULT NOT REPORTED"
-    @Volatile private var latestFlashStillSensorSensitivity: Int? = null
-    @Volatile private var latestFlashStillExposureTimeNs: Long? = null
+    private var activeFlashStillMetadataId = 0L
+    private var completedFlashStillMetadataId = 0L
+    private var latestFlashStillCamera2Metadata = "CAMERA2 STILL RESULT NOT REPORTED"
+    private var latestFlashStillSensorSensitivity: Int? = null
+    private var latestFlashStillExposureTimeNs: Long? = null
+    private var flashStillMetadataLatch: CountDownLatch? = null
     @Volatile private var latestFlashFocusDiagnostic = "AF PRECHECK NOT USED"
     @Volatile private var latestFlashFocusTargetDiagnostic = "NOT USED"
     private lateinit var zoomSeekBar: SeekBar
@@ -1309,7 +1318,9 @@ class MainActivity : ComponentActivity() {
                                 CaptureRequest.CONTROL_CAPTURE_INTENT_STILL_CAPTURE
                             ) return
 
-                            val metadataId = activeFlashStillMetadataId
+                            val metadataId = synchronized(flashStillMetadataLock) {
+                                activeFlashStillMetadataId
+                            }
                             if (metadataId <= 0L) return
 
                             val strengthLevel = if (Build.VERSION.SDK_INT >= 35) {
@@ -1317,9 +1328,7 @@ class MainActivity : ComponentActivity() {
                             } else null
                             val sensorSensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY)
                             val sensorExposureTimeNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
-                            latestFlashStillSensorSensitivity = sensorSensitivity
-                            latestFlashStillExposureTimeNs = sensorExposureTimeNs
-                            latestFlashStillCamera2Metadata = FlashCaptureMetadata.format(
+                            val camera2Metadata = FlashCaptureMetadata.format(
                                 apiLevel = Build.VERSION.SDK_INT,
                                 aeMode = result.get(CaptureResult.CONTROL_AE_MODE),
                                 flashMode = result.get(CaptureResult.FLASH_MODE),
@@ -1337,7 +1346,17 @@ class MainActivity : ComponentActivity() {
                                 aeExposureCompensationStepEv = camera?.cameraInfo
                                     ?.exposureState?.exposureCompensationStep?.toFloat()
                             )
-                            completedFlashStillMetadataId = metadataId
+                            synchronized(flashStillMetadataLock) {
+                                // A timed-out/cancelled shot must not leak its late result
+                                // into the next photo's diagnostics.
+                                if (activeFlashStillMetadataId == metadataId) {
+                                    latestFlashStillSensorSensitivity = sensorSensitivity
+                                    latestFlashStillExposureTimeNs = sensorExposureTimeNs
+                                    latestFlashStillCamera2Metadata = camera2Metadata
+                                    completedFlashStillMetadataId = metadataId
+                                    flashStillMetadataLatch?.countDown()
+                                }
+                            }
                         }
                     }
                 )
@@ -3319,30 +3338,75 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun beginFlashStillMetadataTracking(): Long {
-        val id = ++nextFlashStillMetadataId
-        completedFlashStillMetadataId = 0L
-        latestFlashStillCamera2Metadata = "CAMERA2 STILL RESULT NOT REPORTED"
-        latestFlashStillSensorSensitivity = null
-        latestFlashStillExposureTimeNs = null
-        activeFlashStillMetadataId = id
-        return id
-    }
-
-    private fun finishFlashStillMetadataTracking(id: Long): String {
-        if (id <= 0L) return "CAMERA2 STILL RESULT NOT REQUESTED"
-        val diagnostic = if (completedFlashStillMetadataId == id) {
-            latestFlashStillCamera2Metadata
-        } else {
-            "CAMERA2 STILL RESULT NOT REPORTED"
+    private fun beginFlashStillMetadataTracking(): Long =
+        synchronized(flashStillMetadataLock) {
+            val id = ++nextFlashStillMetadataId
+            completedFlashStillMetadataId = 0L
+            latestFlashStillCamera2Metadata = "CAMERA2 STILL RESULT NOT REPORTED"
+            latestFlashStillSensorSensitivity = null
+            latestFlashStillExposureTimeNs = null
+            flashStillMetadataLatch = CountDownLatch(1)
+            activeFlashStillMetadataId = id
+            id
         }
-        if (activeFlashStillMetadataId == id) activeFlashStillMetadataId = 0L
-        return diagnostic
+
+    /**
+     * Wait briefly for the matching Camera2 still result on the storage worker.
+     * CameraX may publish the saved JPEG before the interop session callback is
+     * delivered; clearing the tracking ID immediately would discard valid data.
+     */
+    private fun awaitFlashStillMetadataTracking(
+        id: Long,
+        timeoutMs: Long = FlashStillMetadataAwaitPolicy.RESULT_TIMEOUT_MS
+    ): FlashStillMetadataReadback {
+        if (id <= 0L) {
+            return FlashStillMetadataReadback(
+                "CAMERA2 STILL RESULT NOT REQUESTED", null, null
+            )
+        }
+
+        val latch = synchronized(flashStillMetadataLock) {
+            if (FlashStillMetadataAwaitPolicy.shouldAwait(
+                    captureId = id,
+                    activeCaptureId = activeFlashStillMetadataId,
+                    completedCaptureId = completedFlashStillMetadataId
+                )
+            ) flashStillMetadataLatch else null
+        }
+        if (latch != null) {
+            try {
+                latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+
+        return synchronized(flashStillMetadataLock) {
+            val completed = completedFlashStillMetadataId == id
+            val readback = FlashStillMetadataReadback(
+                diagnostic = if (completed) {
+                    latestFlashStillCamera2Metadata
+                } else {
+                    "CAMERA2 STILL RESULT NOT REPORTED"
+                },
+                sensorSensitivity = if (completed) latestFlashStillSensorSensitivity else null,
+                exposureTimeNs = if (completed) latestFlashStillExposureTimeNs else null
+            )
+            if (activeFlashStillMetadataId == id) {
+                activeFlashStillMetadataId = 0L
+                flashStillMetadataLatch = null
+            }
+            readback
+        }
     }
 
     private fun cancelFlashStillMetadataTracking(id: Long) {
-        if (id > 0L && activeFlashStillMetadataId == id) {
-            activeFlashStillMetadataId = 0L
+        synchronized(flashStillMetadataLock) {
+            if (id > 0L && activeFlashStillMetadataId == id) {
+                activeFlashStillMetadataId = 0L
+                flashStillMetadataLatch?.countDown()
+                flashStillMetadataLatch = null
+            }
         }
     }
 
@@ -3676,11 +3740,6 @@ class MainActivity : ComponentActivity() {
                         val flashFocusTargetDiagnostic = latestFlashFocusTargetDiagnostic
                         val flashCameraAfDiagnostic = latestFlashCameraAfDiagnostic
                         val flashLensFocusDiagnostic = latestFlashLensFocusDiagnostic
-                        val flashStillCamera2Diagnostic = if (recoverAfterFlash) {
-                            finishFlashStillMetadataTracking(flashStillMetadataId)
-                        } else ""
-                        val flashCamera2Iso = if (recoverAfterFlash) latestFlashStillSensorSensitivity else null
-                        val flashCamera2ExposureTimeNs = if (recoverAfterFlash) latestFlashStillExposureTimeNs else null
                         val resolver = contentResolver
                         val processingCache = cacheDir
                         // Snapshot the user's setting for this exposure; a later UI change
@@ -3692,6 +3751,13 @@ class MainActivity : ComponentActivity() {
                         val preserveUltraHdrGainMap = selectedUltraHdrPhotos
                         try {
                             storageExecutor.execute {
+                                // Wait for the matching Camera2 result away from the UI and
+                                // camera callback threads, then compare it with the saved JPEG.
+                                val flashStillReadback = if (recoverAfterFlash) {
+                                    awaitFlashStillMetadataTracking(flashStillMetadataId)
+                                } else null
+                                val flashStillCamera2Diagnostic =
+                                    flashStillReadback?.diagnostic ?: ""
                                 // Read the still JPEG's EXIF before enhancement/re-encoding.
                                 // Preview sensor values are not a substitute for the actual
                                 // exposure used by the flash photo.
@@ -3704,8 +3770,8 @@ class MainActivity : ComponentActivity() {
                                         }
                                         val exposureReport = stillExposure?.format() ?: "STILL EXPOSURE METADATA NOT REPORTED"
                                         val exposureVerification = FlashStillExposureVerification.format(
-                                            camera2Iso = flashCamera2Iso,
-                                            camera2ExposureTimeNs = flashCamera2ExposureTimeNs,
+                                            camera2Iso = flashStillReadback?.sensorSensitivity,
+                                            camera2ExposureTimeNs = flashStillReadback?.exposureTimeNs,
                                             savedExposure = stillExposure
                                         )
                                         "$exposureReport · $exposureVerification · $flashStillCamera2Diagnostic · $flashFocusDiagnostic · TARGET $flashFocusTargetDiagnostic · $flashCameraAfDiagnostic · $flashLensFocusDiagnostic"
@@ -3762,6 +3828,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         } catch (_: java.util.concurrent.RejectedExecutionException) {
+                            cancelFlashStillMetadataTracking(flashStillMetadataId)
                             runOnUiThread {
                                 photoCaptureInProgress = false
                                 if (isFinishing || isDestroyed) return@runOnUiThread

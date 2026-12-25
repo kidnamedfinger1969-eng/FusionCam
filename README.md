@@ -104,3 +104,8 @@ These findings are specific to this firmware, API level, and reported logical ca
 ### Flash capture exposure verification
 
 Regular rear-flash photos now include a diagnostic comparison between the Camera2 still-capture ISO/shutter result and the saved JPEG EXIF values. It reports **MATCH** when both values agree within a 15% relative tolerance, **MISMATCH** when either differs materially, or **UNVERIFIED** when a value is missing. This is read-only telemetry: it does not control flash power, shutter speed, or autofocus, and device-side behavior still needs to be checked on the Galaxy A54.
+
+
+### Flash still-result callback timing
+
+The regular flash-photo diagnostic waits up to 500 ms on the background storage worker for the matching Camera2 still result before comparing it with the saved JPEG EXIF. The wait is bounded and does not block the camera callback or UI thread. A missing or late result remains **UNVERIFIED**; late results from a cancelled/timed-out capture are discarded rather than assigned to a later photo.
