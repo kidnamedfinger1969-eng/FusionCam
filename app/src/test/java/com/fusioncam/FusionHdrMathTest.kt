@@ -371,6 +371,56 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun hdrRegionProtectionKeepsWellExposedSkinTextureCloserToCentre() {
+        val centre = 0xff808080.toInt()
+        val under = 0xff686868.toInt()
+        val over = 0xffa0a0a0.toInt()
+        val general = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f
+        )
+        val skinTexture = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f,
+            AdaptivePhotoRegionClassifier.SKIN or
+                AdaptivePhotoRegionClassifier.FINE_TEXTURE
+        )
+        val centreLuma = centre and 0xff
+        val generalLuma = general and 0xff
+        val protectedLuma = skinTexture and 0xff
+
+        assertTrue(
+            "Skin/detail areas should keep more centre-frame local structure.",
+            kotlin.math.abs(protectedLuma - centreLuma) <
+                kotlin.math.abs(generalLuma - centreLuma)
+        )
+    }
+
+    @Test
+    fun hdrRegionProtectionNeverSuppressesClippedHighlightRecovery() {
+        val clippedCentre = 0xffffffff.toInt()
+        val under = 0xff909090.toInt()
+        val over = 0xffffffff.toInt()
+        val general = FusionHdrMath.fusePixelWithNormalization(
+            clippedCentre, under, over, 1f, 1f
+        )
+        val protected = FusionHdrMath.fusePixelWithNormalization(
+            clippedCentre, under, over, 1f, 1f,
+            AdaptivePhotoRegionClassifier.SKIN or
+                AdaptivePhotoRegionClassifier.FINE_TEXTURE
+        )
+
+        assertEquals(general, protected)
+        assertEquals(
+            1f,
+            FusionHdrMath.regionalAlternateExposureWeightForTest(
+                clippedCentre,
+                AdaptivePhotoRegionClassifier.SKIN or
+                    AdaptivePhotoRegionClassifier.FINE_TEXTURE
+            ),
+            0.001f
+        )
+    }
+
+    @Test
     fun keepsNeutralAreasNeutral() {
         val neutral = 0xff777777.toInt()
         val result = FusionHdrMath.fusePixelForTest(neutral, neutral, neutral)

@@ -25,6 +25,7 @@ internal object FusionHdrProcessor {
     private const val ALIGNMENT_SEARCH_RADIUS = 7
     private const val ALIGNMENT_TARGET_LONG_EDGE = 1_000
     private const val TILE_HEIGHT = 96
+    private const val REGION_PROFILE_BLOCK_SIZE = 16
     private const val JPEG_QUALITY = 97
 
     private data class Shift(val x: Float, val y: Float)
@@ -221,6 +222,11 @@ internal object FusionHdrProcessor {
         val width = centreDecoder.width
         val height = centreDecoder.height
         val centreRow = IntArray(width)
+        val centreAboveRow = IntArray(width)
+        val centreBelowRow = IntArray(width)
+        val regionProfileColumns = (width + REGION_PROFILE_BLOCK_SIZE - 1) /
+            REGION_PROFILE_BLOCK_SIZE
+        val regionProfileMasks = IntArray(regionProfileColumns)
         val underTopRow = IntArray(width)
         val underBottomRow = IntArray(width)
         val overTopRow = IntArray(width)
@@ -230,7 +236,11 @@ internal object FusionHdrProcessor {
         var tileTop = 0
         while (tileTop < height) {
             val tileBottom = min(height, tileTop + TILE_HEIGHT)
-            val centreTile = decodeRegion(centreDecoder, tileTop, tileBottom)
+            // One extra reference row above and below the tile supplies
+            // native-resolution context for the 16x16 scene-region profiles.
+            val centreRegionTop = max(0, tileTop - 1)
+            val centreRegionBottom = min(height, tileBottom + 1)
+            val centreTile = decodeRegion(centreDecoder, centreRegionTop, centreRegionBottom)
                 ?: throw IllegalStateException("Could not decode centre exposure region.")
 
             // Include the following row needed by bilinear vertical sampling.
@@ -249,7 +259,38 @@ internal object FusionHdrProcessor {
 
             try {
                 for (y in tileTop until tileBottom) {
-                    centreTile.getPixels(centreRow, 0, width, 0, y - tileTop, width, 1)
+                    centreTile.getPixels(
+                        centreRow, 0, width, 0, y - centreRegionTop, width, 1
+                    )
+
+                    // Refresh labels once per 16-row block from the original centre
+                    // exposure. This is full-resolution local context, not the small
+                    // thumbnail used only for global alignment.
+                    if (width >= 3 && y in 1 until height - 1 &&
+                        y % REGION_PROFILE_BLOCK_SIZE == REGION_PROFILE_BLOCK_SIZE / 2
+                    ) {
+                        centreTile.getPixels(
+                            centreAboveRow, 0, width, 0, y - 1 - centreRegionTop, width, 1
+                        )
+                        centreTile.getPixels(
+                            centreBelowRow, 0, width, 0, y + 1 - centreRegionTop, width, 1
+                        )
+                        for (column in 0 until regionProfileColumns) {
+                            val sampleX = (column * REGION_PROFILE_BLOCK_SIZE +
+                                REGION_PROFILE_BLOCK_SIZE / 2).coerceIn(1, width - 2)
+                            regionProfileMasks[column] = AdaptivePhotoRegionClassifier.classify(
+                                centreRow[sampleX],
+                                centreRow[sampleX - 1],
+                                centreRow[sampleX + 1],
+                                centreAboveRow[sampleX],
+                                centreBelowRow[sampleX],
+                                centreAboveRow[sampleX - 1],
+                                centreAboveRow[sampleX + 1],
+                                centreBelowRow[sampleX - 1],
+                                centreBelowRow[sampleX + 1]
+                            )
+                        }
+                    }
 
                     val underSourceY = y.toFloat() + underShift.y
                     val overSourceY = y.toFloat() + overShift.y
@@ -311,9 +352,15 @@ internal object FusionHdrProcessor {
                                 overFractionX,
                                 overFractionY
                             )
+                            val regionMask = regionProfileMasks[
+                                (x / REGION_PROFILE_BLOCK_SIZE).coerceIn(
+                                    0, regionProfileMasks.lastIndex
+                                )
+                            ]
                             FusionHdrMath.fusePixelWithNormalization(
                                 centreRow[x], underPixel, overPixel,
-                                underNormalization, overNormalization
+                                underNormalization, overNormalization,
+                                regionMask
                             )
                         } else {
                             // The untouched centre frame is the safe border fallback.
