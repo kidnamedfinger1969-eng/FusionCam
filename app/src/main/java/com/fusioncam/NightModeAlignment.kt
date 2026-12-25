@@ -5,9 +5,9 @@ import kotlin.math.max
 
 /** Global translation estimate for small, already-downscaled Night Mode frames. */
 internal data class NightModeAlignmentResult(
-    /** Candidate coordinate sampled for each reference coordinate. */
-    val offsetX: Int,
-    val offsetY: Int,
+    /** Candidate coordinate sampled for each reference coordinate, including a subpixel estimate. */
+    val offsetX: Float,
+    val offsetY: Float,
     val bestError: Float,
     val secondBestError: Float,
     val reliable: Boolean
@@ -132,6 +132,22 @@ internal object NightModeAlignment {
         if (bestIndex < 0) return invalid
         val bestDx = bestIndex % side - searchRadius
         val bestDy = bestIndex / side - searchRadius
+        val bestGridX = bestDx + searchRadius
+        val bestGridY = bestDy + searchRadius
+        val horizontalOffset = if (bestGridX in 1 until side - 1) {
+            refineSubpixelOffset(
+                errors[bestGridY * side + bestGridX - 1],
+                errors[bestGridY * side + bestGridX],
+                errors[bestGridY * side + bestGridX + 1]
+            )
+        } else 0f
+        val verticalOffset = if (bestGridY in 1 until side - 1) {
+            refineSubpixelOffset(
+                errors[(bestGridY - 1) * side + bestGridX],
+                errors[bestGridY * side + bestGridX],
+                errors[(bestGridY + 1) * side + bestGridX]
+            )
+        } else 0f
         var secondBestError = Float.POSITIVE_INFINITY
 
         // Adjacent offsets often have near-identical scores for a true shift.
@@ -151,19 +167,39 @@ internal object NightModeAlignment {
             secondBestError.isFinite() &&
             secondBestError - bestError >= MIN_BEST_SECOND_GAP
         return NightModeAlignmentResult(
-            offsetX = if (reliable) bestDx else 0,
-            offsetY = if (reliable) bestDy else 0,
+            offsetX = if (reliable) bestDx + horizontalOffset else 0f,
+            offsetY = if (reliable) bestDy + verticalOffset else 0f,
             bestError = bestError,
             secondBestError = secondBestError,
             reliable = reliable
         )
     }
 
+    /**
+     * Fits a parabola through the three neighbouring alignment errors and
+     * estimates the minimum between integer offsets. The refinement is capped
+     * to half a thumbnail pixel and is ignored for flat or malformed peaks.
+     */
+    private fun refineSubpixelOffset(
+        previousError: Float,
+        centreError: Float,
+        nextError: Float
+    ): Float {
+        if (!previousError.isFinite() || !centreError.isFinite() || !nextError.isFinite()) {
+            return 0f
+        }
+        val curvature = previousError - 2f * centreError + nextError
+        if (!curvature.isFinite() || curvature <= 0.000001f) return 0f
+
+        val offset = 0.5f * (previousError - nextError) / curvature
+        return offset.takeIf { it.isFinite() && it in -0.5f..0.5f } ?: 0f
+    }
+
     private fun unsigned(value: Byte): Int = value.toInt() and 0xff
 
     private fun unreliableResult() = NightModeAlignmentResult(
-        offsetX = 0,
-        offsetY = 0,
+        offsetX = 0f,
+        offsetY = 0f,
         bestError = Float.POSITIVE_INFINITY,
         secondBestError = Float.POSITIVE_INFINITY,
         reliable = false
