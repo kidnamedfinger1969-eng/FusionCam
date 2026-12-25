@@ -8,12 +8,9 @@ import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /**
  * FusionCam's full-resolution custom exposure-fusion engine.
@@ -167,78 +164,48 @@ internal object FusionHdrProcessor {
     }
 
     private fun estimateTranslation(reference: Bitmap, candidate: Bitmap): Shift? {
+        if (reference.width != candidate.width || reference.height != candidate.height) {
+            return null
+        }
         val width = reference.width
         val height = reference.height
-        if (width < 64 || height < 64) return Shift(0, 0)
-        val stride = max(8, max(width, height) / 120)
-        val margin = ALIGNMENT_SEARCH_RADIUS + stride
-        var referenceMean = 0f
-        var sampleCount = 0
-        var y = margin
-        while (y < height - margin) {
-            var x = margin
-            while (x < width - margin) {
-                referenceMean += pixelLuma(reference.getPixel(x, y))
-                sampleCount++
-                x += stride
-            }
-            y += stride
-        }
-        if (sampleCount == 0) return Shift(0, 0)
-        referenceMean /= sampleCount
+        if (width <= 0 || height <= 0 ||
+            width.toLong() * height.toLong() > Int.MAX_VALUE
+        ) return null
 
-        var best = Shift(0, 0)
-        var bestError = Float.POSITIVE_INFINITY
-        var bestIndex = -1
-        val side = ALIGNMENT_SEARCH_RADIUS * 2 + 1
-        val alignmentErrors = FloatArray(side * side) { Float.POSITIVE_INFINITY }
-        for (dy in -ALIGNMENT_SEARCH_RADIUS..ALIGNMENT_SEARCH_RADIUS) {
-            for (dx in -ALIGNMENT_SEARCH_RADIUS..ALIGNMENT_SEARCH_RADIUS) {
-                var candidateMean = 0f
-                y = margin
-                while (y < height - margin) {
-                    var x = margin
-                    while (x < width - margin) {
-                        candidateMean += pixelLuma(candidate.getPixel(x + dx, y + dy))
-                        x += stride
-                    }
-                    y += stride
-                }
-                candidateMean /= sampleCount
-
-                var error = 0f
-                y = margin
-                while (y < height - margin) {
-                    var x = margin
-                    while (x < width - margin) {
-                        val a = pixelLuma(reference.getPixel(x, y)) / referenceMean.coerceAtLeast(0.01f)
-                        val b = pixelLuma(candidate.getPixel(x + dx, y + dy)) / candidateMean.coerceAtLeast(0.01f)
-                        error += abs(a - b)
-                        x += stride
-                    }
-                    y += stride
-                }
-                error /= sampleCount
-                val index = (dy + ALIGNMENT_SEARCH_RADIUS) * side +
-                    (dx + ALIGNMENT_SEARCH_RADIUS)
-                alignmentErrors[index] = error
-                if (error < bestError) {
-                    bestError = error
-                    bestIndex = index
-                    best = Shift(dx, dy)
-                }
-            }
-        }
-        // Compare against the next distinct peak, not an adjacent offset that
-        // often belongs to the same broad alignment peak.
-        val secondBestError = FusionHdrMath.secondBestDistinctAlignmentError(
-            alignmentErrors, side, bestIndex
+        // Read each thumbnail from Android Bitmap once. The search itself uses
+        // compact primitive arrays, avoiding millions of repeated getPixel calls.
+        val referenceLuma = bitmapLuma(reference)
+        val candidateLuma = bitmapLuma(candidate)
+        val estimate = FusionHdrAlignment.estimateTranslation(
+            referenceLuma,
+            candidateLuma,
+            width,
+            height,
+            searchRadius = ALIGNMENT_SEARCH_RADIUS,
+            sampleStride = max(8, max(width, height) / 120)
         )
-        // Low-texture/ambiguous alignment is not a zero-shift guarantee.
-        // Reject the merge so the untouched centre exposure is preserved.
-        return best.takeIf {
-            FusionHdrMath.isAlignmentReliable(bestError, secondBestError)
+        return if (estimate.reliable) Shift(estimate.offsetX, estimate.offsetY) else null
+    }
+
+    private fun bitmapLuma(bitmap: Bitmap): FloatArray {
+        val width = bitmap.width
+        val height = bitmap.height
+        val luma = FloatArray(width * height)
+        val row = IntArray(width)
+        for (y in 0 until height) {
+            bitmap.getPixels(row, 0, width, 0, y, width, 1)
+            val rowOffset = y * width
+            for (x in 0 until width) {
+                val pixel = row[x]
+                val red = (pixel ushr 16) and 0xff
+                val green = (pixel ushr 8) and 0xff
+                val blue = pixel and 0xff
+                luma[rowOffset + x] =
+                    (red * 0.2126f + green * 0.7152f + blue * 0.0722f) / 255f
+            }
         }
+        return luma
     }
 
     private fun fuseRegions(
@@ -318,11 +285,6 @@ internal object FusionHdrProcessor {
             }
         )
     }
-
-    private fun pixelLuma(pixel: Int): Float =
-        (((pixel ushr 16) and 0xff) * 0.2126f +
-            ((pixel ushr 8) and 0xff) * 0.7152f +
-            (pixel and 0xff) * 0.0722f) / 255f
 
     private fun readOrientation(file: File): Int =
         ExifInterface(file).getAttributeInt(
