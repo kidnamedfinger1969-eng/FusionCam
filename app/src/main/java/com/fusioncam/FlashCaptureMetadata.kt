@@ -129,7 +129,12 @@ internal object FlashCaptureMetadata {
         val resultLabel = resultEv?.let {
             "$resultIndexLabel (${String.format(Locale.US, "%.2f EV", it)})"
         } ?: resultIndexLabel
-        return "AE COMP REQ $requestLabel / RESULT $resultLabel"
+        val verification = when {
+            requestIndex == null || resultIndex == null -> "UNVERIFIED"
+            requestIndex == resultIndex -> "MATCH"
+            else -> "MISMATCH"
+        }
+        return "AE COMP REQ $requestLabel / RESULT $resultLabel · $verification"
     }
 
     private fun formatExposureTime(exposureTimeNs: Long?): String {
