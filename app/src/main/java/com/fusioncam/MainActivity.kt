@@ -218,6 +218,8 @@ class MainActivity : ComponentActivity() {
     @Volatile private var activeFlashStillMetadataId = 0L
     @Volatile private var completedFlashStillMetadataId = 0L
     @Volatile private var latestFlashStillCamera2Metadata = "CAMERA2 STILL RESULT NOT REPORTED"
+    @Volatile private var latestFlashStillSensorSensitivity: Int? = null
+    @Volatile private var latestFlashStillExposureTimeNs: Long? = null
     @Volatile private var latestFlashFocusDiagnostic = "AF PRECHECK NOT USED"
     @Volatile private var latestFlashFocusTargetDiagnostic = "NOT USED"
     private lateinit var zoomSeekBar: SeekBar
@@ -1313,6 +1315,10 @@ class MainActivity : ComponentActivity() {
                             val strengthLevel = if (Build.VERSION.SDK_INT >= 35) {
                                 result.get(CaptureResult.FLASH_STRENGTH_LEVEL)
                             } else null
+                            val sensorSensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY)
+                            val sensorExposureTimeNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                            latestFlashStillSensorSensitivity = sensorSensitivity
+                            latestFlashStillExposureTimeNs = sensorExposureTimeNs
                             latestFlashStillCamera2Metadata = FlashCaptureMetadata.format(
                                 apiLevel = Build.VERSION.SDK_INT,
                                 aeMode = result.get(CaptureResult.CONTROL_AE_MODE),
@@ -1320,8 +1326,8 @@ class MainActivity : ComponentActivity() {
                                 flashState = result.get(CaptureResult.FLASH_STATE),
                                 flashStrengthLevel = strengthLevel,
                                 aeState = result.get(CaptureResult.CONTROL_AE_STATE),
-                                sensorSensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY),
-                                sensorExposureTimeNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                                sensorSensitivity = sensorSensitivity,
+                                sensorExposureTimeNs = sensorExposureTimeNs,
                                 autofocusState = result.get(CaptureResult.CONTROL_AF_STATE),
                                 lensFocusDistanceDiopters = result.get(CaptureResult.LENS_FOCUS_DISTANCE),
                                 aeExposureCompensationRequestIndex =
@@ -3317,6 +3323,8 @@ class MainActivity : ComponentActivity() {
         val id = ++nextFlashStillMetadataId
         completedFlashStillMetadataId = 0L
         latestFlashStillCamera2Metadata = "CAMERA2 STILL RESULT NOT REPORTED"
+        latestFlashStillSensorSensitivity = null
+        latestFlashStillExposureTimeNs = null
         activeFlashStillMetadataId = id
         return id
     }
@@ -3671,6 +3679,8 @@ class MainActivity : ComponentActivity() {
                         val flashStillCamera2Diagnostic = if (recoverAfterFlash) {
                             finishFlashStillMetadataTracking(flashStillMetadataId)
                         } else ""
+                        val flashCamera2Iso = if (recoverAfterFlash) latestFlashStillSensorSensitivity else null
+                        val flashCamera2ExposureTimeNs = if (recoverAfterFlash) latestFlashStillExposureTimeNs else null
                         val resolver = contentResolver
                         val processingCache = cacheDir
                         // Snapshot the user's setting for this exposure; a later UI change
@@ -3693,7 +3703,12 @@ class MainActivity : ComponentActivity() {
                                             savedUri?.let { StillCaptureExposure.fromUri(resolver, it) }
                                         }
                                         val exposureReport = stillExposure?.format() ?: "STILL EXPOSURE METADATA NOT REPORTED"
-                                        "$exposureReport · $flashStillCamera2Diagnostic · $flashFocusDiagnostic · TARGET $flashFocusTargetDiagnostic · $flashCameraAfDiagnostic · $flashLensFocusDiagnostic"
+                                        val exposureVerification = FlashStillExposureVerification.format(
+                                            camera2Iso = flashCamera2Iso,
+                                            camera2ExposureTimeNs = flashCamera2ExposureTimeNs,
+                                            savedExposure = stillExposure
+                                        )
+                                        "$exposureReport · $exposureVerification · $flashStillCamera2Diagnostic · $flashFocusDiagnostic · TARGET $flashFocusTargetDiagnostic · $flashCameraAfDiagnostic · $flashLensFocusDiagnostic"
                                     }.getOrDefault("STILL EXPOSURE METADATA UNAVAILABLE · $flashStillCamera2Diagnostic · $flashFocusDiagnostic · TARGET $flashFocusTargetDiagnostic · $flashCameraAfDiagnostic · $flashLensFocusDiagnostic")
                                 } else null
                                 val enhanced = if (preserveCameraProcessedOutput || preserveUltraHdrGainMap) {

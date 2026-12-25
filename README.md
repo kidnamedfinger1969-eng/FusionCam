@@ -99,3 +99,8 @@ Both reported cameras advertise white-balance modes AUTO, INCANDESCENT, FLUORESC
 Logical camera 0 reports a 4080x3060 pixel array and 5.54 mm focal length; logical camera 2 reports 4000x3000 and 1.74 mm. The report does not expose physical sensor IDs, so FusionCam must not claim that these logical IDs identify independently addressable physical sensors. Camera 0 remains the active preview selection in this report.
 
 These findings are specific to this firmware, API level, and reported logical cameras. Re-query Camera2 characteristics at runtime and validate every optional request against the active camera. No manual exposure or RAW/DNG capability should be inferred from numeric ranges or readback keys alone. Physical-device testing remains necessary after each implementation change.
+
+
+### Flash capture exposure verification
+
+Regular rear-flash photos now include a diagnostic comparison between the Camera2 still-capture ISO/shutter result and the saved JPEG EXIF values. It reports **MATCH** when both values agree within a 15% relative tolerance, **MISMATCH** when either differs materially, or **UNVERIFIED** when a value is missing. This is read-only telemetry: it does not control flash power, shutter speed, or autofocus, and device-side behavior still needs to be checked on the Galaxy A54.
