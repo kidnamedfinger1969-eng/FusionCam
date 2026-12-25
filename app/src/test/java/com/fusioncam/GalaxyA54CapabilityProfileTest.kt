@@ -103,3 +103,59 @@ class GalaxyA54CapabilityProfileTest {
         )
     }
 }
+
+/**
+ * Regression coverage for the latest supplied Galaxy A54 Android 17 / API 37
+ * report. Only the active rear logical camera 0 is represented here; this
+ * does not assert refreshed characteristics for logical camera 2.
+ */
+class GalaxyA54Android17CapabilityProfileTest {
+    @Test
+    fun activeRearCameraDoesNotExposeManualExposureOrManualFocus() {
+        assertFalse(
+            CameraManualControlSupport.supportsManualExposure(
+                manualSensorCapability = false,
+                hasIsoRange = true,
+                hasExposureTimeRange = true,
+                hasAeModeKey = true,
+                hasIsoRequestKey = false,
+                hasExposureTimeRequestKey = false
+            )
+        )
+        assertFalse(
+            CameraManualControlSupport.supportsManualFocus(
+                minimumFocusDistanceDiopters = null,
+                hasAfModeOff = false,
+                hasAfModeRequestKey = false,
+                hasFocusDistanceRequestKey = false
+            )
+        )
+    }
+
+    @Test
+    fun activeRearCameraKeepsAdvertisedWhiteBalanceAvailableIndependently() {
+        assertTrue(
+            CameraManualControlSupport.supportsSelectableWhiteBalance(
+                hasAwbModeRequestKey = true,
+                nonAutoModeCount = 1
+            )
+        )
+    }
+
+    @Test
+    fun activeRearCameraDoesNotOfferRawDng() {
+        assertEquals(
+            RearRawAvailability.UNSUPPORTED,
+            CameraRawSupport.availability(
+                listOf(
+                    CameraRawProbe(
+                        isRearCamera = true,
+                        querySucceeded = true,
+                        rawCapabilityAdvertised = false,
+                        rawOutputSizeCount = 0
+                    )
+                )
+            )
+        )
+    }
+}

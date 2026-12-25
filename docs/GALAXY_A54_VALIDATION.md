@@ -58,7 +58,8 @@ This checklist separates automated build verification from tests that require th
 
 ## RAW/DNG
 
-- [x] Open the RAW capture flow and record the supplied A54 report: neither rear logical camera advertises RAW capability or RAW_SENSOR output sizes; the app reports RAW/DNG unavailable.
+- [x] Historical Android API 36 survey: both reported rear logical cameras lacked RAW capability and RAW_SENSOR output sizes.
+- [x] Latest Android 17 / API 37 report: active rear logical camera 0 reports RAW/DNG unavailable; retain the runtime gate and do not offer DNG.
 - [ ] Re-run the capability survey after any Samsung firmware update that may change Camera2 metadata.
 - [ ] Only if a rear camera later advertises both RAW capability and output sizes: capture at each offered size and verify CameraX preview recovery after capture, cancellation, backgrounding, and session errors.
 - [ ] Only if genuine DNG capture becomes available: open each DNG in a trusted RAW editor and inspect orientation, dimensions, colour, black levels, highlights, corruption, stale frames, and metadata matching.
@@ -86,7 +87,28 @@ This checklist separates automated build verification from tests that require th
 
 For each test, record: PASS / FAIL / NOT AVAILABLE, the exact camera/lens and selected settings, observed behavior, and any relevant logcat error. Attach sample outputs only after removing personal or location metadata if sharing them.
 
-## Camera2 capability report baseline (2026-12-22)
+
+## Latest capability snapshot — Android 17 / API 37 (2026-12-25)
+
+The latest supplied SM-A546E diagnostic identifies rear logical camera 0 as the active preview camera:
+
+- Hardware level: LIMITED.
+- Advertised capability flags: BACKWARD_COMPATIBLE and BURST_CAPTURE.
+- Sensor orientation: 90 degrees.
+- Pixel array / active array: 4080x3060.
+- Focal length: 5.54 mm.
+- MANUAL_SENSOR: not advertised; manual ISO/shutter are unavailable through this reported Camera2 interface.
+- Manual focus: unavailable through the reported interface.
+- Selectable white-balance modes: advertised; capture-path acceptance and visible colour changes still need on-device verification.
+- RAW/DNG: unavailable; do not create or label JPEG output as RAW.
+- Physical sensor IDs: not exposed; do not claim that logical IDs represent independently addressable physical sensors.
+
+This update covers the active camera 0 snapshot only. The detailed camera 2 observations below in the older API 36 baseline are historical and are not a refreshed API 37 camera 2 report. Re-run the camera survey for both rear logical cameras on the current firmware before making claims about camera 2. A LIMITED hardware level, exposure compensation range, or ISO result readback does not imply manual exposure or RAW support.
+
+## Historical capability snapshot — Android API 36 (2026-12-22)
+
+The following two-camera details are retained as the earlier report, not as a substitute for the API 37 survey:
+
 
 The supplied Android API 36 report identifies logical rear camera 0 as the active preview camera. Both reported rear cameras advertise the LIMITED hardware level and do not advertise MANUAL_SENSOR or RAW_SENSOR.
 
@@ -99,7 +121,7 @@ Regression tests in `GalaxyA54CapabilityProfileTest` lock these advertised-metad
 
 ## Current known limitations
 
-- RAW/DNG is currently NOT AVAILABLE through Camera2 on the supplied physical A54/API 36 report. Manual ISO/shutter and manual focus are also not exposed to FusionCam through the reported Camera2 interface. Re-check after firmware changes; do not synthesize DNG files from JPEGs.
+- RAW/DNG is currently NOT AVAILABLE through Camera2 on the latest supplied API 37 report for active rear camera 0. Manual ISO/shutter and manual focus are also not exposed through that reported interface. The earlier API 36 survey likewise found no RAW on either reported rear camera. Re-check after firmware changes; do not synthesize DNG files from JPEGs.
 - White-balance presets are advertised by both reported rear cameras, but they still need visual validation using test photos after applying each preset. A request accepted by CameraX does not prove the saved photo's colour changed as intended.
 - The experimental metadata-aware RAW processing utility is not yet connected to the normal still-photo save workflow.
 - ProRes, ProRes RAW, and uncompressed RAW video are not implemented.

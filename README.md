@@ -79,9 +79,9 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 ## RAW/DNG limitations and validation
 - RAW capture is strictly rear-camera-only. FusionCam selects the highest-resolution rear Camera2 camera that explicitly advertises both the RAW capability flag and at least one valid RAW_SENSOR output size; front-camera RAW is never selected. In front-camera mode, the control displays `RAW · BACK ONLY` and the capture action refuses to open a rear sensor behind the user's back. If no rear camera qualifies, DNG capture remains unavailable.
 - The RAW capture dialog lets the user select from every distinct, valid RAW_SENSOR output size advertised by the selected rear camera and choose supported AE exposure compensation. FusionCam selects the rear camera with the largest advertised RAW output; front cameras are never candidates. Focus and shutter/ISO remain automatic; full manual RAW exposure is not implemented.
-- Pro Camera manual ISO/shutter controls are a separate processed-camera workflow, not a RAW/DNG control panel. The supplied Galaxy A54 Android API 36 report does not expose the required Camera2 `MANUAL_SENSOR` capability or ISO/shutter request keys. Samsung's built-in Camera app has a separate native Pro mode; its controls are not thereby available to third-party Camera2 apps.
+- Pro Camera manual ISO/shutter controls are a separate processed-camera workflow, not a RAW/DNG control panel. The latest supplied Galaxy A54 Android API 37 report still does not expose Camera2 `MANUAL_SENSOR`; manual ISO/shutter therefore remain unavailable to FusionCam on the reported active rear camera. Samsung's built-in Camera app has a separate native Pro mode; its controls are not thereby available to third-party Camera2 apps.
 - A device advertising RAW support does not guarantee that its vendor camera HAL will accept the RAW-only session. The app handles session/capture errors and attempts to restore the normal preview.
-- **Current Galaxy A54 result: RAW/DNG is unavailable through Camera2 on the supplied SM-A546E Android API 36 report.** Both rear logical cameras lack the RAW capability flag and advertise zero RAW_SENSOR output sizes, so FusionCam correctly blocks DNG capture instead of creating a false RAW file. Re-run capability discovery only if a Samsung firmware update changes the reported camera metadata.
+- **Current Galaxy A54 result: RAW/DNG is unavailable through Camera2 on the latest supplied SM-A546E Android API 37 report for active rear logical camera 0.** The report does not advertise usable RAW/DNG support, so FusionCam correctly blocks DNG capture instead of creating a false RAW file. The earlier API 36 survey also found no RAW capability or RAW_SENSOR sizes on either of its two reported rear logical cameras. Re-run capability discovery after future firmware changes.
 - Pro Camera manual controls and RAW/DNG are separate features. The new metadata join is groundwork only; ProRes/ProRes RAW video is not implemented or claimed.
 
 ## Build
@@ -99,6 +99,13 @@ Both reported cameras advertise white-balance modes AUTO, INCANDESCENT, FLUORESC
 Logical camera 0 reports a 4080x3060 pixel array and 5.54 mm focal length; logical camera 2 reports 4000x3000 and 1.74 mm. The report does not expose physical sensor IDs, so FusionCam must not claim that these logical IDs identify independently addressable physical sensors. Camera 0 remains the active preview selection in this report.
 
 These findings are specific to this firmware, API level, and reported logical cameras. Re-query Camera2 characteristics at runtime and validate every optional request against the active camera. No manual exposure or RAW/DNG capability should be inferred from numeric ranges or readback keys alone. Physical-device testing remains necessary after each implementation change.
+
+
+### Galaxy A54 Android 17 / API 37 capability update (2026-12-25)
+
+The latest supplied diagnostic report identifies rear logical camera 0 as the active preview camera. It reports the LIMITED hardware level, BACKWARD_COMPATIBLE and BURST_CAPTURE capability flags, 90-degree sensor orientation, a 4080x3060 pixel/active array, and a 5.54 mm focal length. It does not advertise MANUAL_SENSOR; manual ISO/shutter and manual focus therefore remain unavailable through the reported Camera2 interface. Selectable white-balance modes are advertised, but their visual effect and HAL acceptance still need capture testing. RAW/DNG is reported unavailable. Physical sensor IDs are not exposed, so logical camera IDs must not be described as independently addressable physical sensors.
+
+This API 37 snapshot updates the active camera 0 record only. The detailed camera 2 values documented in the API 36 section below are historical observations and must not be silently treated as a fresh API 37 survey. Re-query both rear logical cameras on the current firmware before making new claims about camera 2. Numeric pixel dimensions, ISO result readback, and AE compensation ranges do not create manual exposure or RAW capabilities.
 
 
 ### Flash capture exposure verification
