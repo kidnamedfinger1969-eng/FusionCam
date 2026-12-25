@@ -174,6 +174,55 @@ class FlashCaptureMetadataTest {
         assertTrue(!report.contains("2 ("))
     }
 
+
+    @Test
+    fun matchingAeCompensationRequestAndResultAreExplicitlyVerified() {
+        val report = FlashCaptureMetadata.format(
+            apiLevel = 37,
+            aeMode = CaptureRequest.CONTROL_AE_MODE_ON,
+            flashMode = CaptureRequest.FLASH_MODE_SINGLE,
+            flashState = CameraMetadata.FLASH_STATE_FIRED,
+            flashStrengthLevel = null,
+            aeExposureCompensationRequestIndex = -2,
+            aeExposureCompensationResultIndex = -2,
+            aeExposureCompensationStepEv = 1f / 3f
+        )
+
+        assertTrue(report.contains("· MATCH"))
+    }
+
+    @Test
+    fun differingAeCompensationRequestAndResultAreExplicitlyFlagged() {
+        val report = FlashCaptureMetadata.format(
+            apiLevel = 37,
+            aeMode = CaptureRequest.CONTROL_AE_MODE_ON,
+            flashMode = CaptureRequest.FLASH_MODE_SINGLE,
+            flashState = CameraMetadata.FLASH_STATE_FIRED,
+            flashStrengthLevel = null,
+            aeExposureCompensationRequestIndex = -1,
+            aeExposureCompensationResultIndex = -2,
+            aeExposureCompensationStepEv = 1f / 3f
+        )
+
+        assertTrue(report.contains("· MISMATCH"))
+    }
+
+    @Test
+    fun missingAeCompensationRequestIsUnverifiedRatherThanMismatch() {
+        val report = FlashCaptureMetadata.format(
+            apiLevel = 37,
+            aeMode = CaptureRequest.CONTROL_AE_MODE_ON,
+            flashMode = CaptureRequest.FLASH_MODE_SINGLE,
+            flashState = CameraMetadata.FLASH_STATE_FIRED,
+            flashStrengthLevel = null,
+            aeExposureCompensationRequestIndex = null,
+            aeExposureCompensationResultIndex = -2,
+            aeExposureCompensationStepEv = 1f / 3f
+        )
+
+        assertTrue(report.contains("· UNVERIFIED"))
+    }
+
     @Test
     fun missingOrUnsupportedMetadataIsReportedWithoutGuessing() {
         val oldApi = FlashCaptureMetadata.format(
