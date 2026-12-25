@@ -166,15 +166,33 @@ internal object AdaptivePhotoRegionClassifier {
         // several pixels on the same side of its luminance, while random
         // grain is more evenly split. This is a conservative detail cue,
         // not a semantic texture detector.
-        var brighterNeighbours = 0
-        var darkerNeighbours = 0
-        val neighbourLumas = floatArrayOf(ul, a, ur, l, r, ll, b, lr)
-        for (neighbour in neighbourLumas) {
-            if (neighbour - c >= TEXTURE_EDGE_THRESHOLD) brighterNeighbours++
-            if (c - neighbour >= TEXTURE_EDGE_THRESHOLD) darkerNeighbours++
-        }
-        val coherentPolarity = max(brighterNeighbours, darkerNeighbours) >=
-            MIN_TEXTURE_POLARITY_NEIGHBOURS
+        var brighterOrSimilarNeighbours = 0
+        var darkerOrSimilarNeighbours = 0
+        // Count neutral neighbours in either compatible polarity. Regular
+        // checker/grid patterns often have four opposing edges and four
+        // same-luminance diagonals; those diagonals are coherent context,
+        // not evidence against the repeating pattern.
+        if (ul >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
+        if (a >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
+        if (ur >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
+        if (l >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
+        if (r >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
+        if (ll >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
+        if (b >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
+        if (lr >= c - TEXTURE_EDGE_THRESHOLD) brighterOrSimilarNeighbours++
+
+        if (ul <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
+        if (a <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
+        if (ur <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
+        if (l <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
+        if (r <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
+        if (ll <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
+        if (b <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
+        if (lr <= c + TEXTURE_EDGE_THRESHOLD) darkerOrSimilarNeighbours++
+
+        val coherentPolarity =
+            max(brighterOrSimilarNeighbours, darkerOrSimilarNeighbours) >=
+                MIN_TEXTURE_POLARITY_NEIGHBOURS
 
         return coherentPolarity &&
             horizontal >= 2 && vertical >= 2 &&
