@@ -54,6 +54,7 @@ class AdaptivePhotoRegionClassifierTest {
     @Test
     fun doesNotTreatNeutralGrayAsLandscape() {
         val gray = 0xff888888.toInt()
+        assertFalse(AdaptivePhotoRegionClassifier.isSkinLikeForTest(gray))
         val mask = classifyUniform(gray)
         assertTrue((mask and AdaptivePhotoRegionClassifier.LANDSCAPE) == 0)
         assertFalse(AdaptivePhotoRegionClassifier.isFoliageLikeForTest(gray))

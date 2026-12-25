@@ -82,7 +82,9 @@ internal object AdaptivePhotoRegionClassifier {
         val green = component(pixel, 8)
         val blue = component(pixel, 0)
         val luma = red * 0.299f + green * 0.587f + blue * 0.114f
-        if (luma < 18f || luma > 247f || red < green * 0.94f) return false
+        // Neutral greys share the broad Cb/Cr skin range; require a modest
+        // warm red-over-green separation before accepting the colour cue.
+        if (luma < 18f || luma > 247f || red < green + MIN_SKIN_RED_GREEN_GAP) return false
 
         val cb = 128f - 0.168736f * red - 0.331264f * green + 0.5f * blue
         val cr = 128f + 0.5f * red - 0.418688f * green - 0.081312f * blue
@@ -170,6 +172,7 @@ internal object AdaptivePhotoRegionClassifier {
     private fun component(pixel: Int, shift: Int): Int = (pixel ushr shift) and 0xff
 
     private const val MIN_SKIN_NEIGHBOURS = 4
+    private const val MIN_SKIN_RED_GREEN_GAP = 4
     private const val MIN_LANDSCAPE_NEIGHBOURS = 4
     private const val MIN_TEXTURE_RANGE = 14f
     private const val MAX_TEXTURE_RANGE = 220f
