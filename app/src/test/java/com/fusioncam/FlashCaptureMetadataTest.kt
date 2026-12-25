@@ -124,6 +124,56 @@ class FlashCaptureMetadataTest {
         assertTrue(report.contains("STATE NOT REPORTED"))
     }
 
+
+    @Test
+    fun stillResultReportsRequestedAndReturnedAeCompensationInEv() {
+        val report = FlashCaptureMetadata.format(
+            apiLevel = 37,
+            aeMode = CaptureRequest.CONTROL_AE_MODE_ON,
+            flashMode = CaptureRequest.FLASH_MODE_SINGLE,
+            flashState = CameraMetadata.FLASH_STATE_FIRED,
+            flashStrengthLevel = null,
+            aeExposureCompensationRequestIndex = -1,
+            aeExposureCompensationResultIndex = -2,
+            aeExposureCompensationStepEv = 1f / 3f
+        )
+
+        assertTrue(report.contains("AE COMP REQ -1 / RESULT -2 (-0.67 EV)"))
+    }
+
+    @Test
+    fun missingAeCompensationResultIsReportedWithoutGuessing() {
+        val report = FlashCaptureMetadata.format(
+            apiLevel = 37,
+            aeMode = CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH,
+            flashMode = CaptureRequest.FLASH_MODE_OFF,
+            flashState = CameraMetadata.FLASH_STATE_FIRED,
+            flashStrengthLevel = null,
+            aeExposureCompensationRequestIndex = -2,
+            aeExposureCompensationResultIndex = null,
+            aeExposureCompensationStepEv = 1f / 3f
+        )
+
+        assertTrue(report.contains("AE COMP REQ -2 / RESULT NOT REPORTED"))
+    }
+
+    @Test
+    fun invalidAeCompensationStepStillReportsTheReturnedIndex() {
+        val report = FlashCaptureMetadata.format(
+            apiLevel = 37,
+            aeMode = CaptureRequest.CONTROL_AE_MODE_ON,
+            flashMode = CaptureRequest.FLASH_MODE_SINGLE,
+            flashState = CameraMetadata.FLASH_STATE_FIRED,
+            flashStrengthLevel = null,
+            aeExposureCompensationRequestIndex = 1,
+            aeExposureCompensationResultIndex = 2,
+            aeExposureCompensationStepEv = Float.NaN
+        )
+
+        assertTrue(report.contains("AE COMP REQ 1 / RESULT 2"))
+        assertTrue(!report.contains("2 ("))
+    }
+
     @Test
     fun missingOrUnsupportedMetadataIsReportedWithoutGuessing() {
         val oldApi = FlashCaptureMetadata.format(
