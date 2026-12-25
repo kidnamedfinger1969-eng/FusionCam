@@ -208,6 +208,54 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun calibratesFusionUsingActualIsoAndShutterInsteadOfRequestedEv() {
+        val calibration = FusionHdrMath.calibrateActualExposure(
+            centre = StillCaptureExposure(iso = 100, exposureTimeNs = 10_000_000L, flashFired = false),
+            under = StillCaptureExposure(iso = 200, exposureTimeNs = 2_500_000L, flashFired = false),
+            over = StillCaptureExposure(iso = 100, exposureTimeNs = 20_000_000L, flashFired = false)
+        )
+
+        assertNotNull(calibration)
+        assertEquals(-1f, calibration!!.underOffsetEv, 0.001f)
+        assertEquals(1f, calibration.overOffsetEv, 0.001f)
+        assertEquals(2f, calibration.underNormalization, 0.01f)
+        assertEquals(0.5f, calibration.overNormalization, 0.01f)
+    }
+
+    @Test
+    fun refusesFusionWhenActualBracketIsReversedOrTooSmall() {
+        val centre = StillCaptureExposure(100, 10_000_000L, false)
+        val darker = StillCaptureExposure(100, 5_000_000L, false)
+        val brighter = StillCaptureExposure(100, 20_000_000L, false)
+        assertNull(FusionHdrMath.calibrateActualExposure(centre, brighter, darker))
+        assertNull(
+            FusionHdrMath.calibrateActualExposure(
+                centre,
+                StillCaptureExposure(100, 9_000_000L, false),
+                brighter
+            )
+        )
+    }
+
+    @Test
+    fun refusesFusionWhenActualExposureMetadataIsMissingInvalidOrFlashFired() {
+        val centre = StillCaptureExposure(100, 10_000_000L, false)
+        val darker = StillCaptureExposure(100, 5_000_000L, false)
+        val brighter = StillCaptureExposure(100, 20_000_000L, false)
+        assertNull(FusionHdrMath.calibrateActualExposure(centre, darker.copy(iso = null), brighter))
+        assertNull(FusionHdrMath.calibrateActualExposure(centre, darker.copy(exposureTimeNs = 0L), brighter))
+        assertNull(FusionHdrMath.calibrateActualExposure(centre, darker, brighter.copy(flashFired = true)))
+    }
+
+    @Test
+    fun refusesExposureOffsetsOutsideTheSafeNormalizationRange() {
+        val centre = StillCaptureExposure(100, 10_000_000L, false)
+        val tooDark = StillCaptureExposure(100, 1_000_000L, false)
+        val tooBright = StillCaptureExposure(100, 100_000_000L, false)
+        assertNull(FusionHdrMath.calibrateActualExposure(centre, tooDark, tooBright))
+    }
+
+    @Test
     fun prefersAnUnclippedExposureForBrightHighlights() {
         val clipped = 0xffffffff.toInt()
         val detailed = 0xff808080.toInt()

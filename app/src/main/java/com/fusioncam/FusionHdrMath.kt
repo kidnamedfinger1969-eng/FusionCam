@@ -2,11 +2,19 @@ package com.fusioncam
 
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** Exposure bracket planning and pixel-level multi-exposure fusion math. */
 internal data class FusionHdrExposure(val compensationIndex: Int, val offsetEv: Float)
+
+internal data class FusionHdrExposureCalibration(
+    val underOffsetEv: Float,
+    val overOffsetEv: Float,
+    val underNormalization: Float,
+    val overNormalization: Float
+)
 
 internal object FusionHdrMath {
     private const val WELL_EXPOSED_SIGMA = 0.23f
@@ -156,6 +164,55 @@ internal object FusionHdrMath {
             FusionHdrExposure(overIndex, (overIndex - baseIndex) * stepEv)
         )
     }
+
+    /**
+     * Measures the exposure offsets from the saved frames rather than trusting
+     * requested AE-compensation values. ISO × shutter-time is an exposure
+     * proxy for this fixed-aperture, same-camera bracket. Missing or reversed
+     * readings are rejected so the caller can keep the untouched centre JPEG.
+     */
+    fun calibrateActualExposure(
+        centre: StillCaptureExposure,
+        under: StillCaptureExposure,
+        over: StillCaptureExposure
+    ): FusionHdrExposureCalibration? {
+        if (listOf(centre, under, over).any { it.flashFired == true }) return null
+
+        val centreLogExposure = log2Exposure(centre) ?: return null
+        val underLogExposure = log2Exposure(under) ?: return null
+        val overLogExposure = log2Exposure(over) ?: return null
+
+        val underOffsetEv = (underLogExposure - centreLogExposure).toFloat()
+        val overOffsetEv = (overLogExposure - centreLogExposure).toFloat()
+        if (!underOffsetEv.isFinite() || !overOffsetEv.isFinite() ||
+            underOffsetEv !in -MAX_ACTUAL_BRACKET_OFFSET_EV..-MIN_ACTUAL_BRACKET_OFFSET_EV ||
+            overOffsetEv !in MIN_ACTUAL_BRACKET_OFFSET_EV..MAX_ACTUAL_BRACKET_OFFSET_EV
+        ) return null
+
+        val underNormalization = 2.0.pow(-underOffsetEv.toDouble()).toFloat()
+        val overNormalization = 2.0.pow(-overOffsetEv.toDouble()).toFloat()
+        if (!underNormalization.isFinite() || underNormalization <= 0f ||
+            !overNormalization.isFinite() || overNormalization <= 0f
+        ) return null
+
+        return FusionHdrExposureCalibration(
+            underOffsetEv = underOffsetEv,
+            overOffsetEv = overOffsetEv,
+            underNormalization = underNormalization,
+            overNormalization = overNormalization
+        )
+    }
+
+    private fun log2Exposure(exposure: StillCaptureExposure): Double? {
+        val iso = exposure.iso?.takeIf { it > 0 }?.toDouble() ?: return null
+        val shutterNs = exposure.exposureTimeNs?.takeIf { it > 0L }?.toDouble() ?: return null
+        val logExposure = (ln(iso) + ln(shutterNs)) / LN_2
+        return logExposure.takeIf { it.isFinite() }
+    }
+
+    private const val MIN_ACTUAL_BRACKET_OFFSET_EV = 0.25f
+    private const val MAX_ACTUAL_BRACKET_OFFSET_EV = 3.0f
+    private const val LN_2 = 0.6931471805599453
 
     /** Convenience wrapper used by tests and non-streaming callers. */
     fun fusePixel(

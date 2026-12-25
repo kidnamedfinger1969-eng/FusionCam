@@ -4462,16 +4462,14 @@ class MainActivity : ComponentActivity() {
                         fused = try {
                             if (externalPhotoFile != null) {
                                 FusionHdrProcessor.fuseFiles(
-                                    frames, externalPhotoFile, cacheDir,
-                                    bracket[1].offsetEv, bracket[2].offsetEv
+                                    frames, externalPhotoFile, cacheDir
                                 )
                             } else {
                                 val uri = savedUri
                                 val fusedFile = File(cacheDir, "fusioncam-hdr-result-" + token + ".jpg")
                                 try {
                                     val rendered = FusionHdrProcessor.fuseFiles(
-                                        frames, fusedFile, cacheDir,
-                                        bracket[1].offsetEv, bracket[2].offsetEv
+                                        frames, fusedFile, cacheDir
                                     )
                                     if (rendered && uri != null) {
                                         replaceMediaStoreImageFromFile(uri, fusedFile, frames[0])

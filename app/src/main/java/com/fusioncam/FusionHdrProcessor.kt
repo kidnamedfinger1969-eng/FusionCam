@@ -36,9 +36,7 @@ internal object FusionHdrProcessor {
     fun fuseFiles(
         frames: List<File>,
         destination: File,
-        cacheDir: File,
-        underOffsetEv: Float = -1f,
-        overOffsetEv: Float = 1f
+        cacheDir: File
     ): Boolean {
         if (frames.size != 3 || frames.any { !it.isFile || it.length() <= 0L }) return false
         val token = UUID.randomUUID().toString()
@@ -49,6 +47,15 @@ internal object FusionHdrProcessor {
         val thumbnails = ArrayList<Bitmap>(3)
         var output: Bitmap? = null
         return try {
+            val exposures = frames.map { file ->
+                StillCaptureExposure.fromFile(file) ?: return false
+            }
+            val calibration = FusionHdrMath.calibrateActualExposure(
+                centre = exposures[0],
+                under = exposures[1],
+                over = exposures[2]
+            ) ?: return false
+
             frames.forEach { file ->
                 val decoder = BitmapRegionDecoder.newInstance(file.absolutePath, false)
                     ?: return false
@@ -81,7 +88,7 @@ internal object FusionHdrProcessor {
             fuseRegions(
                 decoders[0], decoders[1], decoders[2], output!!,
                 underShift, overShift,
-                2f.pow(-underOffsetEv), 2f.pow(-overOffsetEv)
+                calibration.underNormalization, calibration.overNormalization
             )
             FileOutputStream(rendered).use { stream ->
                 if (!output!!.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)) return false
