@@ -145,4 +145,37 @@ class GeneralPhotoProcessorTest {
         assertEquals(180f, result, 0.001f)
     }
 
+    @Test
+    fun texturedSkinRegionKeepsMoreDetailThanFlatSkinWithoutTextureOnlySharpening() {
+        val center = 0xffc68669.toInt()
+        val dark = 0xff80503e.toInt()
+        val light = 0xfff0ae96.toInt()
+
+        fun enhanced(mask: Int): Int = GeneralPhotoProcessor.enhancePixelForTest(
+            center = center,
+            left = dark,
+            right = dark,
+            above = dark,
+            below = light,
+            regionMaskOverride = mask
+        )
+
+        fun luminance(pixel: Int): Float =
+            ((pixel ushr 16) and 0xff) * 0.2126f +
+                ((pixel ushr 8) and 0xff) * 0.7152f +
+                (pixel and 0xff) * 0.0722f
+
+        val skinOnly = luminance(enhanced(AdaptivePhotoRegionClassifier.SKIN))
+        val skinWithTexture = luminance(
+            enhanced(
+                AdaptivePhotoRegionClassifier.SKIN or
+                    AdaptivePhotoRegionClassifier.FINE_TEXTURE
+            )
+        )
+        val textureOnly = luminance(enhanced(AdaptivePhotoRegionClassifier.FINE_TEXTURE))
+
+        assertTrue("Texture inside skin should retain more local detail.", skinWithTexture > skinOnly + 0.5f)
+        assertTrue("Skin texture should remain gentler than texture-only sharpening.", skinWithTexture < textureOnly)
+    }
+
 }

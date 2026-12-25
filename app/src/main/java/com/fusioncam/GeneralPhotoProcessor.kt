@@ -28,6 +28,10 @@ internal object GeneralPhotoProcessor {
     private const val CHROMA_SIMILARITY_THRESHOLD = 22f
     private const val SHARPEN_THRESHOLD = 3.5f
     private const val MAX_SHARPEN_AMOUNT = 0.18f
+    // Balanced settings for blocks that contain both skin and real fine detail.
+    private const val SKIN_TEXTURE_CHROMA_DENOISE_SCALE = 0.52f
+    private const val SKIN_TEXTURE_LUMA_DENOISE_SCALE = 0.55f
+    private const val SKIN_TEXTURE_SHARPEN_SCALE = 0.64f
     private const val LUMA_DENOISE_SIMILARITY_THRESHOLD = 12f
     private const val LUMA_DENOISE_MIN_NEIGHBOURS = 3
     private const val LUMA_DENOISE_BASE_BLEND = 0.06f
@@ -292,10 +296,12 @@ internal object GeneralPhotoProcessor {
         left: Int,
         right: Int,
         above: Int,
-        below: Int
+        below: Int,
+        regionMaskOverride: Int = -1
     ): Int = enhancePixel(
         center, left, right, above, below,
-        above, above, below, below
+        above, above, below, below,
+        regionMaskOverride = regionMaskOverride
     )
 
     internal fun denoiseLuminanceForTest(
@@ -479,22 +485,28 @@ internal object GeneralPhotoProcessor {
         val isLandscape = (regionMask and AdaptivePhotoRegionClassifier.LANDSCAPE) != 0
         val isFineTexture = (regionMask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
 
-        // Skin receives the gentlest smoothing and no saturation lift. Fine
-        // texture retains more local variation. Landscape colour is treated
-        // naturally, without a blanket contrast or saturation boost.
+        // Skin stays natural and avoids a saturation lift. When the same block
+        // also contains genuine multidirectional detail (pores, brows, facial
+        // hair or hair edges), use a middle setting instead of suppressing all
+        // detail with the flat-skin profile. Texture-only and landscape blocks
+        // retain their own restrained profiles.
+        val hasSkinTexture = isSkin && isFineTexture
         val chromaBlend = when {
+            hasSkinTexture -> CHROMA_DENOISE_BLEND * SKIN_TEXTURE_CHROMA_DENOISE_SCALE
             isSkin -> CHROMA_DENOISE_BLEND * 0.38f
             isFineTexture -> CHROMA_DENOISE_BLEND * 0.72f
             isLandscape -> CHROMA_DENOISE_BLEND * 0.78f
             else -> CHROMA_DENOISE_BLEND
         }
         val lumaDenoiseScale = when {
+            hasSkinTexture -> SKIN_TEXTURE_LUMA_DENOISE_SCALE
             isSkin -> 0.38f
             isFineTexture -> 0.68f
             isLandscape -> 0.82f
             else -> 1f
         }
         val sharpenScale = when {
+            hasSkinTexture -> SKIN_TEXTURE_SHARPEN_SCALE
             isSkin -> 0.42f
             isFineTexture -> 0.96f
             isLandscape -> 0.88f
