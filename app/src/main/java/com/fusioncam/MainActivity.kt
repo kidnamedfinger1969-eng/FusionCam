@@ -5108,11 +5108,10 @@ class MainActivity : ComponentActivity() {
         updateFlashButtonState(hasFlashOverride = true)
         imageCapture?.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         camera?.let { active ->
-            // In still-photo mode, lower exposure modestly while the rear flash
-            // is active. The user's exposure slider value is kept separately.
-            active.cameraControl.setExposureCompensationIndex(
-                cameraExposureCompensationIndex(active, exposureIndex)
-            )
+            // Use the shared checked exposure path so a rejected flash bias is
+            // surfaced to the user instead of silently ignored. The base slider
+            // value stays unchanged; only the camera-applied value is biased.
+            setExposure(exposureIndex)
             active.cameraControl.enableTorch(videoMode && flashOn)
         }
     }
