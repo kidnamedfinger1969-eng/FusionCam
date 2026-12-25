@@ -73,12 +73,16 @@ class NightModeExposurePolicyTest {
     }
 
     @Test
-    fun toleratesUnknownFlashExifWhenExposureMetadataIsValid() {
-        val unknownFlash = StillCaptureExposure(400, 10_000_000L, null)
-        assertTrue(
-            NightModeExposurePolicy.areConsistent(
-                listOf(unknownFlash, unknownFlash, unknownFlash)
-            )
+    fun rejectsUnknownFlashExifWhenExposureMetadataIsValid() {
+        val normal = StillCaptureExposure(400, 10_000_000L, false)
+        val unknownFlash = normal.copy(flashFired = null)
+        val result = NightModeExposurePolicy.assess(
+            listOf(normal, unknownFlash, normal)
+        )
+        assertFalse(result.consistent)
+        assertEquals(
+            "Flash state was not confirmed off for every burst frame.",
+            result.reason
         )
     }
 }

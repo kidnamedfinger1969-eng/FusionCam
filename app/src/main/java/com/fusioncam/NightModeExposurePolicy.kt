@@ -23,8 +23,12 @@ internal object NightModeExposurePolicy {
         if (exposures.size !in NightModeMath.MIN_FRAME_COUNT..NightModeMath.MAX_FRAME_COUNT) {
             return NightModeExposureAssessment(false, null, "Unexpected burst frame count.")
         }
-        if (exposures.any { it.flashFired == true }) {
-            return NightModeExposureAssessment(false, null, "Flash fired during the burst.")
+        if (exposures.any { it.flashFired != false }) {
+            return NightModeExposureAssessment(
+                false,
+                null,
+                "Flash state was not confirmed off for every burst frame."
+            )
         }
 
         val stops = ArrayList<Double>(exposures.size)
