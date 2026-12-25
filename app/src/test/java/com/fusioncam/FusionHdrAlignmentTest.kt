@@ -63,4 +63,35 @@ class FusionHdrAlignmentTest {
         assertFalse(FusionHdrAlignment.estimateTranslation(data, data, 64, 64, searchRadius = 32).reliable)
         assertFalse(FusionHdrAlignment.estimateTranslation(FloatArray(8), data, 64, 64).reliable)
     }
+
+    private fun texturedFrame(width: Int, height: Int): FloatArray =
+        FloatArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            (32 + ((x * 17 + y * 31 + (x * y) % 67) % 190)) / 255f
+        }
+
+    /**
+     * Places each reference sample at candidate(x + shiftX, y + shiftY).
+     * The estimator therefore returns the same sampling offset.
+     */
+    private fun translated(
+        reference: FloatArray,
+        width: Int,
+        height: Int,
+        shiftX: Int,
+        shiftY: Int
+    ): FloatArray {
+        val candidate = FloatArray(width * height) { 48f / 255f }
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val targetX = x + shiftX
+                val targetY = y + shiftY
+                if (targetX in 0 until width && targetY in 0 until height) {
+                    candidate[targetY * width + targetX] = reference[y * width + x]
+                }
+            }
+        }
+        return candidate
+    }
 }
