@@ -11,6 +11,44 @@ import kotlin.math.roundToInt
  */
 internal object FlashExposureMath {
     const val DEFAULT_FLASH_BIAS_EV = -0.7f
+    const val LOW_LIGHT_FLASH_BIAS_EV = -0.9f
+    const val HIGHLIGHT_FLASH_BIAS_EV = -1.0f
+    const val MAX_SCENE_READING_AGE_MS = 1_200L
+
+    /**
+     * A fresh offline scene reading may request a little more protection when
+     * flash is likely to dominate a dark scene or clipped highlights are common.
+     * Backlit scenes keep the base bias so the flash can still fill the subject.
+     * Missing, stale or malformed readings always use the known conservative
+     * default. This never changes the user's exposure-compensation base index.
+     */
+    fun recommendedFlashBiasEv(
+        reading: OfflineSceneReading?,
+        readingAgeMs: Long
+    ): Float {
+        if (reading == null || readingAgeMs !in 0L..MAX_SCENE_READING_AGE_MS) {
+            return DEFAULT_FLASH_BIAS_EV
+        }
+
+        val luminance = reading.averageLuminance
+        val highlights = reading.highlightFraction
+        val motion = reading.motionScore
+        if (!luminance.isFinite() || luminance !in 0.0..255.0 ||
+            !highlights.isFinite() || highlights !in 0.0..1.0 ||
+            !motion.isFinite() || motion !in 0.0..1.0
+        ) return DEFAULT_FLASH_BIAS_EV
+
+        if (reading.sceneKind == OfflineSceneKind.BACKLIT) {
+            return DEFAULT_FLASH_BIAS_EV
+        }
+
+        return when {
+            highlights >= 0.12 -> HIGHLIGHT_FLASH_BIAS_EV
+            luminance < 65.0 || motion >= 0.22 || highlights >= 0.06 ->
+                LOW_LIGHT_FLASH_BIAS_EV
+            else -> DEFAULT_FLASH_BIAS_EV
+        }
+    }
 
     /**
      * Ambient preview metering can ask for positive EV in a dark room, but a

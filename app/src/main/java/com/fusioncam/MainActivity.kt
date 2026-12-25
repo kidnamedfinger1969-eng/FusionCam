@@ -5449,11 +5449,25 @@ class MainActivity : ComponentActivity() {
             return boundedBase
         }
         val stepEv = state.exposureCompensationStep.toFloat()
+        // Scene-adaptive bias is only active while the automatic director owns
+        // exposure. Manual EV overrides and stale/missing analysis retain the
+        // established -0.7 EV fallback.
+        val readingAgeMs = if (latestAiSceneReadingAtMs > 0L) {
+            SystemClock.elapsedRealtime() - latestAiSceneReadingAtMs
+        } else {
+            Long.MAX_VALUE
+        }
+        val flashBiasEv = if (aiDirectorEnabled && !proCameraActive && !aiExposureManualOverride) {
+            FlashExposureMath.recommendedFlashBiasEv(latestAiSceneReading, readingAgeMs)
+        } else {
+            FlashExposureMath.DEFAULT_FLASH_BIAS_EV
+        }
         return FlashExposureMath.compensatedIndex(
             baseIndex = boundedBase,
             lower = range.lower,
             upper = range.upper,
-            stepEv = stepEv
+            stepEv = stepEv,
+            biasEv = flashBiasEv
         ) ?: boundedBase
     }
 

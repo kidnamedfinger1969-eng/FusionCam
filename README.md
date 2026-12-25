@@ -109,3 +109,8 @@ Regular rear-flash photos now include a diagnostic comparison between the Camera
 ### Flash still-result callback timing
 
 The regular flash-photo diagnostic waits up to 500 ms on the background storage worker for the matching Camera2 still result before comparing it with the saved JPEG EXIF. The wait is bounded and does not block the camera callback or UI thread. A missing or late result remains **UNVERIFIED**; late results from a cancelled/timed-out capture are discarded rather than assigned to a later photo.
+
+
+### Scene-aware rear-flash exposure compensation
+
+The existing rear-flash exposure bias remains **−0.7 EV** by default. When the offline AI Director is enabled and a fresh scene reading is available, automatic flash stills may use a modestly stronger compensation: **−0.9 EV** for dark, moving, or moderately highlight-heavy scenes, and **−1.0 EV** for scenes with a larger clipped-highlight fraction. Backlit scenes retain the default bias to avoid suppressing fill on the subject. Manual EV override, stale/missing analysis, front-camera flash, and video torch operation do not use the adaptive policy. This adjusts only the camera's AE compensation request; it is not direct LED power control, and the effect on subject brightness must be validated on-device.
