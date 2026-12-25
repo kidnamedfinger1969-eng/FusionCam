@@ -1,0 +1,98 @@
+package com.fusioncam
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AdaptivePhotoRegionClassifierTest {
+
+    @Test
+    fun recognisesSeveralSkinToneRangesWithLocalAgreement() {
+        val tones = listOf(
+            0xffd2a587.toInt(),
+            0xffa66f52.toInt(),
+            0xff81543f.toInt()
+        )
+        for (tone in tones) {
+            assertTrue(
+                "Expected skin cue for " + tone.toString(16),
+                AdaptivePhotoRegionClassifier.isSkinLikeForTest(tone)
+            )
+            val mask = classifyUniform(tone)
+            assertTrue((mask and AdaptivePhotoRegionClassifier.SKIN) != 0)
+            assertTrue((mask and AdaptivePhotoRegionClassifier.LANDSCAPE) == 0)
+        }
+    }
+
+    @Test
+    fun doesNotMarkAnIsolatedSkinColouredPixelAsSkin() {
+        val skin = 0xffd2a587.toInt()
+        val neutral = 0xff808080.toInt()
+        val mask = AdaptivePhotoRegionClassifier.classify(
+            skin, neutral, neutral, neutral, neutral,
+            neutral, neutral, neutral, neutral
+        )
+        assertTrue((mask and AdaptivePhotoRegionClassifier.SKIN) == 0)
+    }
+
+    @Test
+    fun recognisesCoherentFoliageLikeRegions() {
+        val foliage = 0xff4d8d3c.toInt()
+        assertTrue(AdaptivePhotoRegionClassifier.isFoliageLikeForTest(foliage))
+        val mask = classifyUniform(foliage)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.LANDSCAPE) != 0)
+    }
+
+    @Test
+    fun recognisesCoherentBlueSkyLikeRegions() {
+        val sky = 0xff6598d0.toInt()
+        assertTrue(AdaptivePhotoRegionClassifier.isSkyLikeForTest(sky))
+        val mask = classifyUniform(sky)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.LANDSCAPE) != 0)
+    }
+
+    @Test
+    fun doesNotTreatNeutralGrayAsLandscape() {
+        val gray = 0xff888888.toInt()
+        val mask = classifyUniform(gray)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.LANDSCAPE) == 0)
+        assertFalse(AdaptivePhotoRegionClassifier.isFoliageLikeForTest(gray))
+        assertFalse(AdaptivePhotoRegionClassifier.isSkyLikeForTest(gray))
+    }
+
+    @Test
+    fun identifiesMultidirectionalFineTextureButNotFlatAreas() {
+        val checker = intArrayOf(
+            0xff303030.toInt(), 0xffd0d0d0.toInt(), 0xff303030.toInt(),
+            0xffd0d0d0.toInt(), 0xff303030.toInt(), 0xffd0d0d0.toInt(),
+            0xff303030.toInt(), 0xffd0d0d0.toInt(), 0xff303030.toInt()
+        )
+        val textured = classify(checker)
+        assertTrue((textured and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0)
+
+        val flat = classifyUniform(0xff777777.toInt())
+        assertTrue((flat and AdaptivePhotoRegionClassifier.FINE_TEXTURE) == 0)
+    }
+
+    @Test
+    fun doesNotConfuseASingleStrongEdgeWithFineTexture() {
+        val dark = 0xff303030.toInt()
+        val light = 0xffd0d0d0.toInt()
+        val mask = AdaptivePhotoRegionClassifier.classify(
+            light, dark, light, light, light,
+            dark, dark, light, light
+        )
+        assertTrue((mask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) == 0)
+    }
+
+    private fun classifyUniform(pixel: Int): Int =
+        AdaptivePhotoRegionClassifier.classify(
+            pixel, pixel, pixel, pixel, pixel, pixel, pixel, pixel, pixel
+        )
+
+    private fun classify(pixels: IntArray): Int =
+        AdaptivePhotoRegionClassifier.classify(
+            pixels[4], pixels[3], pixels[5], pixels[1], pixels[7],
+            pixels[0], pixels[2], pixels[6], pixels[8]
+        )
+}

@@ -312,7 +312,8 @@ internal object GeneralPhotoProcessor {
         rightY: Float,
         lowerLeftY: Float,
         belowY: Float,
-        lowerRightY: Float
+        lowerRightY: Float,
+        strengthScale: Float = 1f
     ): Float {
         var neighbourSum = 0f
         var neighbourWeight = 0f
@@ -368,7 +369,7 @@ internal object GeneralPhotoProcessor {
         val shadowWeight = (1f - (centerY / 255f).coerceIn(0f, 1f))
         val blend = EIGHT_NEIGHBOUR_BASE_BLEND +
             EIGHT_NEIGHBOUR_SHADOW_BOOST * shadowWeight
-        return centerY + (localAverage - centerY) * blend
+        return centerY + (localAverage - centerY) * blend * strengthScale.coerceIn(0f, 1f)
     }
 
     internal fun denoiseLuminanceEightNeighbourForTest(
@@ -408,6 +409,41 @@ internal object GeneralPhotoProcessor {
         val green = (center ushr 8) and 0xff
         val blue = center and 0xff
         val centerY = luminance(red, green, blue)
+        val regionMask = AdaptivePhotoRegionClassifier.classify(
+            center, left, right, above, below,
+            upperLeft, upperRight, lowerLeft, lowerRight
+        )
+        val isSkin = (regionMask and AdaptivePhotoRegionClassifier.SKIN) != 0
+        val isLandscape = (regionMask and AdaptivePhotoRegionClassifier.LANDSCAPE) != 0
+        val isFineTexture = (regionMask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
+
+        // Skin receives the gentlest smoothing and no saturation lift. Fine
+        // texture retains more local variation. Landscape colour is treated
+        // naturally, without a blanket contrast or saturation boost.
+        val chromaBlend = when {
+            isSkin -> CHROMA_DENOISE_BLEND * 0.38f
+            isFineTexture -> CHROMA_DENOISE_BLEND * 0.72f
+            isLandscape -> CHROMA_DENOISE_BLEND * 0.78f
+            else -> CHROMA_DENOISE_BLEND
+        }
+        val lumaDenoiseScale = when {
+            isSkin -> 0.38f
+            isFineTexture -> 0.68f
+            isLandscape -> 0.82f
+            else -> 1f
+        }
+        val sharpenScale = when {
+            isSkin -> 0.42f
+            isFineTexture -> 0.96f
+            isLandscape -> 0.88f
+            else -> 1f
+        }
+        val saturation = when {
+            isSkin -> 1f
+            isFineTexture -> 1f
+            isLandscape -> 1.02f
+            else -> 1.035f
+        }
 
         var chromaRedSum = (red - centerY)
         var chromaGreenSum = (green - centerY)
@@ -443,7 +479,7 @@ internal object GeneralPhotoProcessor {
             similarCount++
         }
 
-        val blend = CHROMA_DENOISE_BLEND
+        val blend = chromaBlend
         val chromaRed = (red - centerY) +
             (chromaRedSum / similarCount - (red - centerY)) * blend
         val chromaGreen = (green - centerY) +
@@ -458,7 +494,8 @@ internal object GeneralPhotoProcessor {
             centerY,
             luminanceOf(upperLeft), aboveY, luminanceOf(upperRight),
             leftY, rightY,
-            luminanceOf(lowerLeft), belowY, luminanceOf(lowerRight)
+            luminanceOf(lowerLeft), belowY, luminanceOf(lowerRight),
+            strengthScale = lumaDenoiseScale
         )
 
         // A restrained luma unsharp mask only acts on contrast transitions;
@@ -466,7 +503,7 @@ internal object GeneralPhotoProcessor {
         val neighbourAverage = (leftY + rightY + aboveY + belowY) * 0.25f
         val detail = denoisedY - neighbourAverage
         val sharpenAmount = ((abs(detail) - SHARPEN_THRESHOLD) / 22f)
-            .coerceIn(0f, 1f) * MAX_SHARPEN_AMOUNT
+            .coerceIn(0f, 1f) * MAX_SHARPEN_AMOUNT * sharpenScale
         val sharpenedY = denoisedY + detail * sharpenAmount
 
         // Very mild toe/contrast shaping. This cannot recreate clipped detail;
@@ -477,8 +514,7 @@ internal object GeneralPhotoProcessor {
         val highlightShoulder = 2.0f * normalized * normalized * normalized * (1f - normalized)
         val outputY = (contrasted + shadowLift - highlightShoulder).coerceIn(0f, 255f)
 
-        // Small saturation lift is applied to chroma, not to luminance.
-        val saturation = 1.035f
+        // Regional saturation policy is deliberately restrained, especially on skin.
         val outRed = (outputY + chromaRed * saturation).coerceIn(0f, 255f).toInt()
         val outGreen = (outputY + chromaGreen * saturation).coerceIn(0f, 255f).toInt()
         val outBlue = (outputY + chromaBlue * saturation).coerceIn(0f, 255f).toInt()
