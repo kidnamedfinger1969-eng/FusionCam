@@ -28,6 +28,7 @@ internal object NightModeFrameProcessor {
     private const val MAX_OUTPUT_PIXELS = 16_000_000L
     private const val THUMBNAIL_LONG_EDGE = 640
     private const val TILE_HEIGHT = 48
+    private const val REGION_PROFILE_BLOCK_SIZE = 16
     private const val JPEG_QUALITY = 97
 
     private data class Thumbnail(val width: Int, val height: Int, val luma: ByteArray)
@@ -239,6 +240,12 @@ internal object NightModeFrameProcessor {
         val sourceX0 = IntArray(frameCount)
         // Five values per frame: centre, left, right, above and below.
         val contextSamples = IntArray(frameCount * 5)
+        // One reference-frame region label per 16x16 output block. Labels are
+        // sampled only at block centres and reused for the following 16 rows,
+        // avoiding a semantic classifier invocation for every full-res pixel.
+        val regionProfileColumns = (width + REGION_PROFILE_BLOCK_SIZE - 1) /
+            REGION_PROFILE_BLOCK_SIZE
+        val regionProfileMasks = IntArray(regionProfileColumns)
 
         var tileTop = 0
         while (tileTop < height) {
@@ -302,6 +309,30 @@ internal object NightModeFrameProcessor {
                         )
                     }
 
+                    // Sample the original reference frame at the centre of each
+                    // 16x16 block. The existing 3x3 classifier sees actual adjacent
+                    // source pixels, not downscaled thumbnail pixels. Reusing each
+                    // label for its block bounds the added work on the A54.
+                    if (validContextRows && width >= 3 && y % REGION_PROFILE_BLOCK_SIZE ==
+                        REGION_PROFILE_BLOCK_SIZE / 2
+                    ) {
+                        for (column in 0 until regionProfileColumns) {
+                            val sampleX = (column * REGION_PROFILE_BLOCK_SIZE +
+                                REGION_PROFILE_BLOCK_SIZE / 2).coerceIn(1, width - 2)
+                            regionProfileMasks[column] = AdaptivePhotoRegionClassifier.classify(
+                                centreRows[0][sampleX],
+                                centreRows[0][sampleX - 1],
+                                centreRows[0][sampleX + 1],
+                                topRows[0][sampleX],
+                                bottomRows[0][sampleX],
+                                topRows[0][sampleX - 1],
+                                topRows[0][sampleX + 1],
+                                bottomRows[0][sampleX - 1],
+                                bottomRows[0][sampleX + 1]
+                            )
+                        }
+                    }
+
                     for (x in 0 until width) {
                         for (index in 0 until frameCount) {
                             sourceX[index] = x.toFloat() + shifts[index].x
@@ -339,16 +370,28 @@ internal object NightModeFrameProcessor {
                                 for (index in 0 until frameCount) {
                                     motionConfidence[index] = motionConfidenceRows[index][x]
                                 }
+                                val regionMask = regionProfileMasks[
+                                    (x / REGION_PROFILE_BLOCK_SIZE).coerceIn(
+                                        0, regionProfileMasks.lastIndex
+                                    )
+                                ]
                                 outputRow[x] = NightModeMath.fuseAlignedPixel(
-                                    samples, frameCount, contextSamples, motionConfidence
+                                    samples, frameCount, contextSamples, motionConfidence,
+                                    regionMask
                                 )
                             } else {
                                 // Image borders use pixel-only edge context, while retaining local-motion weighting.
                                 for (index in 0 until frameCount) {
                                     motionConfidence[index] = motionConfidenceRows[index][x]
                                 }
+                                val regionMask = regionProfileMasks[
+                                    (x / REGION_PROFILE_BLOCK_SIZE).coerceIn(
+                                        0, regionProfileMasks.lastIndex
+                                    )
+                                ]
                                 outputRow[x] = NightModeMath.fuseAlignedPixel(
-                                    samples, frameCount, localMotionConfidence = motionConfidence
+                                    samples, frameCount, localMotionConfidence = motionConfidence,
+                                    regionMask = regionMask
                                 )
                             }
                         } else {

@@ -33,6 +33,12 @@ internal object NightModeMath {
     private const val LUMA_CONFIDENCE_STRENGTH = 2.0f
     private const val CHROMA_CONFIDENCE_STRENGTH = 1.5f
     private const val SPATIAL_CONFIDENCE_STRENGTH = 2.5f
+    // Additional burst frames contribute less in regions where temporal
+    // averaging can soften skin detail or small repeated structures.
+    private const val SKIN_TEXTURE_TEMPORAL_WEIGHT = 0.68f
+    private const val SKIN_TEMPORAL_WEIGHT = 0.82f
+    private const val TEXTURE_TEMPORAL_WEIGHT = 0.76f
+    private const val LANDSCAPE_TEMPORAL_WEIGHT = 0.92f
     private const val LINEAR_TO_SRGB_TABLE_SIZE = 4_096
 
     private val SRGB_TO_LINEAR = FloatArray(256) { channel ->
@@ -67,7 +73,8 @@ internal object NightModeMath {
         samples: IntArray,
         sampleCount: Int,
         contextSamples: IntArray? = null,
-        localMotionConfidence: FloatArray? = null
+        localMotionConfidence: FloatArray? = null,
+        regionMask: Int = 0
     ): Int {
         if (samples.isEmpty()) return 0
         val reference = samples[0]
@@ -91,7 +98,9 @@ internal object NightModeMath {
             } ?: 1f
             val motionConfidence = localMotionConfidence?.get(index) ?: 1f
             if (!motionConfidence.isFinite() || motionConfidence < MIN_SPATIAL_CONFIDENCE_WEIGHT) continue
-            val confidence = temporalConfidence * spatialConfidence * motionConfidence
+            val regionConfidence = regionTemporalConfidenceWeight(regionMask)
+            val confidence = temporalConfidence * spatialConfidence *
+                motionConfidence * regionConfidence
             if (!confidence.isFinite() || confidence < MIN_SPATIAL_CONFIDENCE_WEIGHT) continue
             redSum += SRGB_TO_LINEAR[component(candidate, 16)] * confidence
             greenSum += SRGB_TO_LINEAR[component(candidate, 8)] * confidence
@@ -113,6 +122,10 @@ internal object NightModeMath {
     internal fun isCompatibleForTest(reference: Int, candidate: Int): Boolean =
         temporalConfidenceWeight(reference, candidate) != null
 
+    /** Exposes the regional temporal contribution limit to deterministic tests. */
+    internal fun regionTemporalConfidenceWeightForTest(regionMask: Int): Float =
+        regionTemporalConfidenceWeight(regionMask)
+
     /** Exposes the robust temporal weight to deterministic unit tests. */
     internal fun temporalConfidenceWeightForTest(reference: Int, candidate: Int): Float =
         temporalConfidenceWeight(reference, candidate) ?: 0f
@@ -129,6 +142,24 @@ internal object NightModeMath {
         referenceNeighborhood.copyInto(context, destinationOffset = 0)
         candidateNeighborhood.copyInto(context, destinationOffset = LOCAL_CONTEXT_SIZE)
         return spatialConfidenceWeight(context, 1)
+    }
+
+    /**
+     * The reference frame remains the anchor. Accepted extra frames are gently
+     * downweighted in skin and fine-texture blocks to reduce temporal softening.
+     * This trades a little noise averaging for better preservation of small detail.
+     */
+    private fun regionTemporalConfidenceWeight(regionMask: Int): Float {
+        val skin = (regionMask and AdaptivePhotoRegionClassifier.SKIN) != 0
+        val texture = (regionMask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
+        val landscape = (regionMask and AdaptivePhotoRegionClassifier.LANDSCAPE) != 0
+        return when {
+            skin && texture -> SKIN_TEXTURE_TEMPORAL_WEIGHT
+            skin -> SKIN_TEMPORAL_WEIGHT
+            texture -> TEXTURE_TEMPORAL_WEIGHT
+            landscape -> LANDSCAPE_TEMPORAL_WEIGHT
+            else -> 1f
+        }
     }
 
     private fun spatialConfidenceWeight(contextSamples: IntArray, candidateIndex: Int): Float =

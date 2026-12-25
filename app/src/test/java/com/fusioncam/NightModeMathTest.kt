@@ -7,6 +7,56 @@ import org.junit.Test
 
 class NightModeMathTest {
     @Test
+    fun regionCuesDownweightNightModeTemporalContributions() {
+        val general = NightModeMath.regionTemporalConfidenceWeightForTest(0)
+        val skin = NightModeMath.regionTemporalConfidenceWeightForTest(
+            AdaptivePhotoRegionClassifier.SKIN
+        )
+        val texture = NightModeMath.regionTemporalConfidenceWeightForTest(
+            AdaptivePhotoRegionClassifier.FINE_TEXTURE
+        )
+        val skinTexture = NightModeMath.regionTemporalConfidenceWeightForTest(
+            AdaptivePhotoRegionClassifier.SKIN or
+                AdaptivePhotoRegionClassifier.FINE_TEXTURE
+        )
+        val landscape = NightModeMath.regionTemporalConfidenceWeightForTest(
+            AdaptivePhotoRegionClassifier.LANDSCAPE
+        )
+
+        assertEquals(1f, general, 0.001f)
+        assertTrue(skinTexture < skin)
+        assertTrue(skinTexture < texture)
+        assertTrue(texture < landscape)
+        assertTrue(landscape < general)
+    }
+
+    @Test
+    fun nightFusionKeepsFineRegionCloserToReferenceThanGeneralRegion() {
+        val reference = 0xff808080.toInt()
+        val samples = intArrayOf(
+            reference,
+            0xff858585.toInt(),
+            0xff8a8a8a.toInt(),
+            0xff868686.toInt(),
+            0xff898989.toInt()
+        )
+        val general = NightModeMath.fuseAlignedPixel(samples, sampleCount = 5)
+        val skinTexture = NightModeMath.fuseAlignedPixel(
+            samples,
+            sampleCount = 5,
+            regionMask = AdaptivePhotoRegionClassifier.SKIN or
+                AdaptivePhotoRegionClassifier.FINE_TEXTURE
+        )
+        val generalLuma = (general ushr 16) and 0xff
+        val protectedLuma = (skinTexture ushr 16) and 0xff
+        val referenceLuma = (reference ushr 16) and 0xff
+
+        assertTrue("General areas should benefit from temporal averaging.", generalLuma > referenceLuma)
+        assertTrue("Skin/detail regions should retain more of the reference detail.", protectedLuma < generalLuma)
+        assertTrue("Protected regions should still receive some noise averaging.", protectedLuma > referenceLuma)
+    }
+
+    @Test
     fun averagesThreeConsistentDarkFramesInLinearLight() {
         val reference = 0xff404040.toInt()
         val result = NightModeMath.fuseAlignedPixel(
