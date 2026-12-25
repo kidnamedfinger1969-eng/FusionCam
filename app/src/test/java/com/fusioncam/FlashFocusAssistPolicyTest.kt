@@ -119,6 +119,24 @@ class FlashFocusAssistPolicyTest {
         )
     }
     @Test
+    fun lateTorchEnableInvalidatesOffConfirmationOnlyForTheActiveCamera() {
+        assertTrue(
+            FlashFocusAssistPolicy.shouldReassertTorchOffAfterLateEnable(
+                enableSucceeded = true, cameraStillActive = true
+            )
+        )
+        assertFalse(
+            FlashFocusAssistPolicy.shouldReassertTorchOffAfterLateEnable(
+                enableSucceeded = false, cameraStillActive = true
+            )
+        )
+        assertFalse(
+            FlashFocusAssistPolicy.shouldReassertTorchOffAfterLateEnable(
+                enableSucceeded = true, cameraStillActive = false
+            )
+        )
+    }
+    @Test
     fun illuminationAndFallbackWindowsRemainStrictlyBounded() {
         assertEquals(350L, FlashFocusAssistPolicy.TORCH_ENABLE_TIMEOUT_MS)
         assertEquals(120L, FlashFocusAssistPolicy.STABILIZATION_MS)

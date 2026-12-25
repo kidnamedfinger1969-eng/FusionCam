@@ -35,6 +35,15 @@ internal object FlashFocusAssistPolicy {
         torchOffConfirmed: Boolean
     ): Boolean = assistCameraAvailable || !torchOffConfirmed
 
+    /**
+     * A late successful enable callback can arrive after a prior off request.
+     * If it belongs to the current camera, its success invalidates that off state.
+     */
+    fun shouldReassertTorchOffAfterLateEnable(
+        enableSucceeded: Boolean,
+        cameraStillActive: Boolean
+    ): Boolean = enableSucceeded && cameraStillActive
+
     fun shouldUseTemporaryAssist(
         flashEnabled: Boolean,
         rearCamera: Boolean,

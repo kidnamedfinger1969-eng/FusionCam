@@ -3000,9 +3000,17 @@ class MainActivity : ComponentActivity() {
 
         fun continueToAutofocus(assistEnabled: Boolean) {
             if (continuationStarted) {
-                // A late successful torch future after the bounded fallback must
-                // not leave the LED on while autofocus or capture is underway.
-                if (assistEnabled) {
+                // A torch-enable future may complete after its timeout fallback.
+                // Invalidate any earlier off confirmation and track another off
+                // request on the still-active camera before flash capture proceeds.
+                if (FlashFocusAssistPolicy.shouldReassertTorchOffAfterLateEnable(
+                        enableSucceeded = assistEnabled,
+                        cameraStillActive = camera === activeCamera
+                    )
+                ) {
+                    flashFocusAssistTorchOffConfirmed = false
+                    stopFlashFocusAssist()
+                } else if (assistEnabled) {
                     runCatching { activeCamera.cameraControl.enableTorch(false) }
                 }
                 return
@@ -3074,7 +3082,16 @@ class MainActivity : ComponentActivity() {
             }.getOrDefault(false)
 
             if (generation != flashFocusAssistGeneration) {
-                if (enabled) {
+                if (FlashFocusAssistPolicy.shouldReassertTorchOffAfterLateEnable(
+                        enableSucceeded = enabled,
+                        cameraStillActive = camera === activeCamera
+                    )
+                ) {
+                    // The old enable request won a race with shutdown. Do not
+                    // retain a stale "off confirmed" value from the earlier future.
+                    flashFocusAssistTorchOffConfirmed = false
+                    stopFlashFocusAssist()
+                } else if (enabled) {
                     runCatching { activeCamera.cameraControl.enableTorch(false) }
                 }
                 if (!continuationStarted) abortPendingCapture()
