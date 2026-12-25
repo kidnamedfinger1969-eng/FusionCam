@@ -87,8 +87,10 @@ internal object NightModeFrameProcessor {
             }
 
             val shifts = ArrayList<Shift>(frames.size)
+            val localMotionFields = ArrayList<NightModeLocalMotionConfidence>(frames.size)
             val alignmentReliability = MutableList(frames.size) { false }
             shifts += Shift(0f, 0f)
+            localMotionFields += NightModeLocalMotionConfidence.constant(reference.width, reference.height)
             alignmentReliability[0] = true
             for (index in 1 until frames.size) {
                 val estimate = NightModeAlignment.estimateTranslation(
@@ -103,9 +105,20 @@ internal object NightModeFrameProcessor {
                         estimate.offsetX * width.toFloat() / reference.width,
                         estimate.offsetY * height.toFloat() / reference.height
                     )
+                    localMotionFields += NightModeLocalAlignment.estimateMotionConfidence(
+                        reference = reference.luma,
+                        candidate = thumbnails[index].luma,
+                        width = reference.width,
+                        height = reference.height,
+                        globalOffsetX = estimate.offsetX,
+                        globalOffsetY = estimate.offsetY
+                    )
                 } else {
                     // Do not guess an offset. Keep other reliable burst frames usable.
                     shifts += Shift(0f, 0f)
+                    localMotionFields += NightModeLocalMotionConfidence.constant(
+                        reference.width, reference.height
+                    )
                 }
             }
 
@@ -114,9 +127,10 @@ internal object NightModeFrameProcessor {
             ) ?: return false
             val selectedDecoders = selectedIndices.map { decoders[it] }
             val selectedShifts = selectedIndices.map { shifts[it] }
+            val selectedMotionFields = selectedIndices.map { localMotionFields[it] }
 
             output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            fuseTiles(selectedDecoders, selectedShifts, output!!)
+            fuseTiles(selectedDecoders, selectedShifts, selectedMotionFields, output!!)
             FileOutputStream(rendered).use { stream ->
                 if (!output!!.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)) return false
                 stream.fd.sync()
@@ -203,6 +217,7 @@ internal object NightModeFrameProcessor {
     private fun fuseTiles(
         decoders: List<BitmapRegionDecoder>,
         shifts: List<Shift>,
+        motionFields: List<NightModeLocalMotionConfidence>,
         output: Bitmap
     ) {
         val width = output.width
@@ -215,6 +230,8 @@ internal object NightModeFrameProcessor {
         val bottomRows = Array(frameCount) { IntArray(width) }
         val outputRow = IntArray(width)
         val samples = IntArray(frameCount)
+        val motionConfidenceRows = Array(frameCount) { FloatArray(width) }
+        val motionConfidence = FloatArray(frameCount) { 1f }
         // Reused coordinate buffers avoid allocating in the full-resolution pixel loop.
         val sourceY = FloatArray(frameCount)
         val sourceY0 = IntArray(frameCount)
@@ -243,6 +260,14 @@ internal object NightModeFrameProcessor {
                 }
 
                 for (y in tileTop until tileBottom) {
+                    for (index in 0 until frameCount) {
+                        motionFields[index].fillOutputRow(
+                            outputY = y,
+                            outputWidth = width,
+                            outputHeight = height,
+                            destination = motionConfidenceRows[index]
+                        )
+                    }
                     for (index in 0 until frameCount) {
                         sourceY[index] = y.toFloat() + shifts[index].y
                         sourceY0[index] = floor(sourceY[index]).toInt()
@@ -311,12 +336,20 @@ internal object NightModeFrameProcessor {
                                     contextSamples[contextOffset + 3] = topRows[index][sx]
                                     contextSamples[contextOffset + 4] = bottomRows[index][sx]
                                 }
+                                for (index in 0 until frameCount) {
+                                    motionConfidence[index] = motionConfidenceRows[index][x]
+                                }
                                 outputRow[x] = NightModeMath.fuseAlignedPixel(
-                                    samples, frameCount, contextSamples
+                                    samples, frameCount, contextSamples, motionConfidence
                                 )
                             } else {
-                                // Image borders use the established pixel-only confidence path.
-                                outputRow[x] = NightModeMath.fuseAlignedPixel(samples, frameCount)
+                                // Image borders use pixel-only edge context, while retaining local-motion weighting.
+                                for (index in 0 until frameCount) {
+                                    motionConfidence[index] = motionConfidenceRows[index][x]
+                                }
+                                outputRow[x] = NightModeMath.fuseAlignedPixel(
+                                    samples, frameCount, localMotionConfidence = motionConfidence
+                                )
                             }
                         } else {
                             outputRow[x] = centreRows[0][x]

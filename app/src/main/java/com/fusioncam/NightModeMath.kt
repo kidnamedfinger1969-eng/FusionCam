@@ -14,7 +14,8 @@ import kotlin.math.sqrt
  * We average only samples that agree with that reference, preserving the
  * reference at moving edges or when too few stable samples remain. When a
  * five-point neighbourhood is supplied, local edge gradients also influence
- * each candidate's confidence.
+ * each candidate's confidence. A local-motion map can further attenuate regions
+ * with a clear residual block displacement relative to the global alignment.
  * Burst acquisition, alignment, tiled full-resolution I/O and transactional
  * save/rollback are handled by the separate NightModeFrameProcessor.
  */
@@ -65,13 +66,15 @@ internal object NightModeMath {
     fun fuseAlignedPixel(
         samples: IntArray,
         sampleCount: Int,
-        contextSamples: IntArray? = null
+        contextSamples: IntArray? = null,
+        localMotionConfidence: FloatArray? = null
     ): Int {
         if (samples.isEmpty()) return 0
         val reference = samples[0]
         if (sampleCount !in MIN_FRAME_COUNT..MAX_FRAME_COUNT ||
             sampleCount > samples.size ||
-            (contextSamples != null && contextSamples.size < sampleCount * LOCAL_CONTEXT_SIZE)
+            (contextSamples != null && contextSamples.size < sampleCount * LOCAL_CONTEXT_SIZE) ||
+            (localMotionConfidence != null && localMotionConfidence.size < sampleCount)
         ) return reference
 
         var acceptedCount = 1
@@ -86,7 +89,9 @@ internal object NightModeMath {
             val spatialConfidence = contextSamples?.let {
                 spatialConfidenceWeight(it, index)
             } ?: 1f
-            val confidence = temporalConfidence * spatialConfidence
+            val motionConfidence = localMotionConfidence?.get(index) ?: 1f
+            if (!motionConfidence.isFinite() || motionConfidence < MIN_SPATIAL_CONFIDENCE_WEIGHT) continue
+            val confidence = temporalConfidence * spatialConfidence * motionConfidence
             if (!confidence.isFinite() || confidence < MIN_SPATIAL_CONFIDENCE_WEIGHT) continue
             redSum += SRGB_TO_LINEAR[component(candidate, 16)] * confidence
             greenSum += SRGB_TO_LINEAR[component(candidate, 8)] * confidence
