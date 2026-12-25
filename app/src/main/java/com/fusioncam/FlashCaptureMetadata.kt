@@ -2,13 +2,17 @@ package com.fusioncam
 
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import java.util.Locale
+import kotlin.math.roundToLong
 
 /**
  * Read-only formatter for the completed Camera2 still-capture result.
  *
- * The result tells us which AE/flash mode was actually used by the HAL and
- * whether a flash-state or strength-level value was reported. It does not
- * imply that the app requested or controlled flash power.
+ * The result tells us which AE/flash mode was actually used by the HAL, the
+ * actual sensor ISO/shutter values reported for the saved frame, and whether
+ * flash state/strength metadata was reported. It does not imply that the app
+ * requested or controlled flash power.
  */
 internal object FlashCaptureMetadata {
     fun format(
@@ -16,7 +20,10 @@ internal object FlashCaptureMetadata {
         aeMode: Int?,
         flashMode: Int?,
         flashState: Int?,
-        flashStrengthLevel: Int?
+        flashStrengthLevel: Int?,
+        aeState: Int? = null,
+        sensorSensitivity: Int? = null,
+        sensorExposureTimeNs: Long? = null
     ): String {
         val ae = when (aeMode) {
             CaptureRequest.CONTROL_AE_MODE_OFF -> "OFF"
@@ -46,6 +53,20 @@ internal object FlashCaptureMetadata {
             flashStrengthLevel != null -> "LEVEL $flashStrengthLevel"
             else -> "NOT REPORTED"
         }
+        val aeStateLabel = when (aeState) {
+            CaptureResult.CONTROL_AE_STATE_INACTIVE -> "INACTIVE"
+            CaptureResult.CONTROL_AE_STATE_SEARCHING -> "SEARCHING"
+            CaptureResult.CONTROL_AE_STATE_CONVERGED -> "CONVERGED"
+            CaptureResult.CONTROL_AE_STATE_LOCKED -> "LOCKED"
+            CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED -> "FLASH REQUIRED"
+            CaptureResult.CONTROL_AE_STATE_PRECAPTURE -> "PRECAPTURE"
+            else -> "NOT REPORTED"
+        }
+        val isoLabel = sensorSensitivity
+            ?.takeIf { it > 0 }
+            ?.let { "ISO $it" }
+            ?: "ISO NOT REPORTED"
+        val shutterLabel = "SHUTTER " + formatExposureTime(sensorExposureTimeNs)
         val behavior = when (aeMode) {
             CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH,
             CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH,
@@ -61,6 +82,19 @@ internal object FlashCaptureMetadata {
             else -> "FLASH CONTROL MODE NOT CONFIRMED"
         }
 
-        return "CAM2 STILL · AE $ae · FLASH $flash · STATE $state · STRENGTH $strength · $behavior"
+        return "CAM2 STILL · AE $ae · FLASH $flash · STATE $state · STRENGTH $strength · " +
+            "AE STATE $aeStateLabel · $isoLabel · $shutterLabel · $behavior"
+    }
+
+    private fun formatExposureTime(exposureTimeNs: Long?): String {
+        val value = exposureTimeNs?.takeIf { it > 0L } ?: return "NOT REPORTED"
+        return if (value >= 1_000_000_000L) {
+            String.format(Locale.US, "%.2fs", value / 1_000_000_000.0)
+        } else {
+            val denominator = (1_000_000_000.0 / value.toDouble())
+                .roundToLong()
+                .coerceAtLeast(1L)
+            "1/${denominator}s"
+        }
     }
 }

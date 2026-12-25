@@ -1270,7 +1270,10 @@ class MainActivity : ComponentActivity() {
                                 aeMode = result.get(CaptureResult.CONTROL_AE_MODE),
                                 flashMode = result.get(CaptureResult.FLASH_MODE),
                                 flashState = result.get(CaptureResult.FLASH_STATE),
-                                flashStrengthLevel = strengthLevel
+                                flashStrengthLevel = strengthLevel,
+                                aeState = result.get(CaptureResult.CONTROL_AE_STATE),
+                                sensorSensitivity = result.get(CaptureResult.SENSOR_SENSITIVITY),
+                                sensorExposureTimeNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
                             )
                             completedFlashStillMetadataId = metadataId
                         }

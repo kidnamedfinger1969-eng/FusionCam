@@ -2,6 +2,7 @@ package com.fusioncam
 
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,6 +57,61 @@ class FlashCaptureMetadataTest {
         )
         assertTrue(torch.contains("FLASH TORCH"))
         assertTrue(torch.contains("MANUAL FLASH CONTROL MODE"))
+    }
+
+    @Test
+    fun stillResultIncludesActualAeStateIsoAndShutterTime() {
+        val report = FlashCaptureMetadata.format(
+            apiLevel = 37,
+            aeMode = CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH,
+            flashMode = CaptureRequest.FLASH_MODE_OFF,
+            flashState = CameraMetadata.FLASH_STATE_FIRED,
+            flashStrengthLevel = null,
+            aeState = CaptureResult.CONTROL_AE_STATE_CONVERGED,
+            sensorSensitivity = 1600,
+            sensorExposureTimeNs = 20_000_000L
+        )
+
+        assertTrue(report.contains("AE STATE CONVERGED"))
+        assertTrue(report.contains("ISO 1600"))
+        assertTrue(report.contains("SHUTTER 1/50s"))
+    }
+
+    @Test
+    fun longShutterAndFlashRequiredStateAreFormattedClearly() {
+        val report = FlashCaptureMetadata.format(
+            apiLevel = 37,
+            aeMode = CaptureRequest.CONTROL_AE_MODE_ON,
+            flashMode = CaptureRequest.FLASH_MODE_SINGLE,
+            flashState = CameraMetadata.FLASH_STATE_FIRED,
+            flashStrengthLevel = null,
+            aeState = CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED,
+            sensorSensitivity = 800,
+            sensorExposureTimeNs = 1_500_000_000L
+        )
+
+        assertTrue(report.contains("AE STATE FLASH REQUIRED"))
+        assertTrue(report.contains("ISO 800"))
+        assertTrue(report.contains("SHUTTER 1.50s"))
+    }
+
+    @Test
+    fun absentOrInvalidExposureMetadataIsNeverGuessed() {
+        val report = FlashCaptureMetadata.format(
+            apiLevel = 37,
+            aeMode = CaptureRequest.CONTROL_AE_MODE_ON,
+            flashMode = CaptureRequest.FLASH_MODE_SINGLE,
+            flashState = null,
+            flashStrengthLevel = null,
+            aeState = null,
+            sensorSensitivity = 0,
+            sensorExposureTimeNs = -1L
+        )
+
+        assertTrue(report.contains("AE STATE NOT REPORTED"))
+        assertTrue(report.contains("ISO NOT REPORTED"))
+        assertTrue(report.contains("SHUTTER NOT REPORTED"))
+        assertTrue(report.contains("STATE NOT REPORTED"))
     }
 
     @Test
