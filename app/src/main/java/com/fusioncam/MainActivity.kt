@@ -3479,6 +3479,7 @@ class MainActivity : ComponentActivity() {
                 return
             }
             val recoverAfterFlash = flashOn
+            var flashStillMetadataId = 0L
             try {
                 val output = if (externalPhotoFile != null) {
                     ImageCapture.OutputFileOptions.Builder(externalPhotoFile).build()
@@ -3501,7 +3502,7 @@ class MainActivity : ComponentActivity() {
                     )
                     return
                 }
-                val flashStillMetadataId = if (recoverAfterFlash) {
+                flashStillMetadataId = if (recoverAfterFlash) {
                     beginFlashStillMetadataTracking()
                 } else 0L
                 captureAfterFlashAutofocus {
