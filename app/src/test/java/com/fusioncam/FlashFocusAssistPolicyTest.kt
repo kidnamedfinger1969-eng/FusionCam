@@ -68,6 +68,34 @@ class FlashFocusAssistPolicyTest {
     }
 
     @Test
+    fun flashCaptureRequiresConfirmedTorchOffAndRejectsFailureOrTimeout() {
+        assertTrue(
+            FlashFocusAssistPolicy.shouldContinueWithFlashCapture(
+                torchOffRequestSucceeded = true,
+                timedOut = false
+            )
+        )
+        assertFalse(
+            FlashFocusAssistPolicy.shouldContinueWithFlashCapture(
+                torchOffRequestSucceeded = false,
+                timedOut = false
+            )
+        )
+        assertFalse(
+            FlashFocusAssistPolicy.shouldContinueWithFlashCapture(
+                torchOffRequestSucceeded = true,
+                timedOut = true
+            )
+        )
+        assertFalse(
+            FlashFocusAssistPolicy.shouldContinueWithFlashCapture(
+                torchOffRequestSucceeded = false,
+                timedOut = true
+            )
+        )
+    }
+
+    @Test
     fun illuminationAndFallbackWindowsRemainStrictlyBounded() {
         assertEquals(350L, FlashFocusAssistPolicy.TORCH_ENABLE_TIMEOUT_MS)
         assertEquals(120L, FlashFocusAssistPolicy.STABILIZATION_MS)

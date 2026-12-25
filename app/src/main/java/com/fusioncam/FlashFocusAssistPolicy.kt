@@ -18,6 +18,15 @@ internal object FlashFocusAssistPolicy {
     private const val MAX_DARK_SCENE_LUMINANCE = 65.0
     private const val MAX_STATIC_SCENE_MOTION = 0.22
 
+    /**
+     * A flash capture may start only after CameraX confirms that the temporary
+     * focus-assist torch-off request completed before the hand-off timeout.
+     */
+    fun shouldContinueWithFlashCapture(
+        torchOffRequestSucceeded: Boolean,
+        timedOut: Boolean
+    ): Boolean = torchOffRequestSucceeded && !timedOut
+
     fun shouldUseTemporaryAssist(
         flashEnabled: Boolean,
         rearCamera: Boolean,

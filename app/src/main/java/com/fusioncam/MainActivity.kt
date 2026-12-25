@@ -2868,14 +2868,14 @@ class MainActivity : ComponentActivity() {
      * The torch is switched off before the still capture so the normal flash
      * exposure remains responsible for the final illumination.
      */
-    private fun stopFlashFocusAssist(onStopped: (() -> Unit)? = null) {
+    private fun stopFlashFocusAssist(onStopped: ((Boolean) -> Unit)? = null) {
         flashFocusAssistGeneration++
         flashFocusAssistOffRunnable?.let(mainHandler::removeCallbacks)
         flashFocusAssistOffRunnable = null
         val assistCamera = flashFocusAssistCamera
         flashFocusAssistCamera = null
         if (assistCamera == null || onStopped == null) {
-            onStopped?.invoke()
+            onStopped?.invoke(true)
             if (assistCamera != null) {
                 runCatching { assistCamera.cameraControl.enableTorch(false) }
             }
@@ -2885,14 +2885,20 @@ class MainActivity : ComponentActivity() {
         val offFuture = try {
             assistCamera.cameraControl.enableTorch(false)
         } catch (_: Exception) {
-            onStopped()
+            // The first request failed synchronously. Make one best-effort
+            // cleanup request, but never proceed with the flash capture.
+            runCatching { assistCamera.cameraControl.enableTorch(false) }
+            onStopped(false)
             return
         }
         var completed = false
         val timeout = Runnable {
             if (!completed) {
                 completed = true
-                onStopped()
+                // Reassert torch-off as cleanup, but treat the timeout as an
+                // unconfirmed hand-off and cancel this photo.
+                runCatching { assistCamera.cameraControl.enableTorch(false) }
+                onStopped(false)
             }
         }
         mainHandler.postDelayed(timeout, FlashFocusAssistPolicy.TORCH_DISABLE_TIMEOUT_MS)
@@ -2900,9 +2906,27 @@ class MainActivity : ComponentActivity() {
             if (!completed) {
                 completed = true
                 mainHandler.removeCallbacks(timeout)
-                // Give the LED/camera pipeline a brief hand-off interval before
-                // ImageCapture starts its own flash sequence.
-                mainHandler.postDelayed(onStopped, FlashFocusAssistPolicy.TORCH_OFF_SETTLE_MS)
+                val disableSucceeded = runCatching {
+                    offFuture.get()
+                    true
+                }.getOrDefault(false)
+                val mayCapture = FlashFocusAssistPolicy.shouldContinueWithFlashCapture(
+                    torchOffRequestSucceeded = disableSucceeded,
+                    timedOut = false
+                )
+                if (mayCapture) {
+                    // Give the LED/camera pipeline a brief hand-off interval before
+                    // ImageCapture starts its own flash sequence.
+                    mainHandler.postDelayed(
+                        { onStopped(true) },
+                        FlashFocusAssistPolicy.TORCH_OFF_SETTLE_MS
+                    )
+                } else {
+                    // Do not combine a possibly active assist LED with the
+                    // camera's flash pulse.
+                    runCatching { assistCamera.cameraControl.enableTorch(false) }
+                    onStopped(false)
+                }
             }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -3041,29 +3065,45 @@ class MainActivity : ComponentActivity() {
 
     private fun captureAfterFlashAutofocus(captureAction: () -> Unit) {
         fun captureWithAfSnapshot() {
-            stopFlashFocusAssist {
-                val now = SystemClock.elapsedRealtime()
-                val stateAgeMs = if (latestCameraAfStateAtMs > 0L) {
-                    now - latestCameraAfStateAtMs
+            stopFlashFocusAssist { torchOffConfirmed ->
+                if (!FlashFocusAssistPolicy.shouldContinueWithFlashCapture(
+                        torchOffRequestSucceeded = torchOffConfirmed,
+                        timedOut = false
+                    )
+                ) {
+                    // Do not fire the camera flash while the temporary AF-assist
+                    // LED may still be on. A failed torch hand-off can otherwise
+                    // add unintended continuous light to the flash exposure.
+                    photoCaptureInProgress = false
+                    if (!isFinishing && !isDestroyed && ::shutterButton.isInitialized) {
+                        shutterButton.isEnabled = true
+                        shutterButton.text = ""
+                    }
+                    toast("Focus-assist light could not be confirmed off. Photo cancelled to protect flash exposure.")
                 } else {
-                    Long.MAX_VALUE
+                    val now = SystemClock.elapsedRealtime()
+                    val stateAgeMs = if (latestCameraAfStateAtMs > 0L) {
+                        now - latestCameraAfStateAtMs
+                    } else {
+                        Long.MAX_VALUE
+                    }
+                    latestFlashCameraAfDiagnostic = FlashFocusPolicy.cameraAfStateDiagnostic(
+                        latestCameraAfState,
+                        latestCameraAfMode,
+                        stateAgeMs
+                    )
+                    val lensFocusAgeMs = if (latestCameraLensFocusDistanceAtMs > 0L) {
+                        now - latestCameraLensFocusDistanceAtMs
+                    } else {
+                        Long.MAX_VALUE
+                    }
+                    latestFlashLensFocusDiagnostic = FlashFocusPolicy.lensFocusDistanceDiagnostic(
+                        latestCameraLensFocusDistanceDiopters,
+                        cameraMinimumFocusDistanceDiopters,
+                        lensFocusAgeMs
+                    )
+                    captureAction()
                 }
-                latestFlashCameraAfDiagnostic = FlashFocusPolicy.cameraAfStateDiagnostic(
-                    latestCameraAfState,
-                    latestCameraAfMode,
-                    stateAgeMs
-                )
-                val lensFocusAgeMs = if (latestCameraLensFocusDistanceAtMs > 0L) {
-                    now - latestCameraLensFocusDistanceAtMs
-                } else {
-                    Long.MAX_VALUE
-                }
-                latestFlashLensFocusDiagnostic = FlashFocusPolicy.lensFocusDistanceDiagnostic(
-                    latestCameraLensFocusDistanceDiopters,
-                    cameraMinimumFocusDistanceDiopters,
-                    lensFocusAgeMs
-                )
-                captureAction()
             }
         }
 
