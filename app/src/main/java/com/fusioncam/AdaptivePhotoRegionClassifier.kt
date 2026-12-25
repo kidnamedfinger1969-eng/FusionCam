@@ -159,7 +159,25 @@ internal object AdaptivePhotoRegionClassifier {
         val diagonal = (
             abs(ul - c) + abs(ur - c) + abs(ll - c) + abs(lr - c)
             ) * 0.25f
-        return horizontal >= 2 && vertical >= 2 &&
+
+        // Random luminance noise can create many large edges in both axes.
+        // Require a dominant local contrast polarity as an inexpensive
+        // coherence cue: repeated patterns commonly surround a sample with
+        // several pixels on the same side of its luminance, while random
+        // grain is more evenly split. This is a conservative detail cue,
+        // not a semantic texture detector.
+        var brighterNeighbours = 0
+        var darkerNeighbours = 0
+        val neighbourLumas = floatArrayOf(ul, a, ur, l, r, ll, b, lr)
+        for (neighbour in neighbourLumas) {
+            if (neighbour - c >= TEXTURE_EDGE_THRESHOLD) brighterNeighbours++
+            if (c - neighbour >= TEXTURE_EDGE_THRESHOLD) darkerNeighbours++
+        }
+        val coherentPolarity = max(brighterNeighbours, darkerNeighbours) >=
+            MIN_TEXTURE_POLARITY_NEIGHBOURS
+
+        return coherentPolarity &&
+            horizontal >= 2 && vertical >= 2 &&
             horizontal + vertical >= MIN_TEXTURE_EDGE_COUNT &&
             (diagonal >= TEXTURE_DIAGONAL_THRESHOLD ||
                 horizontal + vertical >= STRONG_GRID_TEXTURE_EDGE_COUNT)
@@ -179,6 +197,7 @@ internal object AdaptivePhotoRegionClassifier {
     private const val MAX_TEXTURE_RANGE = 220f
     private const val TEXTURE_EDGE_THRESHOLD = 7f
     private const val MIN_TEXTURE_EDGE_COUNT = 7
+    private const val MIN_TEXTURE_POLARITY_NEIGHBOURS = 5
     private const val STRONG_GRID_TEXTURE_EDGE_COUNT = 9
     private const val TEXTURE_DIAGONAL_THRESHOLD = 8f
 }

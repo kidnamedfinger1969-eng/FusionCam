@@ -76,6 +76,31 @@ class AdaptivePhotoRegionClassifierTest {
     }
 
     @Test
+    fun rejectsHighContrastBalancedNoiseThatLacksARepeatablePolarity() {
+        val noisyPatch = intArrayOf(
+            0xff444444.toInt(), 0xff454545.toInt(), 0xff2b2b2b.toInt(),
+            0xff1b1b1b.toInt(), 0xff3e3e3e.toInt(), 0xff4b4b4b.toInt(),
+            0xff232323.toInt(), 0xff141414.toInt(), 0xff4f4f4f.toInt()
+        )
+        val mask = classify(noisyPatch)
+        assertTrue(
+            "An unstructured, polarity-balanced noise patch should not be protected as fine texture.",
+            (mask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) == 0
+        )
+    }
+
+    @Test
+    fun keepsRepeatedCheckerboardDetailClassifiedAsFineTexture() {
+        val checker = intArrayOf(
+            0xff303030.toInt(), 0xffd0d0d0.toInt(), 0xff303030.toInt(),
+            0xffd0d0d0.toInt(), 0xff303030.toInt(), 0xffd0d0d0.toInt(),
+            0xff303030.toInt(), 0xffd0d0d0.toInt(), 0xff303030.toInt()
+        )
+        val mask = classify(checker)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0)
+    }
+
+    @Test
     fun doesNotConfuseASingleStrongEdgeWithFineTexture() {
         val dark = 0xff303030.toInt()
         val light = 0xffd0d0d0.toInt()
