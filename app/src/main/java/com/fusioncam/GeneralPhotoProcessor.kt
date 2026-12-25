@@ -31,6 +31,10 @@ internal object GeneralPhotoProcessor {
     private const val LUMA_DENOISE_MIN_NEIGHBOURS = 3
     private const val LUMA_DENOISE_BASE_BLEND = 0.06f
     private const val LUMA_DENOISE_SHADOW_BOOST = 0.16f
+    private const val EIGHT_NEIGHBOUR_MIN_MATCHES = 5
+    private const val EIGHT_NEIGHBOUR_BASE_BLEND = 0.045f
+    private const val EIGHT_NEIGHBOUR_SHADOW_BOOST = 0.135f
+    private const val DIAGONAL_NEIGHBOUR_WEIGHT = 0.70710678f
 
     private val preservedExifTags = arrayOf(
         ExifInterface.TAG_ORIENTATION,
@@ -202,7 +206,14 @@ internal object GeneralPhotoProcessor {
             for (x in 0 until width) {
                 val left = current[max(0, x - 1)]
                 val right = current[min(width - 1, x + 1)]
-                output[x] = enhancePixel(current[x], left, right, previous[x], next[x])
+                val upperLeft = previous[max(0, x - 1)]
+                val upperRight = previous[min(width - 1, x + 1)]
+                val lowerLeft = next[max(0, x - 1)]
+                val lowerRight = next[min(width - 1, x + 1)]
+                output[x] = enhancePixel(
+                    current[x], left, right, previous[x], next[x],
+                    upperLeft, upperRight, lowerLeft, lowerRight
+                )
             }
             bitmap.setPixels(output, 0, width, 0, y, width, 1)
 
@@ -225,7 +236,10 @@ internal object GeneralPhotoProcessor {
         right: Int,
         above: Int,
         below: Int
-    ): Int = enhancePixel(center, left, right, above, below)
+    ): Int = enhancePixel(
+        center, left, right, above, below,
+        above, above, below, below
+    )
 
     internal fun denoiseLuminanceForTest(
         center: Int,
@@ -282,12 +296,113 @@ internal object GeneralPhotoProcessor {
         return centerY + (localAverage - centerY) * blend
     }
 
+
+    /**
+     * Eight-neighbour shadow denoising with a consensus gate. At least five
+     * neighbours must agree with the centre luminance before any smoothing is
+     * applied. Diagonal samples receive a lower spatial weight, so they help
+     * estimate smooth regions without dominating the directly adjacent pixels.
+     */
+    private fun denoiseLuminanceEightNeighbour(
+        centerY: Float,
+        upperLeftY: Float,
+        aboveY: Float,
+        upperRightY: Float,
+        leftY: Float,
+        rightY: Float,
+        lowerLeftY: Float,
+        belowY: Float,
+        lowerRightY: Float
+    ): Float {
+        var neighbourSum = 0f
+        var neighbourWeight = 0f
+        var similarNeighbours = 0
+
+        if (abs(aboveY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += aboveY
+            neighbourWeight += 1f
+            similarNeighbours++
+        }
+        if (abs(belowY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += belowY
+            neighbourWeight += 1f
+            similarNeighbours++
+        }
+        if (abs(leftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += leftY
+            neighbourWeight += 1f
+            similarNeighbours++
+        }
+        if (abs(rightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += rightY
+            neighbourWeight += 1f
+            similarNeighbours++
+        }
+
+        if (abs(upperLeftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += upperLeftY * DIAGONAL_NEIGHBOUR_WEIGHT
+            neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+            similarNeighbours++
+        }
+        if (abs(upperRightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += upperRightY * DIAGONAL_NEIGHBOUR_WEIGHT
+            neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+            similarNeighbours++
+        }
+        if (abs(lowerLeftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += lowerLeftY * DIAGONAL_NEIGHBOUR_WEIGHT
+            neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+            similarNeighbours++
+        }
+        if (abs(lowerRightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += lowerRightY * DIAGONAL_NEIGHBOUR_WEIGHT
+            neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+            similarNeighbours++
+        }
+
+        if (similarNeighbours < EIGHT_NEIGHBOUR_MIN_MATCHES || neighbourWeight <= 0f) {
+            return centerY
+        }
+
+        val localAverage = neighbourSum / neighbourWeight
+        val shadowWeight = (1f - (centerY / 255f).coerceIn(0f, 1f))
+        val blend = EIGHT_NEIGHBOUR_BASE_BLEND +
+            EIGHT_NEIGHBOUR_SHADOW_BOOST * shadowWeight
+        return centerY + (localAverage - centerY) * blend
+    }
+
+    internal fun denoiseLuminanceEightNeighbourForTest(
+        center: Int,
+        upperLeft: Int,
+        above: Int,
+        upperRight: Int,
+        left: Int,
+        right: Int,
+        lowerLeft: Int,
+        below: Int,
+        lowerRight: Int
+    ): Float = denoiseLuminanceEightNeighbour(
+        luminanceOf(center),
+        luminanceOf(upperLeft),
+        luminanceOf(above),
+        luminanceOf(upperRight),
+        luminanceOf(left),
+        luminanceOf(right),
+        luminanceOf(lowerLeft),
+        luminanceOf(below),
+        luminanceOf(lowerRight)
+    )
+
     private fun enhancePixel(
         center: Int,
         left: Int,
         right: Int,
         above: Int,
-        below: Int
+        below: Int,
+        upperLeft: Int,
+        upperRight: Int,
+        lowerLeft: Int,
+        lowerRight: Int
     ): Int {
         val red = (center ushr 16) and 0xff
         val green = (center ushr 8) and 0xff
@@ -339,7 +454,12 @@ internal object GeneralPhotoProcessor {
         // Denoise the luminance gently in locally consistent areas before
         // sharpening. Using the denoised value here avoids re-amplifying the
         // small fluctuations that this spatial filter just reduced.
-        val denoisedY = denoiseLuminance(centerY, leftY, rightY, aboveY, belowY)
+        val denoisedY = denoiseLuminanceEightNeighbour(
+            centerY,
+            luminanceOf(upperLeft), aboveY, luminanceOf(upperRight),
+            leftY, rightY,
+            luminanceOf(lowerLeft), belowY, luminanceOf(lowerRight)
+        )
 
         // A restrained luma unsharp mask only acts on contrast transitions;
         // low-amplitude changes are left alone to avoid emphasizing fine noise.

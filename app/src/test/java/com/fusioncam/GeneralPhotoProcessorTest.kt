@@ -107,4 +107,42 @@ class GeneralPhotoProcessorTest {
         assertEquals(0, processedBlack and 0xff)
         assertEquals(255, processedWhite and 0xff)
     }
+
+    @Test
+    fun eightNeighbourDenoiserUsesDiagonalEvidenceInSmoothShadows() {
+        val centre = 0xff242424.toInt()
+        val result = GeneralPhotoProcessor.denoiseLuminanceEightNeighbourForTest(
+            centre,
+            0xff202020.toInt(),
+            0xff212121.toInt(),
+            0xff222222.toInt(),
+            0xff232323.toInt(),
+            0xff212121.toInt(),
+            0xff252525.toInt(),
+            0xff222222.toInt(),
+            0xff202020.toInt()
+        )
+
+        assertTrue(result < 36f)
+        assertTrue(result > 35f)
+    }
+
+    @Test
+    fun eightNeighbourDenoiserKeepsEdgesWhenFewerThanFiveNeighboursAgree() {
+        val centre = 0xffb4b4b4.toInt()
+        val result = GeneralPhotoProcessor.denoiseLuminanceEightNeighbourForTest(
+            centre,
+            0xff3c3c3c.toInt(),
+            0xff414141.toInt(),
+            0xff464646.toInt(),
+            0xff484848.toInt(),
+            0xffb0b0b0.toInt(),
+            0xffb4b4b4.toInt(),
+            0xffb6b6b6.toInt(),
+            0xffb8b8b8.toInt()
+        )
+
+        assertEquals(180f, result, 0.001f)
+    }
+
 }
