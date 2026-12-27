@@ -100,11 +100,14 @@ internal object VideoOutputFrameRateInspector {
         var fullTrackInspected = false
 
         while (sampleCount < MAX_SAMPLES_TO_INSPECT) {
-            val presentationTimeUs = extractor.sampleTime
-            if (presentationTimeUs < 0L || extractor.sampleTrackIndex < 0) {
+            val currentTrackIndex = extractor.sampleTrackIndex
+            if (currentTrackIndex < 0) {
                 fullTrackInspected = true
                 break
             }
+            // A negative PTS can be valid for a stream with preroll/edit offsets;
+            // the selected-track index, not timestamp sign, marks end-of-track.
+            val presentationTimeUs = extractor.sampleTime
             sampleCount++
             if (presentationTimeUs < earliestPtsUs) earliestPtsUs = presentationTimeUs
             if (presentationTimeUs > latestPtsUs) latestPtsUs = presentationTimeUs
@@ -114,7 +117,7 @@ internal object VideoOutputFrameRateInspector {
             }
         }
 
-        if (!fullTrackInspected && extractor.sampleTime < 0L) {
+        if (!fullTrackInspected && extractor.sampleTrackIndex < 0) {
             fullTrackInspected = true
         }
         val spanUs = if (latestPtsUs > earliestPtsUs) latestPtsUs - earliestPtsUs else 0L
