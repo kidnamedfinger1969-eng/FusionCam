@@ -13,6 +13,8 @@ These are lightweight image cues, not a trained semantic segmentation model. The
 - **Ordinary JPEG finishing:** a representative native-resolution 3×3 neighbourhood is sampled for each 16×16 block. The regional profile moderates chroma/luminance denoising, sharpening and saturation. Skin-plus-texture receives a middle treatment so fine facial detail is not treated like flat skin.
 - **Three-frame Fusion HDR:** the centre exposure is classified once per 16×16 block. In safe, already well-exposed midtones, alternate-exposure contributions are gently reduced for skin and fine texture to retain more local structure. Deep shadows, clipped highlights, and clipped colour channels bypass the regional restraint so the alternate exposures remain available for dynamic-range recovery.
 
+Flash-fired ordinary JPEGs also receive a restrained skin-highlight soft knee, but only when EXIF confirms that the flash fired and both the regional cue and pixel colour identify skin-like content. This is a finishing adjustment, not clipped-highlight recovery; non-flash or unknown-flash images stay on the normal path.
+
 ## Performance and validation
 
 The classifier uses primitive arithmetic and returns a bit mask; it allocates no objects in the full-resolution pixel loop. Region labels are sampled once per block rather than for every pixel. JPEG processing remains row-streamed, and HDR processing keeps the existing tiled decoder design.
