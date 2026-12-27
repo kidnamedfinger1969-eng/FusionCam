@@ -40,6 +40,10 @@ internal object GeneralPhotoProcessor {
     private const val EIGHT_NEIGHBOUR_BASE_BLEND = 0.045f
     private const val EIGHT_NEIGHBOUR_SHADOW_BOOST = 0.135f
     private const val DIAGONAL_NEIGHBOUR_WEIGHT = 0.70710678f
+    // A small soft knee for bright skin only when EXIF confirms that the flash fired.
+    // This is cosmetic highlight shaping, not recovery of sensor-clipped detail.
+    private const val FLASH_SKIN_HIGHLIGHT_START = 184f
+    private const val FLASH_SKIN_HIGHLIGHT_MAX_REDUCTION = 12f
 
     private val preservedExifTags = arrayOf(
         ExifInterface.TAG_ORIENTATION,
@@ -165,7 +169,8 @@ internal object GeneralPhotoProcessor {
             val pixelCount = bitmap.width.toLong() * bitmap.height.toLong()
             if (!bitmap.isMutable || pixelCount <= 0L || pixelCount > MAX_PROCESSING_PIXELS) return false
 
-            enhanceBitmapRows(bitmap)
+            val flashFired = isFlashFired(source)
+            enhanceBitmapRows(bitmap, flashFired)
             FileOutputStream(destination).use { output ->
                 if (!bitmap.compress(Bitmap.CompressFormat.JPEG, outputQuality, output)) return false
                 output.fd.sync()
@@ -176,6 +181,11 @@ internal object GeneralPhotoProcessor {
             bitmap.recycle()
         }
     }
+
+    private fun isFlashFired(source: File): Boolean = runCatching {
+        val flashTag = ExifInterface(source).getAttributeInt(ExifInterface.TAG_FLASH, 0)
+        flashTag and 1 != 0
+    }.getOrDefault(false)
 
     private fun copyExif(source: File, destination: File) {
         val original = ExifInterface(source)
@@ -239,7 +249,7 @@ internal object GeneralPhotoProcessor {
         return RegionProfileGrid(columns, masks)
     }
 
-    private fun enhanceBitmapRows(bitmap: Bitmap) {
+    private fun enhanceBitmapRows(bitmap: Bitmap, flashCapture: Boolean) {
         val width = bitmap.width
         val height = bitmap.height
         val regionProfiles = buildRegionProfileGrid(bitmap)
@@ -273,7 +283,8 @@ internal object GeneralPhotoProcessor {
                 output[x] = enhancePixel(
                     current[x], left, right, previous[x], next[x],
                     upperLeft, upperRight, lowerLeft, lowerRight,
-                    regionMaskOverride = regionMask
+                    regionMaskOverride = regionMask,
+                    flashCapture = flashCapture
                 )
             }
             bitmap.setPixels(output, 0, width, 0, y, width, 1)
@@ -297,11 +308,13 @@ internal object GeneralPhotoProcessor {
         right: Int,
         above: Int,
         below: Int,
-        regionMaskOverride: Int = -1
+        regionMaskOverride: Int = -1,
+        flashCapture: Boolean = false
     ): Int = enhancePixel(
         center, left, right, above, below,
         above, above, below, below,
-        regionMaskOverride = regionMaskOverride
+        regionMaskOverride = regionMaskOverride,
+        flashCapture = flashCapture
     )
 
     internal fun denoiseLuminanceForTest(
@@ -467,7 +480,8 @@ internal object GeneralPhotoProcessor {
         upperRight: Int,
         lowerLeft: Int,
         lowerRight: Int,
-        regionMaskOverride: Int = -1
+        regionMaskOverride: Int = -1,
+        flashCapture: Boolean = false
     ): Int {
         val red = (center ushr 16) and 0xff
         val green = (center ushr 8) and 0xff
@@ -587,12 +601,26 @@ internal object GeneralPhotoProcessor {
         val shadowLift = 2.2f * (1f - normalized) * (1f - normalized)
         val highlightShoulder = 2.0f * normalized * normalized * normalized * (1f - normalized)
         val outputY = (contrasted + shadowLift - highlightShoulder).coerceIn(0f, 255f)
+        val skinConfirmedByColour = AdaptivePhotoRegionClassifier.isSkinLikeForTest(center)
+        val flashProtectedY = if (flashCapture && isSkin && skinConfirmedByColour) {
+            applyFlashSkinHighlightShoulder(outputY)
+        } else {
+            outputY
+        }
 
         // Regional saturation policy is deliberately restrained, especially on skin.
-        val outRed = (outputY + chromaRed * saturation).coerceIn(0f, 255f).toInt()
-        val outGreen = (outputY + chromaGreen * saturation).coerceIn(0f, 255f).toInt()
-        val outBlue = (outputY + chromaBlue * saturation).coerceIn(0f, 255f).toInt()
+        val outRed = (flashProtectedY + chromaRed * saturation).coerceIn(0f, 255f).toInt()
+        val outGreen = (flashProtectedY + chromaGreen * saturation).coerceIn(0f, 255f).toInt()
+        val outBlue = (flashProtectedY + chromaBlue * saturation).coerceIn(0f, 255f).toInt()
         return (center and -0x1000000) or (outRed shl 16) or (outGreen shl 8) or outBlue
+    }
+
+    private fun applyFlashSkinHighlightShoulder(luminance: Float): Float {
+        val range = 255f - FLASH_SKIN_HIGHLIGHT_START
+        if (!luminance.isFinite() || range <= 0f) return luminance
+        val amount = ((luminance - FLASH_SKIN_HIGHLIGHT_START) / range).coerceIn(0f, 1f)
+        val smoothKnee = amount * amount * (3f - 2f * amount)
+        return (luminance - FLASH_SKIN_HIGHLIGHT_MAX_REDUCTION * smoothKnee).coerceAtLeast(0f)
     }
 
     internal fun normalizeJpegQuality(requestedQuality: Int): Int =
