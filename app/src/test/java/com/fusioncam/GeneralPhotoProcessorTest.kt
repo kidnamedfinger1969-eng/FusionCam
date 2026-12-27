@@ -81,6 +81,54 @@ class GeneralPhotoProcessorTest {
     }
 
     @Test
+    fun flashFiredSoftensBrightSkinHighlightsWithoutAffectingOrdinaryProcessing() {
+        val skinHighlight = 0xfff5d0b0.toInt()
+        fun luminance(pixel: Int): Float =
+            ((pixel ushr 16) and 0xff) * 0.2126f +
+                ((pixel ushr 8) and 0xff) * 0.7152f +
+                (pixel and 0xff) * 0.0722f
+        fun render(flashCapture: Boolean): Int = GeneralPhotoProcessor.enhancePixelForTest(
+            center = skinHighlight,
+            left = skinHighlight,
+            right = skinHighlight,
+            above = skinHighlight,
+            below = skinHighlight,
+            regionMaskOverride = AdaptivePhotoRegionClassifier.SKIN,
+            flashCapture = flashCapture
+        )
+
+        val ordinary = render(flashCapture = false)
+        val flash = render(flashCapture = true)
+        assertTrue("Confirmed flash should gently compress bright skin highlights.", luminance(flash) < luminance(ordinary))
+        assertTrue("The soft knee must remain subtle.", luminance(ordinary) - luminance(flash) <= 12.1f)
+        assertTrue("Skin must remain naturally bright rather than being grayed out.", luminance(flash) > 190f)
+    }
+
+    @Test
+    fun flashHighlightProtectionDoesNotDarkenNonSkinPixelsOrUnclassifiedSkin() {
+        val green = 0xffa0d080.toInt()
+        val skin = 0xfff5d0b0.toInt()
+        fun render(pixel: Int, mask: Int): Int = GeneralPhotoProcessor.enhancePixelForTest(
+            center = pixel, left = pixel, right = pixel, above = pixel, below = pixel,
+            regionMaskOverride = mask, flashCapture = true
+        )
+        assertEquals(
+            render(green, AdaptivePhotoRegionClassifier.SKIN),
+            GeneralPhotoProcessor.enhancePixelForTest(
+                center = green, left = green, right = green, above = green, below = green,
+                regionMaskOverride = AdaptivePhotoRegionClassifier.SKIN, flashCapture = false
+            )
+        )
+        assertEquals(
+            render(skin, 0),
+            GeneralPhotoProcessor.enhancePixelForTest(
+                center = skin, left = skin, right = skin, above = skin, below = skin,
+                regionMaskOverride = 0, flashCapture = false
+            )
+        )
+    }
+
+    @Test
     fun flatNeighbourhoodDoesNotGetAggressivelySharpened() {
         val pixel = 0xff707070.toInt()
         val result = GeneralPhotoProcessor.enhancePixelForTest(pixel, pixel, pixel, pixel, pixel)
