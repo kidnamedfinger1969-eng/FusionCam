@@ -184,7 +184,7 @@ internal object GeneralPhotoProcessor {
 
     private fun isFlashFired(source: File): Boolean = runCatching {
         val flashTag = ExifInterface(source).getAttributeInt(ExifInterface.TAG_FLASH, 0)
-        flashTag and 1 != 0
+        (flashTag and 1) != 0
     }.getOrDefault(false)
 
     private fun copyExif(source: File, destination: File) {
