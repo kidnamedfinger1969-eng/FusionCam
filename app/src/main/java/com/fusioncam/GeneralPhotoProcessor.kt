@@ -22,11 +22,24 @@ import kotlin.math.min
  */
 internal object GeneralPhotoProcessor {
     private const val MAX_PROCESSING_PIXELS = 16_000_000L
+    private const val REGION_PROFILE_BLOCK_SIZE = 16
     private const val DEFAULT_JPEG_OUTPUT_QUALITY = 98
     private const val CHROMA_DENOISE_BLEND = 0.12f
     private const val CHROMA_SIMILARITY_THRESHOLD = 22f
     private const val SHARPEN_THRESHOLD = 3.5f
     private const val MAX_SHARPEN_AMOUNT = 0.18f
+    // Balanced settings for blocks that contain both skin and real fine detail.
+    private const val SKIN_TEXTURE_CHROMA_DENOISE_SCALE = 0.52f
+    private const val SKIN_TEXTURE_LUMA_DENOISE_SCALE = 0.55f
+    private const val SKIN_TEXTURE_SHARPEN_SCALE = 0.64f
+    private const val LUMA_DENOISE_SIMILARITY_THRESHOLD = 12f
+    private const val LUMA_DENOISE_MIN_NEIGHBOURS = 3
+    private const val LUMA_DENOISE_BASE_BLEND = 0.06f
+    private const val LUMA_DENOISE_SHADOW_BOOST = 0.16f
+    private const val EIGHT_NEIGHBOUR_MIN_MATCHES = 5
+    private const val EIGHT_NEIGHBOUR_BASE_BLEND = 0.045f
+    private const val EIGHT_NEIGHBOUR_SHADOW_BOOST = 0.135f
+    private const val DIAGONAL_NEIGHBOUR_WEIGHT = 0.70710678f
 
     private val preservedExifTags = arrayOf(
         ExifInterface.TAG_ORIENTATION,
@@ -177,9 +190,59 @@ internal object GeneralPhotoProcessor {
      * Four reusable scanlines are enough for the cross-shaped neighbourhood.
      * Source rows are retained until their neighbours have been processed.
      */
+    private data class RegionProfileGrid(
+        val columns: Int,
+        val masks: IntArray
+    )
+
+    /**
+     * Classifies one representative 3x3 neighbourhood per 16x16 block.
+     * This keeps region analysis inexpensive on the A54 and avoids repeating
+     * colour/texture classification for every full-resolution output pixel.
+     */
+    private fun buildRegionProfileGrid(bitmap: Bitmap): RegionProfileGrid {
+        val width = bitmap.width
+        val height = bitmap.height
+        val block = REGION_PROFILE_BLOCK_SIZE
+        val columns = (width + block - 1) / block
+        val rows = (height + block - 1) / block
+        val masks = IntArray(columns * rows)
+        val upper = IntArray(width)
+        val center = IntArray(width)
+        val lower = IntArray(width)
+
+        for (gridY in 0 until rows) {
+            val sampleY = min(height - 1, gridY * block + block / 2)
+            val upperY = max(0, sampleY - 1)
+            val lowerY = min(height - 1, sampleY + 1)
+            bitmap.getPixels(upper, 0, width, 0, upperY, width, 1)
+            bitmap.getPixels(center, 0, width, 0, sampleY, width, 1)
+            bitmap.getPixels(lower, 0, width, 0, lowerY, width, 1)
+
+            for (gridX in 0 until columns) {
+                val x = min(width - 1, gridX * block + block / 2)
+                val left = max(0, x - 1)
+                val right = min(width - 1, x + 1)
+                masks[gridY * columns + gridX] = AdaptivePhotoRegionClassifier.classify(
+                    center[x],
+                    center[left],
+                    center[right],
+                    upper[x],
+                    lower[x],
+                    upper[left],
+                    upper[right],
+                    lower[left],
+                    lower[right]
+                )
+            }
+        }
+        return RegionProfileGrid(columns, masks)
+    }
+
     private fun enhanceBitmapRows(bitmap: Bitmap) {
         val width = bitmap.width
         val height = bitmap.height
+        val regionProfiles = buildRegionProfileGrid(bitmap)
         var previous = IntArray(width)
         var current = IntArray(width)
         var next = IntArray(width)
@@ -198,7 +261,20 @@ internal object GeneralPhotoProcessor {
             for (x in 0 until width) {
                 val left = current[max(0, x - 1)]
                 val right = current[min(width - 1, x + 1)]
-                output[x] = enhancePixel(current[x], left, right, previous[x], next[x])
+                val upperLeft = previous[max(0, x - 1)]
+                val upperRight = previous[min(width - 1, x + 1)]
+                val lowerLeft = next[max(0, x - 1)]
+                val lowerRight = next[min(width - 1, x + 1)]
+                val blockRow = y / REGION_PROFILE_BLOCK_SIZE
+                val blockColumn = x / REGION_PROFILE_BLOCK_SIZE
+                val regionMask = regionProfiles.masks[
+                    blockRow * regionProfiles.columns + blockColumn
+                ]
+                output[x] = enhancePixel(
+                    current[x], left, right, previous[x], next[x],
+                    upperLeft, upperRight, lowerLeft, lowerRight,
+                    regionMaskOverride = regionMask
+                )
             }
             bitmap.setPixels(output, 0, width, 0, y, width, 1)
 
@@ -220,20 +296,228 @@ internal object GeneralPhotoProcessor {
         left: Int,
         right: Int,
         above: Int,
+        below: Int,
+        regionMaskOverride: Int = -1
+    ): Int = enhancePixel(
+        center, left, right, above, below,
+        above, above, below, below,
+        regionMaskOverride = regionMaskOverride
+    )
+
+    internal fun denoiseLuminanceForTest(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
         below: Int
-    ): Int = enhancePixel(center, left, right, above, below)
+    ): Float = denoiseLuminance(
+        luminanceOf(center),
+        luminanceOf(left),
+        luminanceOf(right),
+        luminanceOf(above),
+        luminanceOf(below)
+    )
+
+    /**
+     * Blend only with neighbours that are close in luminance. Requiring at
+     * least three matching neighbours avoids smoothing across a strong edge;
+     * the blend is a little stronger in shadows, where visible JPEG noise is
+     * usually more distracting. This is a small spatial filter, not detail
+     * reconstruction or a substitute for multi-frame denoising.
+     */
+    private fun denoiseLuminance(
+        centerY: Float,
+        leftY: Float,
+        rightY: Float,
+        aboveY: Float,
+        belowY: Float
+    ): Float {
+        var neighbourSum = 0f
+        var similarNeighbours = 0
+        if (abs(leftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += leftY
+            similarNeighbours++
+        }
+        if (abs(rightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += rightY
+            similarNeighbours++
+        }
+        if (abs(aboveY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += aboveY
+            similarNeighbours++
+        }
+        if (abs(belowY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += belowY
+            similarNeighbours++
+        }
+        if (similarNeighbours < LUMA_DENOISE_MIN_NEIGHBOURS) return centerY
+
+        val localAverage = neighbourSum / similarNeighbours
+        val shadowWeight = (1f - (centerY / 255f).coerceIn(0f, 1f))
+        val blend = LUMA_DENOISE_BASE_BLEND +
+            LUMA_DENOISE_SHADOW_BOOST * shadowWeight
+        return centerY + (localAverage - centerY) * blend
+    }
+
+
+    /**
+     * Eight-neighbour shadow denoising with a consensus gate. At least five
+     * neighbours must agree with the centre luminance before any smoothing is
+     * applied. Diagonal samples receive a lower spatial weight, so they help
+     * estimate smooth regions without dominating the directly adjacent pixels.
+     */
+    private fun denoiseLuminanceEightNeighbour(
+        centerY: Float,
+        upperLeftY: Float,
+        aboveY: Float,
+        upperRightY: Float,
+        leftY: Float,
+        rightY: Float,
+        lowerLeftY: Float,
+        belowY: Float,
+        lowerRightY: Float,
+        strengthScale: Float = 1f
+    ): Float {
+        var neighbourSum = 0f
+        var neighbourWeight = 0f
+        var similarNeighbours = 0
+
+        if (abs(aboveY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += aboveY
+            neighbourWeight += 1f
+            similarNeighbours++
+        }
+        if (abs(belowY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += belowY
+            neighbourWeight += 1f
+            similarNeighbours++
+        }
+        if (abs(leftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += leftY
+            neighbourWeight += 1f
+            similarNeighbours++
+        }
+        if (abs(rightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += rightY
+            neighbourWeight += 1f
+            similarNeighbours++
+        }
+
+        if (abs(upperLeftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += upperLeftY * DIAGONAL_NEIGHBOUR_WEIGHT
+            neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+            similarNeighbours++
+        }
+        if (abs(upperRightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += upperRightY * DIAGONAL_NEIGHBOUR_WEIGHT
+            neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+            similarNeighbours++
+        }
+        if (abs(lowerLeftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += lowerLeftY * DIAGONAL_NEIGHBOUR_WEIGHT
+            neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+            similarNeighbours++
+        }
+        if (abs(lowerRightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+            neighbourSum += lowerRightY * DIAGONAL_NEIGHBOUR_WEIGHT
+            neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+            similarNeighbours++
+        }
+
+        if (similarNeighbours < EIGHT_NEIGHBOUR_MIN_MATCHES || neighbourWeight <= 0f) {
+            return centerY
+        }
+
+        val localAverage = neighbourSum / neighbourWeight
+        val shadowWeight = (1f - (centerY / 255f).coerceIn(0f, 1f))
+        val blend = EIGHT_NEIGHBOUR_BASE_BLEND +
+            EIGHT_NEIGHBOUR_SHADOW_BOOST * shadowWeight
+        return centerY + (localAverage - centerY) * blend * strengthScale.coerceIn(0f, 1f)
+    }
+
+    internal fun denoiseLuminanceEightNeighbourForTest(
+        center: Int,
+        upperLeft: Int,
+        above: Int,
+        upperRight: Int,
+        left: Int,
+        right: Int,
+        lowerLeft: Int,
+        below: Int,
+        lowerRight: Int
+    ): Float = denoiseLuminanceEightNeighbour(
+        luminanceOf(center),
+        luminanceOf(upperLeft),
+        luminanceOf(above),
+        luminanceOf(upperRight),
+        luminanceOf(left),
+        luminanceOf(right),
+        luminanceOf(lowerLeft),
+        luminanceOf(below),
+        luminanceOf(lowerRight)
+    )
 
     private fun enhancePixel(
         center: Int,
         left: Int,
         right: Int,
         above: Int,
-        below: Int
+        below: Int,
+        upperLeft: Int,
+        upperRight: Int,
+        lowerLeft: Int,
+        lowerRight: Int,
+        regionMaskOverride: Int = -1
     ): Int {
         val red = (center ushr 16) and 0xff
         val green = (center ushr 8) and 0xff
         val blue = center and 0xff
         val centerY = luminance(red, green, blue)
+        val regionMask = if (regionMaskOverride >= 0) {
+            regionMaskOverride
+        } else {
+            AdaptivePhotoRegionClassifier.classify(
+                center, left, right, above, below,
+                upperLeft, upperRight, lowerLeft, lowerRight
+            )
+        }
+        val isSkin = (regionMask and AdaptivePhotoRegionClassifier.SKIN) != 0
+        val isLandscape = (regionMask and AdaptivePhotoRegionClassifier.LANDSCAPE) != 0
+        val isFineTexture = (regionMask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
+
+        // Skin stays natural and avoids a saturation lift. When the same block
+        // also contains genuine multidirectional detail (pores, brows, facial
+        // hair or hair edges), use a middle setting instead of suppressing all
+        // detail with the flat-skin profile. Texture-only and landscape blocks
+        // retain their own restrained profiles.
+        val hasSkinTexture = isSkin && isFineTexture
+        val chromaBlend = when {
+            hasSkinTexture -> CHROMA_DENOISE_BLEND * SKIN_TEXTURE_CHROMA_DENOISE_SCALE
+            isSkin -> CHROMA_DENOISE_BLEND * 0.38f
+            isFineTexture -> CHROMA_DENOISE_BLEND * 0.72f
+            isLandscape -> CHROMA_DENOISE_BLEND * 0.78f
+            else -> CHROMA_DENOISE_BLEND
+        }
+        val lumaDenoiseScale = when {
+            hasSkinTexture -> SKIN_TEXTURE_LUMA_DENOISE_SCALE
+            isSkin -> 0.38f
+            isFineTexture -> 0.68f
+            isLandscape -> 0.82f
+            else -> 1f
+        }
+        val sharpenScale = when {
+            hasSkinTexture -> SKIN_TEXTURE_SHARPEN_SCALE
+            isSkin -> 0.42f
+            isFineTexture -> 0.96f
+            isLandscape -> 0.88f
+            else -> 1f
+        }
+        val saturation = when {
+            isSkin -> 1f
+            isFineTexture -> 1f
+            isLandscape -> 1.02f
+            else -> 1.035f
+        }
 
         var chromaRedSum = (red - centerY)
         var chromaGreenSum = (green - centerY)
@@ -269,7 +553,7 @@ internal object GeneralPhotoProcessor {
             similarCount++
         }
 
-        val blend = CHROMA_DENOISE_BLEND
+        val blend = chromaBlend
         val chromaRed = (red - centerY) +
             (chromaRedSum / similarCount - (red - centerY)) * blend
         val chromaGreen = (green - centerY) +
@@ -277,13 +561,24 @@ internal object GeneralPhotoProcessor {
         val chromaBlue = (blue - centerY) +
             (chromaBlueSum / similarCount - (blue - centerY)) * blend
 
+        // Denoise the luminance gently in locally consistent areas before
+        // sharpening. Using the denoised value here avoids re-amplifying the
+        // small fluctuations that this spatial filter just reduced.
+        val denoisedY = denoiseLuminanceEightNeighbour(
+            centerY,
+            luminanceOf(upperLeft), aboveY, luminanceOf(upperRight),
+            leftY, rightY,
+            luminanceOf(lowerLeft), belowY, luminanceOf(lowerRight),
+            strengthScale = lumaDenoiseScale
+        )
+
         // A restrained luma unsharp mask only acts on contrast transitions;
         // low-amplitude changes are left alone to avoid emphasizing fine noise.
         val neighbourAverage = (leftY + rightY + aboveY + belowY) * 0.25f
-        val detail = centerY - neighbourAverage
+        val detail = denoisedY - neighbourAverage
         val sharpenAmount = ((abs(detail) - SHARPEN_THRESHOLD) / 22f)
-            .coerceIn(0f, 1f) * MAX_SHARPEN_AMOUNT
-        val sharpenedY = centerY + detail * sharpenAmount
+            .coerceIn(0f, 1f) * MAX_SHARPEN_AMOUNT * sharpenScale
+        val sharpenedY = denoisedY + detail * sharpenAmount
 
         // Very mild toe/contrast shaping. This cannot recreate clipped detail;
         // it only makes the already-rendered JPEG a little less flat.
@@ -293,8 +588,7 @@ internal object GeneralPhotoProcessor {
         val highlightShoulder = 2.0f * normalized * normalized * normalized * (1f - normalized)
         val outputY = (contrasted + shadowLift - highlightShoulder).coerceIn(0f, 255f)
 
-        // Small saturation lift is applied to chroma, not to luminance.
-        val saturation = 1.035f
+        // Regional saturation policy is deliberately restrained, especially on skin.
         val outRed = (outputY + chromaRed * saturation).coerceIn(0f, 255f).toInt()
         val outGreen = (outputY + chromaGreen * saturation).coerceIn(0f, 255f).toInt()
         val outBlue = (outputY + chromaBlue * saturation).coerceIn(0f, 255f).toInt()
