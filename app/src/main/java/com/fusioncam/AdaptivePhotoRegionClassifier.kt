@@ -1,0 +1,222 @@
+package com.fusioncam
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Lightweight, deterministic local-region cues for adaptive JPEG finishing.
+ *
+ * These are visual heuristics, not semantic AI segmentation. A skin decision
+ * requires a skin-like chroma signature plus nearby agreement; landscape cues
+ * require a coherent foliage/sky colour neighbourhood; fine texture requires
+ * multi-directional local contrast. Unknown regions remain GENERAL.
+ *
+ * The classifier uses primitive operations only and allocates no objects per
+ * pixel, which keeps it suitable for the existing row-streamed CPU pipeline.
+ */
+internal object AdaptivePhotoRegionClassifier {
+    const val SKIN = 1
+    const val LANDSCAPE = 1 shl 1
+    const val FINE_TEXTURE = 1 shl 2
+
+    fun classify(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
+        below: Int,
+        upperLeft: Int,
+        upperRight: Int,
+        lowerLeft: Int,
+        lowerRight: Int
+    ): Int {
+        val skinVotes =
+            countSkin(center) + countSkin(left) + countSkin(right) +
+                countSkin(above) + countSkin(below) + countSkin(upperLeft) +
+                countSkin(upperRight) + countSkin(lowerLeft) + countSkin(lowerRight)
+        val centreSkin = isSkinLike(center)
+        val skin = centreSkin && skinVotes >= MIN_SKIN_NEIGHBOURS
+
+        val foliageVotes =
+            countFoliage(center) + countFoliage(left) + countFoliage(right) +
+                countFoliage(above) + countFoliage(below) + countFoliage(upperLeft) +
+                countFoliage(upperRight) + countFoliage(lowerLeft) + countFoliage(lowerRight)
+        val skyVotes =
+            countSky(center) + countSky(left) + countSky(right) +
+                countSky(above) + countSky(below) + countSky(upperLeft) +
+                countSky(upperRight) + countSky(lowerLeft) + countSky(lowerRight)
+
+        val landscape = !skin && (
+            (isFoliageLike(center) && foliageVotes >= MIN_LANDSCAPE_NEIGHBOURS) ||
+                (isSkyLike(center) && skyVotes >= MIN_LANDSCAPE_NEIGHBOURS)
+            )
+        val texture = isFineTexture(
+            center, left, right, above, below,
+            upperLeft, upperRight, lowerLeft, lowerRight
+        )
+
+        var result = 0
+        if (skin) result = result or SKIN
+        if (landscape) result = result or LANDSCAPE
+        if (texture) result = result or FINE_TEXTURE
+        return result
+    }
+
+    internal fun isSkinLikeForTest(pixel: Int): Boolean = isSkinLike(pixel)
+    internal fun isFoliageLikeForTest(pixel: Int): Boolean = isFoliageLike(pixel)
+    internal fun isSkyLikeForTest(pixel: Int): Boolean = isSkyLike(pixel)
+
+    private fun countSkin(pixel: Int): Int = if (isSkinLike(pixel)) 1 else 0
+    private fun countFoliage(pixel: Int): Int = if (isFoliageLike(pixel)) 1 else 0
+    private fun countSky(pixel: Int): Int = if (isSkyLike(pixel)) 1 else 0
+
+    /**
+     * Broad YCbCr skin-colour gate with a red-over-green relationship. Nearby
+     * agreement is checked by classify() to avoid reacting to one orange pixel.
+     * It is intentionally conservative and cannot identify every skin tone or
+     * reliably distinguish skin from all similarly coloured materials.
+     */
+    private fun isSkinLike(pixel: Int): Boolean {
+        val red = component(pixel, 16)
+        val green = component(pixel, 8)
+        val blue = component(pixel, 0)
+        val luma = red * 0.299f + green * 0.587f + blue * 0.114f
+        // Neutral greys share the broad Cb/Cr skin range; require a modest
+        // warm red-over-green separation before accepting the colour cue.
+        if (luma < 18f || luma > 247f || red < green + MIN_SKIN_RED_GREEN_GAP) return false
+
+        val cb = 128f - 0.168736f * red - 0.331264f * green + 0.5f * blue
+        val cr = 128f + 0.5f * red - 0.418688f * green - 0.081312f * blue
+        return cb in 72f..137f && cr in 126f..184f && green >= blue * 0.72f
+    }
+
+    /** A foliage-like green cue; not sufficient alone without neighbourhood agreement. */
+    private fun isFoliageLike(pixel: Int): Boolean {
+        val red = component(pixel, 16)
+        val green = component(pixel, 8)
+        val blue = component(pixel, 0)
+        return green - red >= 6 && green - blue >= 5 &&
+            green >= red * 1.035f && green >= blue * 1.025f &&
+            max(green, max(red, blue)) - min(green, min(red, blue)) >= 18
+    }
+
+    /** A blue-sky-like cue; not sufficient alone without neighbourhood agreement. */
+    private fun isSkyLike(pixel: Int): Boolean {
+        val red = component(pixel, 16)
+        val green = component(pixel, 8)
+        val blue = component(pixel, 0)
+        return blue - red >= 10 && blue - green >= 5 &&
+            blue >= red * 1.07f && blue >= green * 1.025f
+    }
+
+    /**
+     * Detects multi-directional local contrast rather than a single strong
+     * boundary. This is a detail-preservation cue, not a semantic material label.
+     */
+    private fun isFineTexture(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
+        below: Int,
+        upperLeft: Int,
+        upperRight: Int,
+        lowerLeft: Int,
+        lowerRight: Int
+    ): Boolean {
+        val c = luma(center)
+        val l = luma(left)
+        val r = luma(right)
+        val a = luma(above)
+        val b = luma(below)
+        val ul = luma(upperLeft)
+        val ur = luma(upperRight)
+        val ll = luma(lowerLeft)
+        val lr = luma(lowerRight)
+
+        val minimum = min(c, min(min(l, r), min(min(a, b), min(min(ul, ur), min(ll, lr)))))
+        val maximum = max(c, max(max(l, r), max(max(a, b), max(max(ul, ur), max(ll, lr)))))
+        val range = maximum - minimum
+        if (range < MIN_TEXTURE_RANGE || range > MAX_TEXTURE_RANGE) return false
+
+        var horizontal = 0
+        if (abs(ul - a) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(a - ur) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(l - c) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(c - r) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(ll - b) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+        if (abs(b - lr) >= TEXTURE_EDGE_THRESHOLD) horizontal++
+
+        var vertical = 0
+        if (abs(ul - l) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(l - ll) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(a - c) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(c - b) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(ur - r) >= TEXTURE_EDGE_THRESHOLD) vertical++
+        if (abs(r - lr) >= TEXTURE_EDGE_THRESHOLD) vertical++
+
+        val diagonal = (
+            abs(ul - c) + abs(ur - c) + abs(ll - c) + abs(lr - c)
+            ) * 0.25f
+
+        // Random luminance noise can create many large edges in both axes.
+        // Require a dominant local contrast polarity as an inexpensive
+        // coherence cue: repeated patterns commonly surround a sample with
+        // several pixels on the same side of its luminance, while random
+        // grain is more evenly split. This is a conservative detail cue,
+        // not a semantic texture detector.
+        var brighterOrSimilarNeighbours = 0
+        var darkerOrSimilarNeighbours = 0
+        // Count neutral neighbours in either compatible polarity. Regular
+        // checker/grid patterns often have four opposing edges and four
+        // same-luminance diagonals; those diagonals are coherent context,
+        // not evidence against the repeating pattern.
+        if (ul >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (a >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (ur >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (l >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (r >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (ll >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (b >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+        if (lr >= c - TEXTURE_POLARITY_NEUTRAL_THRESHOLD) brighterOrSimilarNeighbours++
+
+        if (ul <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (a <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (ur <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (l <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (r <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (ll <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (b <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+        if (lr <= c + TEXTURE_POLARITY_NEUTRAL_THRESHOLD) darkerOrSimilarNeighbours++
+
+        val coherentPolarity =
+            max(brighterOrSimilarNeighbours, darkerOrSimilarNeighbours) >=
+                MIN_TEXTURE_POLARITY_NEIGHBOURS
+
+        return coherentPolarity &&
+            horizontal >= 2 && vertical >= 2 &&
+            horizontal + vertical >= MIN_TEXTURE_EDGE_COUNT &&
+            (diagonal >= TEXTURE_DIAGONAL_THRESHOLD ||
+                horizontal + vertical >= STRONG_GRID_TEXTURE_EDGE_COUNT)
+    }
+
+    private fun luma(pixel: Int): Float =
+        component(pixel, 16) * 0.2126f +
+            component(pixel, 8) * 0.7152f +
+            component(pixel, 0) * 0.0722f
+
+    private fun component(pixel: Int, shift: Int): Int = (pixel ushr shift) and 0xff
+
+    private const val MIN_SKIN_NEIGHBOURS = 4
+    private const val MIN_SKIN_RED_GREEN_GAP = 4
+    private const val MIN_LANDSCAPE_NEIGHBOURS = 4
+    private const val MIN_TEXTURE_RANGE = 14f
+    private const val MAX_TEXTURE_RANGE = 220f
+    private const val TEXTURE_EDGE_THRESHOLD = 7f
+    private const val MIN_TEXTURE_EDGE_COUNT = 7
+    private const val MIN_TEXTURE_POLARITY_NEIGHBOURS = 6
+    private const val TEXTURE_POLARITY_NEUTRAL_THRESHOLD = 3f
+    private const val STRONG_GRID_TEXTURE_EDGE_COUNT = 9
+    private const val TEXTURE_DIAGONAL_THRESHOLD = 8f
+}
