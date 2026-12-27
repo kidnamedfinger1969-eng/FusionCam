@@ -96,4 +96,55 @@ class FusionHdrMathTest {
         assertTrue(((result ushr 8) and 0xff) in 0..255)
         assertTrue((result and 0xff) in 0..255)
     }
+
+    @Test
+    fun regionalHdrFusionRetainsMoreCentreDetailForSkinAndFineTexture() {
+        val centre = 0xff808080.toInt()
+        assertEquals(
+            0.70f,
+            FusionHdrMath.regionalAlternateExposureWeightForTest(
+                centre,
+                AdaptivePhotoRegionClassifier.SKIN or
+                    AdaptivePhotoRegionClassifier.FINE_TEXTURE
+            ),
+            0.001f
+        )
+        assertEquals(
+            0.82f,
+            FusionHdrMath.regionalAlternateExposureWeightForTest(
+                centre, AdaptivePhotoRegionClassifier.SKIN
+            ),
+            0.001f
+        )
+        assertEquals(
+            0.78f,
+            FusionHdrMath.regionalAlternateExposureWeightForTest(
+                centre, AdaptivePhotoRegionClassifier.FINE_TEXTURE
+            ),
+            0.001f
+        )
+        assertEquals(
+            0.94f,
+            FusionHdrMath.regionalAlternateExposureWeightForTest(
+                centre, AdaptivePhotoRegionClassifier.LANDSCAPE
+            ),
+            0.001f
+        )
+    }
+
+    @Test
+    fun regionalHdrFusionDoesNotSuppressHighlightOrShadowRecovery() {
+        val region = AdaptivePhotoRegionClassifier.SKIN or
+            AdaptivePhotoRegionClassifier.FINE_TEXTURE
+        assertEquals(
+            1f,
+            FusionHdrMath.regionalAlternateExposureWeightForTest(0xff050505.toInt(), region),
+            0f
+        )
+        assertEquals(
+            1f,
+            FusionHdrMath.regionalAlternateExposureWeightForTest(0xffffffff.toInt(), region),
+            0f
+        )
+    }
 }
