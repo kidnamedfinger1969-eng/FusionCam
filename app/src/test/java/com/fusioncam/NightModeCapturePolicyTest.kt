@@ -19,7 +19,7 @@ class NightModeCapturePolicyTest {
 
     @Test
     fun allowsStillOrLowMotionScenes() {
-        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(0f, 0L))
+        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(0.0, 0L))
         assertFalse(NightModeCapturePolicy.shouldAbortForMotion(0.479, 500L))
     }
 
@@ -35,10 +35,10 @@ class NightModeCapturePolicyTest {
     fun ignoresStaleOrFutureDatedSceneReadings() {
         assertFalse(
             NightModeCapturePolicy.shouldAbortForMotion(
-                0.9f,
+                0.9,
                 NightModeCapturePolicy.MAX_SCENE_READING_AGE_MS + 1L
             )
         )
-        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(0.9f, -1L))
+        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(0.9, -1L))
     }
 }
