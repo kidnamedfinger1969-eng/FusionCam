@@ -3569,10 +3569,10 @@ class MainActivity : ComponentActivity() {
                 finishSequence(false, "Night Mode capture was interrupted; the centre photo was kept.")
                 return
             }
-            if (FusionHdrMath.shouldAbortBracketForMotion(
-                    motionScore = latestAiSceneReading?.motionScore,
-                    readingAgeMs = SystemClock.elapsedRealtime() - lastAiAnalysisAtMs
-                )
+            val motionReadingAgeMs = SystemClock.elapsedRealtime() - lastAiAnalysisAtMs
+            val recentMotionScore = latestAiSceneReading?.motionScore
+            if (recentMotionScore != null && recentMotionScore.isFinite() &&
+                motionReadingAgeMs in 0L..1_200L && recentMotionScore >= 0.48
             ) {
                 finishSequence(
                     false,
