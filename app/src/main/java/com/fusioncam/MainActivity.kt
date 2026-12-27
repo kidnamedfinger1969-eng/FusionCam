@@ -3308,7 +3308,7 @@ class MainActivity : ComponentActivity() {
         externalPhotoFile: File?,
         displayName: String
     ) {
-        if (flashOn || proCameraActive) {
+        if (flashOn || proCameraActive || videoMode || frontCamera) {
             photoCaptureInProgress = false
             shutterButton.isEnabled = true
             shutterButton.text = ""
@@ -3477,20 +3477,22 @@ class MainActivity : ComponentActivity() {
             controlReleaseTimeout = timeout
             mainHandler.postDelayed(timeout, 4_000L)
 
-            val unlockFuture = runCatching {
-                val options = CaptureRequestOptions.Builder()
-                    .apply {
-                        if (aeLockRequested) {
-                            setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+            val unlockFuture = if (aeLockRequested || awbLockRequested) {
+                runCatching {
+                    val options = CaptureRequestOptions.Builder()
+                        .apply {
+                            if (aeLockRequested) {
+                                setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+                            }
+                            if (awbLockRequested) {
+                                setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, false)
+                            }
                         }
-                        if (awbLockRequested) {
-                            setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, false)
-                        }
-                    }
-                    .build()
-                Camera2CameraControl.from(activeCamera.cameraControl)
-                    .addCaptureRequestOptions(options)
-            }.getOrNull()
+                        .build()
+                    Camera2CameraControl.from(activeCamera.cameraControl)
+                        .addCaptureRequestOptions(options)
+                }.getOrNull()
+            } else null
 
             fun restoreExposureAndContinue() {
                 if (controlReleaseCompleted) return
@@ -4104,6 +4106,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         videoMode = !videoMode
+        if (!videoMode && selectedNightModePhotos && flashOn) {
+            flashOn = false
+            imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
+        }
         camera?.cameraControl?.enableTorch(videoMode && flashOn)
         updateFlashButtonState()
         refreshRawCaptureButton()
