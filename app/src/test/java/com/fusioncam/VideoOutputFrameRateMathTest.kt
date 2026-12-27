@@ -28,6 +28,16 @@ class VideoOutputFrameRateMathTest {
     }
 
     @Test
+    fun supportsNegativePresentationTimestampOrigin() {
+        val measured = VideoOutputFrameRateMath.averageFramesPerSecond(
+            sampleCount = 121L,
+            earliestPresentationTimeUs = -500_000L,
+            latestPresentationTimeUs = 3_500_000L
+        )
+        assertEquals(30.0, measured!!, 0.0001)
+    }
+
+    @Test
     fun rejectsTooFewSamplesInvalidSpanAndImplausibleRate() {
         assertNull(VideoOutputFrameRateMath.averageFramesPerSecond(1L, 0L, 1_000_000L))
         assertNull(VideoOutputFrameRateMath.averageFramesPerSecond(30L, 1_000L, 1_000L))
