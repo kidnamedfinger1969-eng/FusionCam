@@ -11,6 +11,11 @@ internal data class FusionHdrExposure(val compensationIndex: Int, val offsetEv: 
 internal object FusionHdrMath {
     private const val WELL_EXPOSED_SIGMA = 0.23f
     private const val GHOST_REJECTION_THRESHOLD = 0.32f
+    // In safe, well-exposed regions, keep slightly more centre-frame structure.
+    private const val SKIN_TEXTURE_HDR_DETAIL_WEIGHT = 0.70f
+    private const val SKIN_HDR_DETAIL_WEIGHT = 0.82f
+    private const val TEXTURE_HDR_DETAIL_WEIGHT = 0.78f
+    private const val LANDSCAPE_HDR_DETAIL_WEIGHT = 0.94f
     private val WELL_EXPOSED_WEIGHT = FloatArray(256) { channel ->
         val value = channel / 255f
         val distance = (value - 0.5f) / WELL_EXPOSED_SIGMA
@@ -80,13 +85,15 @@ internal object FusionHdrMath {
         under: Int,
         over: Int,
         underOffsetEv: Float = -1f,
-        overOffsetEv: Float = 1f
+        overOffsetEv: Float = 1f,
+        regionMask: Int = 0
     ): Int = fusePixelWithNormalization(
         centre,
         under,
         over,
         2f.pow(-underOffsetEv),
-        2f.pow(-overOffsetEv)
+        2f.pow(-overOffsetEv),
+        regionMask
     )
 
     /**
@@ -98,7 +105,8 @@ internal object FusionHdrMath {
         under: Int,
         over: Int,
         underNormalization: Float,
-        overNormalization: Float
+        overNormalization: Float,
+        regionMask: Int = 0
     ): Int {
         val centreY = luminance(centre)
         val underY = luminance(under)
@@ -118,6 +126,15 @@ internal object FusionHdrMath {
             ) overWeight *= 0.04f
         }
 
+        // Preserve extra centre-frame detail in skin/texture regions only when
+        // the centre exposure is already safe. Dark or clipped pixels retain
+        // the full alternate-exposure contribution needed for HDR recovery.
+        val regionalWeight = regionalAlternateExposureWeight(
+            centre, centreY, centreWeight, regionMask
+        )
+        underWeight *= regionalWeight
+        overWeight *= regionalWeight
+
         val total = (centreWeight + underWeight + overWeight).coerceAtLeast(0.0001f)
         val red = weightedComponent(centre, under, over, 16, centreWeight, underWeight, overWeight, total)
         val green = weightedComponent(centre, under, over, 8, centreWeight, underWeight, overWeight, total)
@@ -129,6 +146,43 @@ internal object FusionHdrMath {
         centre: Int, under: Int, over: Int,
         underOffsetEv: Float = -1f, overOffsetEv: Float = 1f
     ): Int = fusePixel(centre, under, over, underOffsetEv, overOffsetEv)
+
+    internal fun regionalAlternateExposureWeightForTest(
+        centre: Int,
+        regionMask: Int
+    ): Float {
+        val centreY = luminance(centre)
+        return regionalAlternateExposureWeight(
+            centre, centreY, weightForLuma(centreY), regionMask
+        )
+    }
+
+    private fun regionalAlternateExposureWeight(
+        centre: Int,
+        centreY: Float,
+        centreWeight: Float,
+        regionMask: Int
+    ): Float {
+        if (centreY !in 0.12f..0.84f || centreWeight < 0.55f ||
+            hasClippedColourChannel(centre)
+        ) return 1f
+
+        val skin = (regionMask and AdaptivePhotoRegionClassifier.SKIN) != 0
+        val texture = (regionMask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
+        val landscape = (regionMask and AdaptivePhotoRegionClassifier.LANDSCAPE) != 0
+        return when {
+            skin && texture -> SKIN_TEXTURE_HDR_DETAIL_WEIGHT
+            skin -> SKIN_HDR_DETAIL_WEIGHT
+            texture -> TEXTURE_HDR_DETAIL_WEIGHT
+            landscape -> LANDSCAPE_HDR_DETAIL_WEIGHT
+            else -> 1f
+        }
+    }
+
+    private fun hasClippedColourChannel(pixel: Int): Boolean =
+        component(pixel, 16) <= 2 || component(pixel, 16) >= 253 ||
+            component(pixel, 8) <= 2 || component(pixel, 8) >= 253 ||
+            component(pixel, 0) <= 2 || component(pixel, 0) >= 253
 
     private fun weightForLuma(value: Float): Float =
         WELL_EXPOSED_WEIGHT[(value * 255f).roundToInt().coerceIn(0, 255)]
