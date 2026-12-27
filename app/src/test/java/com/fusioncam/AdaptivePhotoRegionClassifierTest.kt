@@ -66,6 +66,22 @@ class AdaptivePhotoRegionClassifierTest {
     }
 
     @Test
+    fun keepsSkinAndFineTextureCuesAtTheSameTime() {
+        // Contrast changes here preserve a plausible skin chroma signature.
+        val darkerSkin = 0xff8f5d49.toInt()
+        val lighterSkin = 0xffe7a88b.toInt()
+        val patch = intArrayOf(
+            darkerSkin, lighterSkin, darkerSkin,
+            lighterSkin, darkerSkin, lighterSkin,
+            darkerSkin, lighterSkin, darkerSkin
+        )
+        val mask = classify(patch)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.SKIN) != 0)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.LANDSCAPE) == 0)
+    }
+
+    @Test
     fun doesNotTreatNeutralGrayAsLandscape() {
         val gray = 0xff888888.toInt()
         assertFalse(AdaptivePhotoRegionClassifier.isSkinLikeForTest(gray))
