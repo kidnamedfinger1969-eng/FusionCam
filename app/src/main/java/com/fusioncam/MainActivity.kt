@@ -2455,7 +2455,7 @@ class MainActivity : ComponentActivity() {
             }.orEmpty()
             val frameRateDetails = encodedFrameRate?.let {
                 " · " + VideoOutputFrameRateMath.describe(it, requestedFrameRate)
-            }.orEmpty()
+            } ?: " · FPS UNVERIFIED"
             val report = resolutionReport + measuredDetails + frameRateDetails
 
             runOnUiThread {
