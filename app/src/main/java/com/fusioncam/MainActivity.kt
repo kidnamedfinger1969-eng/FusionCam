@@ -2402,7 +2402,8 @@ class MainActivity : ComponentActivity() {
         outputUri: Uri,
         displayName: String,
         requestedQuality: Quality,
-        requestedResolution: VideoDimensions?
+        requestedResolution: VideoDimensions?,
+        requestedFrameRate: Int
     ) {
         val inspectAndReport = Runnable {
             val actualResolution = runCatching {
@@ -2420,6 +2421,15 @@ class MainActivity : ComponentActivity() {
                         VideoOutputMetadataInspector.readFromFile(externalVideoFile)
                     outputUri != Uri.EMPTY ->
                         VideoOutputMetadataInspector.readFromUri(applicationContext, outputUri)
+                    else -> null
+                }
+            }.getOrNull()
+            val encodedFrameRate = runCatching {
+                when {
+                    externalVideoFile != null ->
+                        VideoOutputFrameRateInspector.readFromFile(externalVideoFile)
+                    outputUri != Uri.EMPTY ->
+                        VideoOutputFrameRateInspector.readFromUri(applicationContext, outputUri)
                     else -> null
                 }
             }.getOrNull()
@@ -2443,7 +2453,10 @@ class MainActivity : ComponentActivity() {
             val measuredDetails = encodedStats?.let {
                 " · " + it.describe()
             }.orEmpty()
-            val report = resolutionReport + measuredDetails
+            val frameRateDetails = encodedFrameRate?.let {
+                " · " + VideoOutputFrameRateMath.describe(it, requestedFrameRate)
+            }.orEmpty()
+            val report = resolutionReport + measuredDetails + frameRateDetails
 
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
@@ -2768,6 +2781,7 @@ class MainActivity : ComponentActivity() {
             val name = "FusionCam_${stamp()}.mp4"
             val requestedVideoQuality = selectedVideoQuality
             val requestedVideoResolution = selectedVideoExpectedResolution
+            val requestedVideoFrameRate = selectedVideoFps
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
@@ -2894,7 +2908,8 @@ class MainActivity : ComponentActivity() {
                             outputUri = event.outputResults.outputUri,
                             displayName = name,
                             requestedQuality = requestedVideoQuality,
-                            requestedResolution = requestedVideoResolution
+                            requestedResolution = requestedVideoResolution,
+                            requestedFrameRate = requestedVideoFrameRate
                         )
                     } else {
                         externalVideoFile?.delete()
