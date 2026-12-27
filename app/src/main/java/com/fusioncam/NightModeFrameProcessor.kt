@@ -33,6 +33,7 @@ internal object NightModeFrameProcessor {
 
     private data class Thumbnail(val width: Int, val height: Int, val luma: ByteArray)
     private data class Shift(val x: Float, val y: Float)
+    private data class RegionProfileGrid(val columns: Int, val masks: IntArray)
 
     fun fuseFiles(
         frames: List<File>,
@@ -130,8 +131,9 @@ internal object NightModeFrameProcessor {
             val selectedShifts = selectedIndices.map { shifts[it] }
             val selectedMotionFields = selectedIndices.map { localMotionFields[it] }
 
+            val regionProfiles = buildReferenceRegionProfiles(decoders.first(), width, height)
             output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            fuseTiles(selectedDecoders, selectedShifts, selectedMotionFields, output!!)
+            fuseTiles(selectedDecoders, selectedShifts, selectedMotionFields, regionProfiles, output!!)
             FileOutputStream(rendered).use { stream ->
                 if (!output!!.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)) return false
                 stream.fd.sync()
@@ -219,6 +221,7 @@ internal object NightModeFrameProcessor {
         decoders: List<BitmapRegionDecoder>,
         shifts: List<Shift>,
         motionFields: List<NightModeLocalMotionConfidence>,
+        regionProfiles: RegionProfileGrid,
         output: Bitmap
     ) {
         val width = output.width
@@ -240,13 +243,6 @@ internal object NightModeFrameProcessor {
         val sourceX0 = IntArray(frameCount)
         // Five values per frame: centre, left, right, above and below.
         val contextSamples = IntArray(frameCount * 5)
-        // One reference-frame region label per 16x16 output block. Labels are
-        // sampled only at block centres and reused for the following 16 rows,
-        // avoiding a semantic classifier invocation for every full-res pixel.
-        val regionProfileColumns = (width + REGION_PROFILE_BLOCK_SIZE - 1) /
-            REGION_PROFILE_BLOCK_SIZE
-        val regionProfileMasks = IntArray(regionProfileColumns)
-
         var tileTop = 0
         while (tileTop < height) {
             val tileBottom = min(height, tileTop + TILE_HEIGHT)
@@ -309,30 +305,6 @@ internal object NightModeFrameProcessor {
                         )
                     }
 
-                    // Sample the original reference frame at the centre of each
-                    // 16x16 block. The existing 3x3 classifier sees actual adjacent
-                    // source pixels, not downscaled thumbnail pixels. Reusing each
-                    // label for its block bounds the added work on the A54.
-                    if (validContextRows && width >= 3 && y % REGION_PROFILE_BLOCK_SIZE ==
-                        REGION_PROFILE_BLOCK_SIZE / 2
-                    ) {
-                        for (column in 0 until regionProfileColumns) {
-                            val sampleX = (column * REGION_PROFILE_BLOCK_SIZE +
-                                REGION_PROFILE_BLOCK_SIZE / 2).coerceIn(1, width - 2)
-                            regionProfileMasks[column] = AdaptivePhotoRegionClassifier.classify(
-                                centreRows[0][sampleX],
-                                centreRows[0][sampleX - 1],
-                                centreRows[0][sampleX + 1],
-                                topRows[0][sampleX],
-                                bottomRows[0][sampleX],
-                                topRows[0][sampleX - 1],
-                                topRows[0][sampleX + 1],
-                                bottomRows[0][sampleX - 1],
-                                bottomRows[0][sampleX + 1]
-                            )
-                        }
-                    }
-
                     for (x in 0 until width) {
                         for (index in 0 until frameCount) {
                             sourceX[index] = x.toFloat() + shifts[index].x
@@ -370,10 +342,12 @@ internal object NightModeFrameProcessor {
                                 for (index in 0 until frameCount) {
                                     motionConfidence[index] = motionConfidenceRows[index][x]
                                 }
-                                val regionMask = regionProfileMasks[
-                                    (x / REGION_PROFILE_BLOCK_SIZE).coerceIn(
-                                        0, regionProfileMasks.lastIndex
-                                    )
+                                val profileColumn = (x / REGION_PROFILE_BLOCK_SIZE)
+                                    .coerceIn(0, regionProfiles.columns - 1)
+                                val profileRow = (y / REGION_PROFILE_BLOCK_SIZE)
+                                    .coerceAtLeast(0)
+                                val regionMask = regionProfiles.masks[
+                                    profileRow * regionProfiles.columns + profileColumn
                                 ]
                                 outputRow[x] = NightModeMath.fuseAlignedPixel(
                                     samples, frameCount, contextSamples, motionConfidence,
@@ -384,10 +358,12 @@ internal object NightModeFrameProcessor {
                                 for (index in 0 until frameCount) {
                                     motionConfidence[index] = motionConfidenceRows[index][x]
                                 }
-                                val regionMask = regionProfileMasks[
-                                    (x / REGION_PROFILE_BLOCK_SIZE).coerceIn(
-                                        0, regionProfileMasks.lastIndex
-                                    )
+                                val profileColumn = (x / REGION_PROFILE_BLOCK_SIZE)
+                                    .coerceIn(0, regionProfiles.columns - 1)
+                                val profileRow = (y / REGION_PROFILE_BLOCK_SIZE)
+                                    .coerceAtLeast(0)
+                                val regionMask = regionProfiles.masks[
+                                    profileRow * regionProfiles.columns + profileColumn
                                 ]
                                 outputRow[x] = NightModeMath.fuseAlignedPixel(
                                     samples, frameCount, localMotionConfidence = motionConfidence,
@@ -408,6 +384,58 @@ internal object NightModeFrameProcessor {
             }
             tileTop = tileBottom
         }
+    }
+
+    /**
+     * Builds a true two-dimensional 16x16 region grid from native-resolution
+     * reference pixels. The earlier row-stream implementation classified a
+     * block at its centre but immediately applied that label to subsequent
+     * rows, leaving the top half unclassified and shifting every other block.
+     * Sampling 3-row strips up front keeps the label aligned to its actual block.
+     */
+    private fun buildReferenceRegionProfiles(
+        decoder: BitmapRegionDecoder,
+        width: Int,
+        height: Int
+    ): RegionProfileGrid {
+        val columns = (width + REGION_PROFILE_BLOCK_SIZE - 1) / REGION_PROFILE_BLOCK_SIZE
+        val rows = (height + REGION_PROFILE_BLOCK_SIZE - 1) / REGION_PROFILE_BLOCK_SIZE
+        val masks = IntArray(columns * rows)
+        if (width < 3 || height < 3) return RegionProfileGrid(columns, masks)
+
+        val upper = IntArray(width)
+        val centre = IntArray(width)
+        val lower = IntArray(width)
+        for (blockRow in 0 until rows) {
+            val sampleY = (blockRow * REGION_PROFILE_BLOCK_SIZE +
+                REGION_PROFILE_BLOCK_SIZE / 2).coerceIn(1, height - 2)
+            val strip = decodeRegion(decoder, sampleY - 1, sampleY + 2)
+                ?: throw IllegalStateException("Could not decode Night Mode region profile.")
+            try {
+                strip.getPixels(upper, 0, width, 0, 0, width, 1)
+                strip.getPixels(centre, 0, width, 0, 1, width, 1)
+                strip.getPixels(lower, 0, width, 0, 2, width, 1)
+                for (column in 0 until columns) {
+                    val sampleX = (column * REGION_PROFILE_BLOCK_SIZE +
+                        REGION_PROFILE_BLOCK_SIZE / 2).coerceIn(1, width - 2)
+                    masks[blockRow * columns + column] =
+                        AdaptivePhotoRegionClassifier.classify(
+                            centre[sampleX],
+                            centre[sampleX - 1],
+                            centre[sampleX + 1],
+                            upper[sampleX],
+                            lower[sampleX],
+                            upper[sampleX - 1],
+                            upper[sampleX + 1],
+                            lower[sampleX - 1],
+                            lower[sampleX + 1]
+                        )
+                }
+            } finally {
+                strip.recycle()
+            }
+        }
+        return RegionProfileGrid(columns, masks)
     }
 
     private fun decodeRegion(
