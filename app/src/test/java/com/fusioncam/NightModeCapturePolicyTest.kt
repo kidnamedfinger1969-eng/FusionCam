@@ -7,11 +7,11 @@ import org.junit.Test
 class NightModeCapturePolicyTest {
     @Test
     fun abortsForFreshMotionAtOrAboveThreshold() {
-        assertTrue(NightModeCapturePolicy.shouldAbortForMotion(0.48f, 0L))
-        assertTrue(NightModeCapturePolicy.shouldAbortForMotion(0.72f, 800L))
+        assertTrue(NightModeCapturePolicy.shouldAbortForMotion(0.48, 0L))
+        assertTrue(NightModeCapturePolicy.shouldAbortForMotion(0.72, 800L))
         assertTrue(
             NightModeCapturePolicy.shouldAbortForMotion(
-                0.48f,
+                0.48,
                 NightModeCapturePolicy.MAX_SCENE_READING_AGE_MS
             )
         )
@@ -20,15 +20,15 @@ class NightModeCapturePolicyTest {
     @Test
     fun allowsStillOrLowMotionScenes() {
         assertFalse(NightModeCapturePolicy.shouldAbortForMotion(0f, 0L))
-        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(0.479f, 500L))
+        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(0.479, 500L))
     }
 
     @Test
     fun ignoresMissingOrNonFiniteMotionScores() {
         assertFalse(NightModeCapturePolicy.shouldAbortForMotion(null, 100L))
-        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(Float.NaN, 100L))
-        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(Float.POSITIVE_INFINITY, 100L))
-        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(Float.NEGATIVE_INFINITY, 100L))
+        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(Double.NaN, 100L))
+        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(Double.POSITIVE_INFINITY, 100L))
+        assertFalse(NightModeCapturePolicy.shouldAbortForMotion(Double.NEGATIVE_INFINITY, 100L))
     }
 
     @Test
