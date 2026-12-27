@@ -9,9 +9,15 @@ class AdaptivePhotoRegionClassifierTest {
     @Test
     fun recognisesSeveralSkinToneRangesWithLocalAgreement() {
         val tones = listOf(
+            // Light, medium and deep skin-like tones, including warm and neutral undertones.
+            0xfff5dfcc.toInt(),
             0xffd2a587.toInt(),
             0xffa66f52.toInt(),
-            0xff81543f.toInt()
+            0xff8c5943.toInt(),
+            0xff81543f.toInt(),
+            0xff5c3b2e.toInt(),
+            0xff362219.toInt(),
+            0xff241710.toInt()
         )
         for (tone in tones) {
             assertTrue(
@@ -22,6 +28,14 @@ class AdaptivePhotoRegionClassifierTest {
             assertTrue((mask and AdaptivePhotoRegionClassifier.SKIN) != 0)
             assertTrue((mask and AdaptivePhotoRegionClassifier.LANDSCAPE) == 0)
         }
+    }
+
+    @Test
+    fun rejectsHighlySaturatedOrangeThatFallsOutsideSkinChromaBounds() {
+        val orange = 0xffd2691e.toInt()
+        assertFalse(AdaptivePhotoRegionClassifier.isSkinLikeForTest(orange))
+        val mask = classifyUniform(orange)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.SKIN) == 0)
     }
 
     @Test
