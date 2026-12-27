@@ -25,9 +25,7 @@ internal object VideoOutputFrameRateMath {
         earliestPresentationTimeUs: Long,
         latestPresentationTimeUs: Long
     ): Double? {
-        if (sampleCount < 2L || earliestPresentationTimeUs < 0L ||
-            latestPresentationTimeUs <= earliestPresentationTimeUs
-        ) return null
+        if (sampleCount < 2L || latestPresentationTimeUs <= earliestPresentationTimeUs) return null
         val spanUs = latestPresentationTimeUs.toDouble() - earliestPresentationTimeUs.toDouble()
         if (!spanUs.isFinite() || spanUs <= 0.0) return null
         val fps = (sampleCount - 1L).toDouble() * 1_000_000.0 / spanUs
