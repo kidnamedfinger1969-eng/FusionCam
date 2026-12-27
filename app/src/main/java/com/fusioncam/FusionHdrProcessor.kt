@@ -28,6 +28,7 @@ internal object FusionHdrProcessor {
     private const val ALIGNMENT_SEARCH_RADIUS = 7
     private const val ALIGNMENT_TARGET_LONG_EDGE = 1_000
     private const val TILE_HEIGHT = 96
+    private const val REGION_PROFILE_BLOCK_SIZE = 16
     private const val JPEG_QUALITY = 97
 
     private data class Shift(val x: Int, val y: Int)
@@ -231,10 +232,17 @@ internal object FusionHdrProcessor {
         val underRow = IntArray(width)
         val overRow = IntArray(width)
         val outputRow = IntArray(width)
+        val profileAboveRow = IntArray(width)
+        val profileCentreRow = IntArray(width)
+        val profileBelowRow = IntArray(width)
+        val profileColumns = (width + REGION_PROFILE_BLOCK_SIZE - 1) /
+            REGION_PROFILE_BLOCK_SIZE
+        val regionProfileMasks = IntArray(profileColumns)
 
         var tileTop = 0
         while (tileTop < height) {
             val tileBottom = min(height, tileTop + TILE_HEIGHT)
+            regionProfileMasks.fill(0)
             val centreTile = decodeRegion(centreDecoder, tileTop, tileBottom)
                 ?: throw IllegalStateException("Could not decode centre exposure region.")
             val underTop = (tileTop + underShift.y).coerceAtLeast(0)
@@ -247,6 +255,40 @@ internal object FusionHdrProcessor {
                 for (y in tileTop until tileBottom) {
                     val centreLocalY = y - tileTop
                     centreTile.getPixels(centreRow, 0, width, 0, centreLocalY, width, 1)
+
+                    // Build one native-resolution 3x3 region cue per 16x16 block.
+                    // The label is reused for the block to avoid per-pixel classifier
+                    // allocations or repeated colour/texture analysis on the A54.
+                    if (width >= 3 && y % REGION_PROFILE_BLOCK_SIZE == 0) {
+                        val sampleY = centreLocalY + REGION_PROFILE_BLOCK_SIZE / 2
+                        if (sampleY in 1 until (centreTile.height - 1)) {
+                            centreTile.getPixels(
+                                profileAboveRow, 0, width, 0, sampleY - 1, width, 1
+                            )
+                            centreTile.getPixels(
+                                profileCentreRow, 0, width, 0, sampleY, width, 1
+                            )
+                            centreTile.getPixels(
+                                profileBelowRow, 0, width, 0, sampleY + 1, width, 1
+                            )
+                            for (column in 0 until profileColumns) {
+                                val sampleX = (column * REGION_PROFILE_BLOCK_SIZE +
+                                    REGION_PROFILE_BLOCK_SIZE / 2).coerceIn(1, width - 2)
+                                regionProfileMasks[column] = AdaptivePhotoRegionClassifier.classify(
+                                    profileCentreRow[sampleX],
+                                    profileCentreRow[sampleX - 1],
+                                    profileCentreRow[sampleX + 1],
+                                    profileAboveRow[sampleX],
+                                    profileBelowRow[sampleX],
+                                    profileAboveRow[sampleX - 1],
+                                    profileAboveRow[sampleX + 1],
+                                    profileBelowRow[sampleX - 1],
+                                    profileBelowRow[sampleX + 1]
+                                )
+                            }
+                        }
+                    }
+
                     val underSourceY = y + underShift.y
                     val overSourceY = y + overShift.y
                     val underValidY = underTile != null && underSourceY in 0 until height
@@ -266,7 +308,9 @@ internal object FusionHdrProcessor {
                         ) {
                             FusionHdrMath.fusePixelWithNormalization(
                                 centreRow[x], underRow[underX], overRow[overX],
-                                underNormalization, overNormalization
+                                underNormalization, overNormalization,
+                                regionProfileMasks[(x / REGION_PROFILE_BLOCK_SIZE)
+                                    .coerceIn(0, regionProfileMasks.lastIndex)]
                             )
                         } else centreRow[x]
                     }
