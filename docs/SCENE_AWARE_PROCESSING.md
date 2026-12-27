@@ -19,4 +19,4 @@ The classifier uses primitive arithmetic and returns a bit mask; it allocates no
 
 Unit tests cover several skin-tone ranges, coherent foliage and sky cues, flat regions, repeated texture, random-noise rejection, regional weighting, and the rule that highlight/shadow recovery is not reduced. Passing unit tests and compiling an APK do not establish improved image quality or sustained performance on the Galaxy A54; those still require real-device before/after captures and thermal/timing measurements.
 
-Night Mode has not yet been connected to these regional cues in this branch.
+**Night Mode engine integration is now present on this branch:** the five-frame processor samples the reference frame's native-resolution region cues per 16×16 block and uses them to moderate temporal contributions. The engine checks exposure consistency, rejects ambiguous global alignment, estimates local motion confidence, and falls back to the unmodified centre frame when the burst is unsafe. The Night Mode capture sequence and its UI selection are not yet connected in MainActivity, so this engine is not yet reachable as a user-facing mode.
