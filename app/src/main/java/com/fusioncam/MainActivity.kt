@@ -3571,9 +3571,7 @@ class MainActivity : ComponentActivity() {
             }
             val motionReadingAgeMs = SystemClock.elapsedRealtime() - lastAiAnalysisAtMs
             val recentMotionScore = latestAiSceneReading?.motionScore
-            if (recentMotionScore != null && recentMotionScore.isFinite() &&
-                motionReadingAgeMs in 0L..1_200L && recentMotionScore >= 0.48
-            ) {
+            if (NightModeCapturePolicy.shouldAbortForMotion(recentMotionScore, motionReadingAgeMs)) {
                 finishSequence(
                     false,
                     "Strong movement was detected; the centre photo was kept to avoid a ghosted Night Mode result."
