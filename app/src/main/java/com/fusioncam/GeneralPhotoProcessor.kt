@@ -368,19 +368,19 @@ internal object GeneralPhotoProcessor {
     ): Float {
         var neighbourSum = 0f
         var similarNeighbours = 0
-        if (isLuminanceNeighbourCompatible(center, centerY, left, leftY)) {
+        if (abs(leftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
             neighbourSum += leftY
             similarNeighbours++
         }
-        if (isLuminanceNeighbourCompatible(center, centerY, right, rightY)) {
+        if (abs(rightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
             neighbourSum += rightY
             similarNeighbours++
         }
-        if (isLuminanceNeighbourCompatible(center, centerY, above, aboveY)) {
+        if (abs(aboveY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
             neighbourSum += aboveY
             similarNeighbours++
         }
-        if (isLuminanceNeighbourCompatible(center, centerY, below, belowY)) {
+        if (abs(belowY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
             neighbourSum += belowY
             similarNeighbours++
         }
@@ -425,22 +425,22 @@ internal object GeneralPhotoProcessor {
         var neighbourWeight = 0f
         var similarNeighbours = 0
 
-        if (abs(aboveY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, above, aboveY)) {
             neighbourSum += aboveY
             neighbourWeight += 1f
             similarNeighbours++
         }
-        if (abs(belowY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, below, belowY)) {
             neighbourSum += belowY
             neighbourWeight += 1f
             similarNeighbours++
         }
-        if (abs(leftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, left, leftY)) {
             neighbourSum += leftY
             neighbourWeight += 1f
             similarNeighbours++
         }
-        if (abs(rightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, right, rightY)) {
             neighbourSum += rightY
             neighbourWeight += 1f
             similarNeighbours++
