@@ -106,6 +106,44 @@ class AdaptivePhotoRegionClassifierTest {
     }
 
     @Test
+    fun recognisesRepeatedChromaTextureWhenLuminanceIsNearlyConstant() {
+        val red = 0xffaa1e1e.toInt()
+        val green = 0xff005400.toInt()
+        fun luma(pixel: Int): Float =
+            ((pixel ushr 16 and 0xff) * 0.2126f +
+                (pixel ushr 8 and 0xff) * 0.7152f +
+                (pixel and 0xff) * 0.0722f)
+        assertTrue("The test pattern should have almost equal luma.", kotlin.math.abs(luma(red) - luma(green)) < 1f)
+
+        val pattern = intArrayOf(
+            red, green, red,
+            green, red, green,
+            red, green, red
+        )
+        val mask = classify(pattern)
+        assertTrue(
+            "Repeated hue detail should be protected even when luminance is flat.",
+            (mask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
+        )
+    }
+
+    @Test
+    fun rejectsUnstructuredChromaNoiseWithoutRepeatingDiagonalColours() {
+        val red = 0xffaa1e1e.toInt()
+        val green = 0xff005400.toInt()
+        val noise = intArrayOf(
+            green, red, green,
+            red, red, red,
+            green, red, green
+        )
+        val mask = classify(noise)
+        assertTrue(
+            "A colour-speckle patch without repeated 2-D structure should not be labelled fine texture.",
+            (mask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) == 0
+        )
+    }
+
+    @Test
     fun rejectsHighContrastBalancedNoiseThatLacksARepeatablePolarity() {
         val noisyPatch = intArrayOf(
             0xff444444.toInt(), 0xff454545.toInt(), 0xff2b2b2b.toInt(),
