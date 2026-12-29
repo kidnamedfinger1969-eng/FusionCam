@@ -345,7 +345,7 @@ internal object NightModeFrameProcessor {
                                     // Neighbourhood pixels are sampled at the same fractional
                                     // coordinates as the centre, rather than at integer offsets.
                                     contextSamples[contextOffset + 1] =
-                                        NightModeMath.interpolateBilinearLumaPixel(
+                                        NightModeMath.interpolateBilinearArgb(
                                             centreRows[index][sx - 1],
                                             centreRows[index][sx],
                                             bottomRows[index][sx - 1],
@@ -353,7 +353,7 @@ internal object NightModeFrameProcessor {
                                             fractionX, fractionY
                                         )
                                     contextSamples[contextOffset + 2] =
-                                        NightModeMath.interpolateBilinearLumaPixel(
+                                        NightModeMath.interpolateBilinearArgb(
                                             centreRows[index][sx + 1],
                                             centreRows[index][sx + 2],
                                             bottomRows[index][sx + 1],
@@ -361,7 +361,7 @@ internal object NightModeFrameProcessor {
                                             fractionX, fractionY
                                         )
                                     contextSamples[contextOffset + 3] =
-                                        NightModeMath.interpolateBilinearLumaPixel(
+                                        NightModeMath.interpolateBilinearArgb(
                                             topRows[index][sx],
                                             topRows[index][sx + 1],
                                             centreRows[index][sx],
@@ -369,7 +369,7 @@ internal object NightModeFrameProcessor {
                                             fractionX, fractionY
                                         )
                                     contextSamples[contextOffset + 4] =
-                                        NightModeMath.interpolateBilinearLumaPixel(
+                                        NightModeMath.interpolateBilinearArgb(
                                             bottomRows[index][sx],
                                             bottomRows[index][sx + 1],
                                             afterRows[index][sx],
