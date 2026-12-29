@@ -210,7 +210,7 @@ internal object FusionHdrMath {
         candidateNormalization: Float
     ): Boolean {
         if (!candidateNormalization.isFinite() || candidateNormalization <= 0f) return false
-        if (hasClippedColourChannel(reference) || hasClippedColourChannel(candidate)) return true
+        if (hasHighlightClippedColourChannel(reference) || hasHighlightClippedColourChannel(candidate)) return true
 
         val referenceRed = SRGB_TO_LINEAR[component(reference, 16)]
         val referenceGreen = SRGB_TO_LINEAR[component(reference, 8)]
@@ -236,6 +236,10 @@ internal object FusionHdrMath {
 
     private fun linearLuminance(red: Float, green: Float, blue: Float): Float =
         red * 0.2126f + green * 0.7152f + blue * 0.0722f
+
+    private fun hasHighlightClippedColourChannel(pixel: Int): Boolean =
+        component(pixel, 16) >= 253 || component(pixel, 8) >= 253 ||
+            component(pixel, 0) >= 253
 
     private fun hasClippedColourChannel(pixel: Int): Boolean =
         component(pixel, 16) <= 2 || component(pixel, 16) >= 253 ||
