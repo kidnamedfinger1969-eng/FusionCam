@@ -199,6 +199,29 @@ class GeneralPhotoProcessorTest {
     }
 
     @Test
+    fun eightNeighbourLuminanceDenoiserRejectsSimilarLumaAcrossStrongColourEdges() {
+        val centre = 0xffaa1e1e.toInt()
+        val green = 0xff005400.toInt()
+        val centreLuma = 170 * 0.2126f + 30 * 0.7152f + 30 * 0.0722f
+        val greenLuma = 84 * 0.7152f
+        assertTrue(kotlin.math.abs(centreLuma - greenLuma) < 2f)
+
+        val result = GeneralPhotoProcessor.denoiseLuminanceEightNeighbourForTest(
+            centre,
+            green, green, green,
+            green, green,
+            green, green, green
+        )
+
+        assertEquals(
+            "Different-colour neighbours must not influence luma denoising.",
+            centreLuma,
+            result,
+            0.001f
+        )
+    }
+
+    @Test
     fun eightNeighbourDenoiserKeepsEdgesWhenFewerThanFiveNeighboursAgree() {
         val centre = 0xffb4b4b4.toInt()
         val result = GeneralPhotoProcessor.denoiseLuminanceEightNeighbourForTest(

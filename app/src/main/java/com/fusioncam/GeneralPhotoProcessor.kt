@@ -368,19 +368,19 @@ internal object GeneralPhotoProcessor {
     ): Float {
         var neighbourSum = 0f
         var similarNeighbours = 0
-        if (abs(leftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, left, leftY)) {
             neighbourSum += leftY
             similarNeighbours++
         }
-        if (abs(rightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, right, rightY)) {
             neighbourSum += rightY
             similarNeighbours++
         }
-        if (abs(aboveY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, above, aboveY)) {
             neighbourSum += aboveY
             similarNeighbours++
         }
-        if (abs(belowY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, below, belowY)) {
             neighbourSum += belowY
             similarNeighbours++
         }
@@ -401,17 +401,26 @@ internal object GeneralPhotoProcessor {
      * estimate smooth regions without dominating the directly adjacent pixels.
      */
     private fun denoiseLuminanceEightNeighbour(
-        centerY: Float,
-        upperLeftY: Float,
-        aboveY: Float,
-        upperRightY: Float,
-        leftY: Float,
-        rightY: Float,
-        lowerLeftY: Float,
-        belowY: Float,
-        lowerRightY: Float,
+        center: Int,
+        upperLeft: Int,
+        above: Int,
+        upperRight: Int,
+        left: Int,
+        right: Int,
+        lowerLeft: Int,
+        below: Int,
+        lowerRight: Int,
         strengthScale: Float = 1f
     ): Float {
+        val centerY = luminanceOf(center)
+        val upperLeftY = luminanceOf(upperLeft)
+        val aboveY = luminanceOf(above)
+        val upperRightY = luminanceOf(upperRight)
+        val leftY = luminanceOf(left)
+        val rightY = luminanceOf(right)
+        val lowerLeftY = luminanceOf(lowerLeft)
+        val belowY = luminanceOf(below)
+        val lowerRightY = luminanceOf(lowerRight)
         var neighbourSum = 0f
         var neighbourWeight = 0f
         var similarNeighbours = 0
@@ -437,22 +446,22 @@ internal object GeneralPhotoProcessor {
             similarNeighbours++
         }
 
-        if (abs(upperLeftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, upperLeft, upperLeftY)) {
             neighbourSum += upperLeftY * DIAGONAL_NEIGHBOUR_WEIGHT
             neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
             similarNeighbours++
         }
-        if (abs(upperRightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, upperRight, upperRightY)) {
             neighbourSum += upperRightY * DIAGONAL_NEIGHBOUR_WEIGHT
             neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
             similarNeighbours++
         }
-        if (abs(lowerLeftY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, lowerLeft, lowerLeftY)) {
             neighbourSum += lowerLeftY * DIAGONAL_NEIGHBOUR_WEIGHT
             neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
             similarNeighbours++
         }
-        if (abs(lowerRightY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD) {
+        if (isLuminanceNeighbourCompatible(center, centerY, lowerRight, lowerRightY)) {
             neighbourSum += lowerRightY * DIAGONAL_NEIGHBOUR_WEIGHT
             neighbourWeight += DIAGONAL_NEIGHBOUR_WEIGHT
             similarNeighbours++
@@ -480,15 +489,15 @@ internal object GeneralPhotoProcessor {
         below: Int,
         lowerRight: Int
     ): Float = denoiseLuminanceEightNeighbour(
-        luminanceOf(center),
-        luminanceOf(upperLeft),
-        luminanceOf(above),
-        luminanceOf(upperRight),
-        luminanceOf(left),
-        luminanceOf(right),
-        luminanceOf(lowerLeft),
-        luminanceOf(below),
-        luminanceOf(lowerRight)
+        center,
+        upperLeft,
+        above,
+        upperRight,
+        left,
+        right,
+        lowerLeft,
+        below,
+        lowerRight
     )
 
     private fun enhancePixel(
@@ -608,10 +617,10 @@ internal object GeneralPhotoProcessor {
         // sharpening. Using the denoised value here avoids re-amplifying the
         // small fluctuations that this spatial filter just reduced.
         val denoisedY = denoiseLuminanceEightNeighbour(
-            centerY,
-            luminanceOf(upperLeft), aboveY, luminanceOf(upperRight),
-            leftY, rightY,
-            luminanceOf(lowerLeft), belowY, luminanceOf(lowerRight),
+            center,
+            upperLeft, above, upperRight,
+            left, right,
+            lowerLeft, below, lowerRight,
             strengthScale = lumaDenoiseScale
         )
 
@@ -654,6 +663,21 @@ internal object GeneralPhotoProcessor {
 
     internal fun normalizeJpegQuality(requestedQuality: Int): Int =
         requestedQuality.coerceIn(1, 100)
+
+    /**
+     * Luminance smoothing uses the same two-part edge test as chroma smoothing:
+     * pixels must be close in luma and in colour residuals. This stops a
+     * similarly bright but differently coloured surface from contributing to
+     * the local luminance estimate.
+     */
+    private fun isLuminanceNeighbourCompatible(
+        center: Int,
+        centerY: Float,
+        neighbour: Int,
+        neighbourY: Float
+    ): Boolean =
+        abs(neighbourY - centerY) <= LUMA_DENOISE_SIMILARITY_THRESHOLD &&
+            isChromaNeighbourSimilar(center, centerY, neighbour, neighbourY)
 
     /**
      * Rejects same-brightness neighbours that belong to a different colour
