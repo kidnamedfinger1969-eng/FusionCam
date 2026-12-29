@@ -180,9 +180,9 @@ class AdaptivePhotoRegionClassifierTest {
     @Test
     fun rejectsSingleAxisNoiseWithoutTwoRepeatedPatterns() {
         val noisy = intArrayOf(
-            0xff303030.toInt(), 0xffd0d0d0.toInt(), 0xff505050.toInt(),
-            0xffb0b0b0.toInt(), 0xff404040.toInt(), 0xffc0c0c0.toInt(),
-            0xff606060.toInt(), 0xffe0e0e0.toInt(), 0xff202020.toInt()
+            0xff444444.toInt(), 0xff454545.toInt(), 0xff2b2b2b.toInt(),
+            0xff1b1b1b.toInt(), 0xff3e3e3e.toInt(), 0xff4b4b4b.toInt(),
+            0xff232323.toInt(), 0xff141414.toInt(), 0xff4f4f4f.toInt()
         )
         assertTrue(
             "Unstructured single-axis noise should not be classified as repeated texture.",
