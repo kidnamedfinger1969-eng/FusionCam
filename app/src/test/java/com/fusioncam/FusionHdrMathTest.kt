@@ -75,6 +75,52 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun hdrChromaGuardRejectsSameLuminanceDifferentHueMotion() {
+        val red = 0xffaa1e1e.toInt()
+        val green = 0xff005400.toInt()
+        assertTrue(
+            "Test samples should have nearly identical luminance.",
+            abs(FusionHdrMath.luminanceForTest(red) - FusionHdrMath.luminanceForTest(green)) < 0.01f
+        )
+        assertTrue(
+            "A same-luma red/green boundary must not be considered the same HDR scene sample.",
+            !FusionHdrMath.chromaCompatibleForTest(red, green, 1f)
+        )
+
+        val fused = FusionHdrMath.fusePixelWithNormalization(
+            centre = red,
+            under = green,
+            over = red,
+            underNormalization = 1f,
+            overNormalization = 1f
+        )
+        assertTrue("The moving green sample must not contaminate the red reference.",
+            ((fused ushr 16) and 0xff) > 150)
+        assertTrue("The green channel should stay close to the red reference.",
+            ((fused ushr 8) and 0xff) < 45)
+    }
+
+    @Test
+    fun hdrChromaGuardAcceptsExposureScaledSamplesOfTheSameColour() {
+        val reference = 0xffaa1e1e.toInt()
+        val darkerSameHue = 0xff781515.toInt()
+        assertTrue(
+            FusionHdrMath.chromaCompatibleForTest(reference, darkerSameHue, 2f)
+        )
+    }
+
+    @Test
+    fun hdrChromaGuardSkipsNearBlackWhereChromaRatiosAreUnstable() {
+        assertTrue(
+            FusionHdrMath.chromaCompatibleForTest(
+                0xff050505.toInt(),
+                0xff101010.toInt(),
+                1f
+            )
+        )
+    }
+
+    @Test
     fun keepsNeutralAreasNeutral() {
         val neutral = 0xff777777.toInt()
         val result = FusionHdrMath.fusePixelForTest(neutral, neutral, neutral)
