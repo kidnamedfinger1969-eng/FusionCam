@@ -33,6 +33,9 @@ internal object NightModeMath {
     private const val LUMA_CONFIDENCE_STRENGTH = 2.0f
     private const val CHROMA_CONFIDENCE_STRENGTH = 1.5f
     private const val SPATIAL_CONFIDENCE_STRENGTH = 2.5f
+    private const val CHROMA_SPATIAL_BASE_THRESHOLD = 18f
+    private const val CHROMA_SPATIAL_LUMA_SCALE = 30f
+    private const val CHROMA_SPATIAL_CONFIDENCE_STRENGTH = 2f
     // Additional burst frames contribute less in regions where temporal
     // averaging can soften skin detail or small repeated structures.
     private const val SKIN_TEXTURE_TEMPORAL_WEIGHT = 0.68f
@@ -202,10 +205,60 @@ internal object NightModeMath {
             return MIN_SPATIAL_CONFIDENCE_WEIGHT
         }
         val normalizedResidual = meanGradientDifference / threshold
-        return (1f / (
+        val lumaConfidence = 1f / (
             1f + SPATIAL_CONFIDENCE_STRENGTH * normalizedResidual * normalizedResidual
-        )).coerceIn(MIN_SPATIAL_CONFIDENCE_WEIGHT, 1f)
+        )
+
+        // Luma-only gradients can miss a shifted colour boundary when both
+        // surfaces have similar brightness. Compare horizontal and vertical
+        // red/blue chroma-residual gradients at the same fractional coordinates.
+        val referenceLeft = neighborhoods[referenceOffset + 1]
+        val referenceRight = neighborhoods[referenceOffset + 2]
+        val referenceAbove = neighborhoods[referenceOffset + 3]
+        val referenceBelow = neighborhoods[referenceOffset + 4]
+        val candidateLeft = neighborhoods[candidateOffset + 1]
+        val candidateRight = neighborhoods[candidateOffset + 2]
+        val candidateAbove = neighborhoods[candidateOffset + 3]
+        val candidateBelow = neighborhoods[candidateOffset + 4]
+
+        val horizontalRedDifference = abs(
+            chromaResidual(referenceRight, 16) - chromaResidual(referenceLeft, 16) -
+                chromaResidual(candidateRight, 16) + chromaResidual(candidateLeft, 16)
+        )
+        val horizontalBlueDifference = abs(
+            chromaResidual(referenceRight, 0) - chromaResidual(referenceLeft, 0) -
+                chromaResidual(candidateRight, 0) + chromaResidual(candidateLeft, 0)
+        )
+        val verticalRedDifference = abs(
+            chromaResidual(referenceBelow, 16) - chromaResidual(referenceAbove, 16) -
+                chromaResidual(candidateBelow, 16) + chromaResidual(candidateAbove, 16)
+        )
+        val verticalBlueDifference = abs(
+            chromaResidual(referenceBelow, 0) - chromaResidual(referenceAbove, 0) -
+                chromaResidual(candidateBelow, 0) + chromaResidual(candidateAbove, 0)
+        )
+        val meanChromaGradientDifference = (
+            horizontalRedDifference + horizontalBlueDifference +
+                verticalRedDifference + verticalBlueDifference
+            ) * 0.25f
+        val chromaThreshold = CHROMA_SPATIAL_BASE_THRESHOLD +
+            CHROMA_SPATIAL_LUMA_SCALE * sqrt(centreLuma / 255f)
+        if (!meanChromaGradientDifference.isFinite() ||
+            !chromaThreshold.isFinite() || chromaThreshold <= 0f
+        ) return MIN_SPATIAL_CONFIDENCE_WEIGHT
+
+        val normalizedChromaResidual = meanChromaGradientDifference / chromaThreshold
+        val chromaConfidence = 1f / (
+            1f + CHROMA_SPATIAL_CONFIDENCE_STRENGTH *
+                normalizedChromaResidual * normalizedChromaResidual
+        )
+        return (lumaConfidence * chromaConfidence).coerceIn(
+            MIN_SPATIAL_CONFIDENCE_WEIGHT, 1f
+        )
     }
+
+    private fun chromaResidual(pixel: Int, shift: Int): Float =
+        component(pixel, shift) - fastLuminance8(pixel).toFloat()
 
     /**
      * Subpixel sample from four neighbouring sRGB pixels. Fixed-point channel
