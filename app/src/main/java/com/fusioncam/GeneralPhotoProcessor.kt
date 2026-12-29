@@ -207,8 +207,8 @@ internal object GeneralPhotoProcessor {
 
     /**
      * Samples a 3x3 lattice of local neighbourhoods across every 16x16 block.
-     * Independent majority votes reduce false labels from a single atypical
-     * centre pixel while keeping the full-resolution loop allocation-free.
+     * Each scanline is fetched once per block row, then reused across all
+     * horizontal blocks to keep the classifier overhead modest on the A54.
      */
     private fun buildRegionProfileGrid(bitmap: Bitmap): RegionProfileGrid {
         val width = bitmap.width
@@ -220,32 +220,32 @@ internal object GeneralPhotoProcessor {
         val upper = IntArray(width)
         val center = IntArray(width)
         val lower = IntArray(width)
-        val sampleMasks = IntArray(9)
+        val sampleMasksByColumn = IntArray(columns * 9)
 
         for (gridY in 0 until rows) {
             val blockTop = gridY * block
             val blockHeight = min(block, height - blockTop)
-            for (gridX in 0 until columns) {
-                val blockLeft = gridX * block
-                val blockWidth = min(block, width - blockLeft)
-                var sampleIndex = 0
-                for (sampleRow in 0..2) {
-                    val sampleY = AdaptivePhotoRegionClassifier.blockSampleCoordinate(
-                        blockTop, blockHeight, sampleRow
-                    )
-                    val upperY = max(0, sampleY - 1)
-                    val lowerY = min(height - 1, sampleY + 1)
-                    bitmap.getPixels(upper, 0, width, 0, upperY, width, 1)
-                    bitmap.getPixels(center, 0, width, 0, sampleY, width, 1)
-                    bitmap.getPixels(lower, 0, width, 0, lowerY, width, 1)
+            for (sampleRow in 0..2) {
+                val sampleY = AdaptivePhotoRegionClassifier.blockSampleCoordinate(
+                    blockTop, blockHeight, sampleRow
+                )
+                val upperY = max(0, sampleY - 1)
+                val lowerY = min(height - 1, sampleY + 1)
+                bitmap.getPixels(upper, 0, width, 0, upperY, width, 1)
+                bitmap.getPixels(center, 0, width, 0, sampleY, width, 1)
+                bitmap.getPixels(lower, 0, width, 0, lowerY, width, 1)
 
+                for (gridX in 0 until columns) {
+                    val blockLeft = gridX * block
+                    val blockWidth = min(block, width - blockLeft)
                     for (sampleColumn in 0..2) {
                         val x = AdaptivePhotoRegionClassifier.blockSampleCoordinate(
                             blockLeft, blockWidth, sampleColumn
                         )
                         val left = max(0, x - 1)
                         val right = min(width - 1, x + 1)
-                        sampleMasks[sampleIndex++] = AdaptivePhotoRegionClassifier.classify(
+                        val sampleOffset = gridX * 9 + sampleRow * 3 + sampleColumn
+                        sampleMasksByColumn[sampleOffset] = AdaptivePhotoRegionClassifier.classify(
                             center[x],
                             center[left],
                             center[right],
@@ -258,8 +258,12 @@ internal object GeneralPhotoProcessor {
                         )
                     }
                 }
+            }
+            for (gridX in 0 until columns) {
                 masks[gridY * columns + gridX] =
-                    AdaptivePhotoRegionClassifier.combineBlockSamples(sampleMasks)
+                    AdaptivePhotoRegionClassifier.combineBlockSamples(
+                        sampleMasksByColumn, gridX * 9, 9
+                    )
             }
         }
         return RegionProfileGrid(columns, masks)
