@@ -151,6 +151,41 @@ class GeneralPhotoProcessorTest {
         )
     }
 
+
+    @Test
+    fun sharpeningDeltaIsBoundedByLocalContrastToReduceEdgeHalos() {
+        assertEquals(
+            "A strong edge must not receive an unbounded sharpening overshoot.",
+            8f,
+            GeneralPhotoProcessor.limitSharpenDeltaForTest(24f, 80f),
+            0.001f
+        )
+        assertEquals(
+            -8f,
+            GeneralPhotoProcessor.limitSharpenDeltaForTest(-24f, 80f),
+            0.001f
+        )
+    }
+
+    @Test
+    fun smallSharpeningChangesWithinTheLocalBudgetRemainUnchanged() {
+        assertEquals(
+            3f,
+            GeneralPhotoProcessor.limitSharpenDeltaForTest(3f, 80f),
+            0.001f
+        )
+    }
+
+    @Test
+    fun flatAreasReceiveOnlyATinySharpeningBudget() {
+        assertEquals(
+            1f,
+            GeneralPhotoProcessor.limitSharpenDeltaForTest(12f, 10f),
+            0.001f
+        )
+    }
+
+
     @Test
     fun flatNeighbourhoodDoesNotGetAggressivelySharpened() {
         val pixel = 0xff707070.toInt()
