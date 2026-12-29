@@ -125,6 +125,27 @@ class NightModeLocalAlignmentTest {
         assertEquals(0.9f, row[152], 0.01f)
     }
 
+    @Test
+    fun outputRowsUseCellCentresWhenVerticalResolutionDiffers() {
+        val confidence = NightModeLocalMotionConfidence.create(
+            width = 20,
+            height = 100,
+            gridWidth = 1,
+            gridHeight = 2,
+            values = floatArrayOf(0.1f, 0.9f)
+        )
+        val row = FloatArray(1)
+
+        confidence.fillOutputRow(50, 1, 201, row)
+        assertEquals(0.1f, row[0], 0.01f)
+
+        confidence.fillOutputRow(101, 1, 201, row)
+        assertEquals(0.5f, row[0], 0.01f)
+
+        confidence.fillOutputRow(152, 1, 201, row)
+        assertEquals(0.9f, row[0], 0.01f)
+    }
+
     private fun texturedFrame(width: Int, height: Int): ByteArray =
         ByteArray(width * height) { index ->
             val x = index % width
