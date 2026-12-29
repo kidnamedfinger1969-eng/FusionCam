@@ -74,6 +74,57 @@ class NightModeLocalAlignmentTest {
         assertTrue(row.all { it in 0.05f..1f })
     }
 
+    @Test
+    fun confidenceSamplesArePositionedAtActualGridCellCentres() {
+        val confidence = NightModeLocalMotionConfidence.create(
+            width = 100,
+            height = 80,
+            gridWidth = 2,
+            gridHeight = 2,
+            values = floatArrayOf(0.1f, 0.3f, 0.7f, 0.9f)
+        )
+
+        assertEquals(0.1f, confidence.confidenceAtForTest(25, 20), 0.001f)
+        assertEquals(0.3f, confidence.confidenceAtForTest(75, 20), 0.001f)
+        assertEquals(0.7f, confidence.confidenceAtForTest(25, 60), 0.001f)
+        assertEquals(0.9f, confidence.confidenceAtForTest(75, 60), 0.001f)
+        assertEquals(0.5f, confidence.confidenceAtForTest(50, 40), 0.001f)
+    }
+
+    @Test
+    fun confidenceOutsideOuterCellCentresUsesNearestEdgeValue() {
+        val confidence = NightModeLocalMotionConfidence.create(
+            width = 100,
+            height = 80,
+            gridWidth = 2,
+            gridHeight = 2,
+            values = floatArrayOf(0.1f, 0.3f, 0.7f, 0.9f)
+        )
+
+        assertEquals(0.1f, confidence.confidenceAtForTest(0, 0), 0.001f)
+        assertEquals(0.3f, confidence.confidenceAtForTest(99, 0), 0.001f)
+        assertEquals(0.7f, confidence.confidenceAtForTest(0, 79), 0.001f)
+        assertEquals(0.9f, confidence.confidenceAtForTest(99, 79), 0.001f)
+    }
+
+    @Test
+    fun outputRowUsesCellCentresWhenOutputResolutionDiffers() {
+        val confidence = NightModeLocalMotionConfidence.create(
+            width = 100,
+            height = 20,
+            gridWidth = 2,
+            gridHeight = 1,
+            values = floatArrayOf(0.1f, 0.9f)
+        )
+        val row = FloatArray(201)
+
+        confidence.fillOutputRow(0, row.size, 1, row)
+
+        assertEquals(0.1f, row[50], 0.01f)
+        assertEquals(0.5f, row[100], 0.01f)
+        assertEquals(0.9f, row[150], 0.01f)
+    }
+
     private fun texturedFrame(width: Int, height: Int): ByteArray =
         ByteArray(width * height) { index ->
             val x = index % width
