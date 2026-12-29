@@ -40,22 +40,17 @@ internal class NightModeLocalMotionConfidence private constructor(
             return
         }
 
-        val gridY = if (outputHeight <= 1 || gridHeight <= 1) {
-            0f
-        } else {
-            outputY.coerceIn(0, outputHeight - 1).toFloat() *
-                (gridHeight - 1).toFloat() / (outputHeight - 1).toFloat()
-        }
+        val imageY = outputPositionToImageIndex(
+            outputY, outputHeight, imageHeight
+        )
+        val gridY = imageIndexToGridCoordinate(imageY, imageHeight, gridHeight)
         val y0 = floor(gridY).toInt().coerceIn(0, gridHeight - 1)
         val y1 = min(gridHeight - 1, y0 + 1)
         val fy = (gridY - y0).coerceIn(0f, 1f)
 
         for (x in 0 until outputWidth) {
-            val gridX = if (outputWidth <= 1 || gridWidth <= 1) {
-                0f
-            } else {
-                x.toFloat() * (gridWidth - 1).toFloat() / (outputWidth - 1).toFloat()
-            }
+            val imageX = outputPositionToImageIndex(x, outputWidth, imageWidth)
+            val gridX = imageIndexToGridCoordinate(imageX, imageWidth, gridWidth)
             val x0 = floor(gridX).toInt().coerceIn(0, gridWidth - 1)
             val x1 = min(gridWidth - 1, x0 + 1)
             val fx = (gridX - x0).coerceIn(0f, 1f)
@@ -72,10 +67,12 @@ internal class NightModeLocalMotionConfidence private constructor(
 
     internal fun confidenceAtForTest(x: Int, y: Int): Float {
         if (imageWidth <= 0 || imageHeight <= 0) return 1f
-        val gridX = if (gridWidth <= 1) 0f else
-            x.coerceIn(0, imageWidth - 1).toFloat() * (gridWidth - 1) / (imageWidth - 1).coerceAtLeast(1)
-        val gridY = if (gridHeight <= 1) 0f else
-            y.coerceIn(0, imageHeight - 1).toFloat() * (gridHeight - 1) / (imageHeight - 1).coerceAtLeast(1)
+        val gridX = imageIndexToGridCoordinate(
+            x.coerceIn(0, imageWidth - 1).toFloat(), imageWidth, gridWidth
+        )
+        val gridY = imageIndexToGridCoordinate(
+            y.coerceIn(0, imageHeight - 1).toFloat(), imageHeight, gridHeight
+        )
         val x0 = floor(gridX).toInt().coerceIn(0, gridWidth - 1)
         val y0 = floor(gridY).toInt().coerceIn(0, gridHeight - 1)
         val x1 = min(gridWidth - 1, x0 + 1)
@@ -88,6 +85,33 @@ internal class NightModeLocalMotionConfidence private constructor(
             (gridX - x0).coerceIn(0f, 1f),
             (gridY - y0).coerceIn(0f, 1f)
         ).coerceIn(MIN_CONFIDENCE, 1f)
+    }
+
+    private fun outputPositionToImageIndex(
+        outputPosition: Int,
+        outputExtent: Int,
+        imageExtent: Int
+    ): Float {
+        if (outputExtent <= 1 || imageExtent <= 1) return 0f
+        return outputPosition.coerceIn(0, outputExtent - 1).toFloat() *
+            (imageExtent - 1).toFloat() / (outputExtent - 1).toFloat()
+    }
+
+    /**
+     * Confidence samples are stored at cell centres, not image boundaries.
+     * Grid cell i is centred at (i + 0.5) * imageExtent / gridExtent;
+     * convert a pixel-centre index back into that coordinate system and clamp
+     * outside the first/last cell centre to avoid stretching edge cells.
+     */
+    private fun imageIndexToGridCoordinate(
+        imageIndex: Float,
+        imageExtent: Int,
+        gridExtent: Int
+    ): Float {
+        if (imageExtent <= 0 || gridExtent <= 1) return 0f
+        return (
+            imageIndex * gridExtent.toFloat() / imageExtent.toFloat() - 0.5f
+        ).coerceIn(0f, (gridExtent - 1).toFloat())
     }
 
     companion object {
