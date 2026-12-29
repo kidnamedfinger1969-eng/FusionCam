@@ -285,27 +285,27 @@ internal object AdaptivePhotoRegionClassifier {
 
         var brighterRows = 0
         var darkerRows = 0
-        val rowPatterns = intArrayOf(
-            repeatedLumaPattern(l, c, r),
-            repeatedLumaPattern(ul, a, ur),
-            repeatedLumaPattern(ll, b, lr)
-        )
-        for (pattern in rowPatterns) {
-            if (pattern > 0) brighterRows++
-            if (pattern < 0) darkerRows++
-        }
+        var pattern = repeatedLumaPattern(l, c, r)
+        if (pattern > 0) brighterRows++
+        if (pattern < 0) darkerRows++
+        pattern = repeatedLumaPattern(ul, a, ur)
+        if (pattern > 0) brighterRows++
+        if (pattern < 0) darkerRows++
+        pattern = repeatedLumaPattern(ll, b, lr)
+        if (pattern > 0) brighterRows++
+        if (pattern < 0) darkerRows++
 
         var brighterColumns = 0
         var darkerColumns = 0
-        val columnPatterns = intArrayOf(
-            repeatedLumaPattern(a, c, b),
-            repeatedLumaPattern(ul, l, ll),
-            repeatedLumaPattern(ur, r, lr)
-        )
-        for (pattern in columnPatterns) {
-            if (pattern > 0) brighterColumns++
-            if (pattern < 0) darkerColumns++
-        }
+        pattern = repeatedLumaPattern(a, c, b)
+        if (pattern > 0) brighterColumns++
+        if (pattern < 0) darkerColumns++
+        pattern = repeatedLumaPattern(ul, l, ll)
+        if (pattern > 0) brighterColumns++
+        if (pattern < 0) darkerColumns++
+        pattern = repeatedLumaPattern(ur, r, lr)
+        if (pattern > 0) brighterColumns++
+        if (pattern < 0) darkerColumns++
         return max(max(brighterRows, darkerRows), max(brighterColumns, darkerColumns)) >=
             MIN_DIRECTIONAL_TEXTURE_REPEATS
     }
