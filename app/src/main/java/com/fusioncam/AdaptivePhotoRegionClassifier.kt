@@ -343,7 +343,7 @@ internal object AdaptivePhotoRegionClassifier {
         if (isRepeatedChromaPattern(upperLeft, left, lowerLeft)) repeatedColumns++
         if (isRepeatedChromaPattern(upperRight, right, lowerRight)) repeatedColumns++
 
-        return max(repeatedRows, repeatedColumns) >= MIN_DIRECTIONAL_TEXTURE_REPEATS
+        return max(repeatedRows, repeatedColumns) >= MIN_DIRECTIONAL_CHROMA_TEXTURE_REPEATS
     }
 
     private fun isRepeatedChromaPattern(first: Int, middle: Int, last: Int): Boolean =
@@ -430,6 +430,7 @@ internal object AdaptivePhotoRegionClassifier {
     private const val DIRECTIONAL_TEXTURE_EDGE_THRESHOLD = 7f
     private const val DIRECTIONAL_TEXTURE_REPEAT_TOLERANCE = 6f
     private const val MIN_DIRECTIONAL_TEXTURE_REPEATS = 2
+    private const val MIN_DIRECTIONAL_CHROMA_TEXTURE_REPEATS = 3
     private const val CHROMA_TEXTURE_EDGE_THRESHOLD = 24f
     private const val CHROMA_TEXTURE_DIAGONAL_THRESHOLD = 36f
     private const val MIN_CHROMA_TEXTURE_AXIS_EDGES = 3
