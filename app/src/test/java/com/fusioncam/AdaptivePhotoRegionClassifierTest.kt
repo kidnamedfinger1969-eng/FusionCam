@@ -141,6 +141,55 @@ class AdaptivePhotoRegionClassifierTest {
         assertTrue((mask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) == 0)
     }
 
+    @Test
+    fun blockLabelsRequireMajorityAgreementAcrossSamples() {
+        val samples = intArrayOf(
+            AdaptivePhotoRegionClassifier.SKIN,
+            AdaptivePhotoRegionClassifier.SKIN,
+            AdaptivePhotoRegionClassifier.SKIN,
+            AdaptivePhotoRegionClassifier.SKIN,
+            AdaptivePhotoRegionClassifier.SKIN,
+            AdaptivePhotoRegionClassifier.LANDSCAPE,
+            AdaptivePhotoRegionClassifier.LANDSCAPE,
+            AdaptivePhotoRegionClassifier.FINE_TEXTURE,
+            0
+        )
+        val mask = AdaptivePhotoRegionClassifier.combineBlockSamples(samples)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.SKIN) != 0)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.LANDSCAPE) == 0)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) == 0)
+    }
+
+    @Test
+    fun blockVotingAllowsSkinAndTextureToCoexist() {
+        val samples = IntArray(9) { AdaptivePhotoRegionClassifier.FINE_TEXTURE }
+        for (index in 0..4) {
+            samples[index] = AdaptivePhotoRegionClassifier.SKIN or
+                AdaptivePhotoRegionClassifier.FINE_TEXTURE
+        }
+        val mask = AdaptivePhotoRegionClassifier.combineBlockSamples(samples)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.SKIN) != 0)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0)
+    }
+
+    @Test
+    fun oneOutlierSampleCannotLabelAnEntireBlock() {
+        val samples = IntArray(9)
+        samples[4] = AdaptivePhotoRegionClassifier.SKIN
+        val mask = AdaptivePhotoRegionClassifier.combineBlockSamples(samples)
+        assertTrue((mask and AdaptivePhotoRegionClassifier.SKIN) == 0)
+    }
+
+    @Test
+    fun blockSamplingCoordinatesAreEvenlyDistributedAndStayInsidePartialBlocks() {
+        assertTrue(AdaptivePhotoRegionClassifier.blockSampleCoordinate(32, 16, 0) == 34)
+        assertTrue(AdaptivePhotoRegionClassifier.blockSampleCoordinate(32, 16, 1) == 39)
+        assertTrue(AdaptivePhotoRegionClassifier.blockSampleCoordinate(32, 16, 2) == 44)
+        assertTrue(AdaptivePhotoRegionClassifier.blockSampleCoordinate(64, 4, 0) == 64)
+        assertTrue(AdaptivePhotoRegionClassifier.blockSampleCoordinate(64, 4, 1) == 65)
+        assertTrue(AdaptivePhotoRegionClassifier.blockSampleCoordinate(64, 4, 2) == 66)
+    }
+
     private fun classifyUniform(pixel: Int): Int =
         AdaptivePhotoRegionClassifier.classify(
             pixel, pixel, pixel, pixel, pixel, pixel, pixel, pixel, pixel

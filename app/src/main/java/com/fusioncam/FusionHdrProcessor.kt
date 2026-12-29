@@ -238,6 +238,7 @@ internal object FusionHdrProcessor {
         val profileColumns = (width + REGION_PROFILE_BLOCK_SIZE - 1) /
             REGION_PROFILE_BLOCK_SIZE
         val regionProfileMasks = IntArray(profileColumns)
+        val profileSamplesForBlock = IntArray(profileColumns * 9)
 
         var tileTop = 0
         while (tileTop < height) {
@@ -256,12 +257,16 @@ internal object FusionHdrProcessor {
                     val centreLocalY = y - tileTop
                     centreTile.getPixels(centreRow, 0, width, 0, centreLocalY, width, 1)
 
-                    // Build one native-resolution 3x3 region cue per 16x16 block.
-                    // The label is reused for the block to avoid per-pixel classifier
-                    // allocations or repeated colour/texture analysis on the A54.
-                    if (width >= 3 && y % REGION_PROFILE_BLOCK_SIZE == 0) {
-                        val sampleY = centreLocalY + REGION_PROFILE_BLOCK_SIZE / 2
-                        if (sampleY in 1 until (centreTile.height - 1)) {
+                    // Vote across nine local samples so a single centre point
+                    // cannot assign the regional treatment to the whole block.
+                    if (width >= 3 && height >= 3 && y % REGION_PROFILE_BLOCK_SIZE == 0) {
+                        val blockHeight = min(REGION_PROFILE_BLOCK_SIZE, height - y)
+                        for (sampleRow in 0..2) {
+                            val absoluteSampleY =
+                                AdaptivePhotoRegionClassifier.blockSampleCoordinate(
+                                    y, blockHeight, sampleRow
+                                ).coerceIn(1, height - 2)
+                            val sampleY = absoluteSampleY - tileTop
                             centreTile.getPixels(
                                 profileAboveRow, 0, width, 0, sampleY - 1, width, 1
                             )
@@ -272,20 +277,34 @@ internal object FusionHdrProcessor {
                                 profileBelowRow, 0, width, 0, sampleY + 1, width, 1
                             )
                             for (column in 0 until profileColumns) {
-                                val sampleX = (column * REGION_PROFILE_BLOCK_SIZE +
-                                    REGION_PROFILE_BLOCK_SIZE / 2).coerceIn(1, width - 2)
-                                regionProfileMasks[column] = AdaptivePhotoRegionClassifier.classify(
-                                    profileCentreRow[sampleX],
-                                    profileCentreRow[sampleX - 1],
-                                    profileCentreRow[sampleX + 1],
-                                    profileAboveRow[sampleX],
-                                    profileBelowRow[sampleX],
-                                    profileAboveRow[sampleX - 1],
-                                    profileAboveRow[sampleX + 1],
-                                    profileBelowRow[sampleX - 1],
-                                    profileBelowRow[sampleX + 1]
-                                )
+                                val blockLeft = column * REGION_PROFILE_BLOCK_SIZE
+                                val blockWidth = min(REGION_PROFILE_BLOCK_SIZE, width - blockLeft)
+                                for (sampleColumn in 0..2) {
+                                    val sampleX =
+                                        AdaptivePhotoRegionClassifier.blockSampleCoordinate(
+                                            blockLeft, blockWidth, sampleColumn
+                                        ).coerceIn(1, width - 2)
+                                    val sampleOffset = column * 9 + sampleRow * 3 + sampleColumn
+                                    profileSamplesForBlock[sampleOffset] =
+                                        AdaptivePhotoRegionClassifier.classify(
+                                            profileCentreRow[sampleX],
+                                            profileCentreRow[sampleX - 1],
+                                            profileCentreRow[sampleX + 1],
+                                            profileAboveRow[sampleX],
+                                            profileBelowRow[sampleX],
+                                            profileAboveRow[sampleX - 1],
+                                            profileAboveRow[sampleX + 1],
+                                            profileBelowRow[sampleX - 1],
+                                            profileBelowRow[sampleX + 1]
+                                        )
+                                }
                             }
+                        }
+                        for (column in 0 until profileColumns) {
+                            regionProfileMasks[column] =
+                                AdaptivePhotoRegionClassifier.combineBlockSamples(
+                                    profileSamplesForBlock, column * 9, 9
+                                )
                         }
                     }
 

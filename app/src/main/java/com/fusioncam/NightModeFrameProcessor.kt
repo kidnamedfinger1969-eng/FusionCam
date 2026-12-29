@@ -387,11 +387,9 @@ internal object NightModeFrameProcessor {
     }
 
     /**
-     * Builds a true two-dimensional 16x16 region grid from native-resolution
-     * reference pixels. The earlier row-stream implementation classified a
-     * block at its centre but immediately applied that label to subsequent
-     * rows, leaving the top half unclassified and shifting every other block.
-     * Sampling 3-row strips up front keeps the label aligned to its actual block.
+     * Builds a two-dimensional regional grid from the centre JPEG. Every
+     * 16x16 cell uses nine spatial samples and independent majority votes,
+     * keeping the skin/landscape/texture treatment stable across the burst.
      */
     private fun buildReferenceRegionProfiles(
         decoder: BitmapRegionDecoder,
@@ -406,33 +404,48 @@ internal object NightModeFrameProcessor {
         val upper = IntArray(width)
         val centre = IntArray(width)
         val lower = IntArray(width)
+        val sampleMasks = IntArray(columns * 9)
         for (blockRow in 0 until rows) {
-            val sampleY = (blockRow * REGION_PROFILE_BLOCK_SIZE +
-                REGION_PROFILE_BLOCK_SIZE / 2).coerceIn(1, height - 2)
-            val strip = decodeRegion(decoder, sampleY - 1, sampleY + 2)
-                ?: throw IllegalStateException("Could not decode Night Mode region profile.")
-            try {
-                strip.getPixels(upper, 0, width, 0, 0, width, 1)
-                strip.getPixels(centre, 0, width, 0, 1, width, 1)
-                strip.getPixels(lower, 0, width, 0, 2, width, 1)
-                for (column in 0 until columns) {
-                    val sampleX = (column * REGION_PROFILE_BLOCK_SIZE +
-                        REGION_PROFILE_BLOCK_SIZE / 2).coerceIn(1, width - 2)
-                    masks[blockRow * columns + column] =
-                        AdaptivePhotoRegionClassifier.classify(
-                            centre[sampleX],
-                            centre[sampleX - 1],
-                            centre[sampleX + 1],
-                            upper[sampleX],
-                            lower[sampleX],
-                            upper[sampleX - 1],
-                            upper[sampleX + 1],
-                            lower[sampleX - 1],
-                            lower[sampleX + 1]
-                        )
+            val blockTop = blockRow * REGION_PROFILE_BLOCK_SIZE
+            val blockHeight = min(REGION_PROFILE_BLOCK_SIZE, height - blockTop)
+            for (sampleRow in 0..2) {
+                val sampleY = AdaptivePhotoRegionClassifier.blockSampleCoordinate(
+                    blockTop, blockHeight, sampleRow
+                ).coerceIn(1, height - 2)
+                val strip = decodeRegion(decoder, sampleY - 1, sampleY + 2)
+                    ?: throw IllegalStateException("Could not decode Night Mode region profile.")
+                try {
+                    strip.getPixels(upper, 0, width, 0, 0, width, 1)
+                    strip.getPixels(centre, 0, width, 0, 1, width, 1)
+                    strip.getPixels(lower, 0, width, 0, 2, width, 1)
+                    for (column in 0 until columns) {
+                        val blockLeft = column * REGION_PROFILE_BLOCK_SIZE
+                        val blockWidth = min(REGION_PROFILE_BLOCK_SIZE, width - blockLeft)
+                        for (sampleColumn in 0..2) {
+                            val sampleX = AdaptivePhotoRegionClassifier.blockSampleCoordinate(
+                                blockLeft, blockWidth, sampleColumn
+                            ).coerceIn(1, width - 2)
+                            val sampleOffset = column * 9 + sampleRow * 3 + sampleColumn
+                            sampleMasks[sampleOffset] = AdaptivePhotoRegionClassifier.classify(
+                                centre[sampleX],
+                                centre[sampleX - 1],
+                                centre[sampleX + 1],
+                                upper[sampleX],
+                                lower[sampleX],
+                                upper[sampleX - 1],
+                                upper[sampleX + 1],
+                                lower[sampleX - 1],
+                                lower[sampleX + 1]
+                            )
+                        }
+                    }
+                } finally {
+                    strip.recycle()
                 }
-            } finally {
-                strip.recycle()
+            }
+            for (column in 0 until columns) {
+                masks[blockRow * columns + column] =
+                    AdaptivePhotoRegionClassifier.combineBlockSamples(sampleMasks, column * 9, 9)
             }
         }
         return RegionProfileGrid(columns, masks)

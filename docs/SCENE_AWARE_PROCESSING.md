@@ -6,6 +6,8 @@ FusionCam now has a deterministic, on-device regional cue classifier for three v
 - **Landscape-like regions:** coherent foliage-green or blue-sky neighbourhoods.
 - **Fine texture:** multi-directional local contrast with a coherence check to reduce false positives from random grain.
 
+Each 16×16 block is sampled on a 3×3 spatial lattice. Skin, landscape and texture cues are combined with independent majority votes, so one atypical sample cannot label the whole block; skin and texture can still coexist when both have broad support.
+
 These are lightweight image cues, not a trained semantic segmentation model. They can confuse skin with similarly coloured materials and sky with other blue surfaces. Unknown pixels remain general-purpose regions.
 
 ## Where the cues are applied
@@ -14,8 +16,6 @@ These are lightweight image cues, not a trained semantic segmentation model. The
 - **Three-frame Fusion HDR:** the centre exposure is classified once per 16×16 block. In safe, already well-exposed midtones, alternate-exposure contributions are gently reduced for skin and fine texture to retain more local structure. Deep shadows, clipped highlights, and clipped colour channels bypass the regional restraint so the alternate exposures remain available for dynamic-range recovery.
 
 Flash-fired ordinary JPEGs also receive a restrained skin-highlight soft knee, but only when EXIF confirms that the flash fired and both the regional cue and pixel colour identify skin-like content. This is a finishing adjustment, not clipped-highlight recovery; non-flash or unknown-flash images stay on the normal path.
-
-Flash-fired ordinary JPEGs also receive a restrained skin-highlight soft knee only when EXIF confirms that the flash fired and both the regional cue and pixel colour are skin-like. This is cosmetic finishing, not clipped-highlight recovery; unknown-flash and non-flash images stay on the normal path.
 
 ## Performance and validation
 

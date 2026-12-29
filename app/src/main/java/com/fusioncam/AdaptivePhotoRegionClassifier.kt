@@ -20,6 +20,44 @@ internal object AdaptivePhotoRegionClassifier {
     const val LANDSCAPE = 1 shl 1
     const val FINE_TEXTURE = 1 shl 2
 
+    /**
+     * Selects three evenly spaced samples inside a block. Keeping this rule
+     * shared makes the JPEG, HDR and Night Mode region grids spatially agree.
+     */
+    fun blockSampleCoordinate(blockStart: Int, blockLength: Int, sampleIndex: Int): Int {
+        if (blockLength <= 0) return blockStart
+        val ordinal = sampleIndex.coerceIn(0, 2)
+        return blockStart + ((blockLength - 1) * (ordinal * 2 + 1)) / 6
+    }
+
+    /**
+     * Combines the nine local cues sampled across one 16x16 block. Each class
+     * is voted independently, so skin and fine texture can coexist while one
+     * isolated colour/edge sample cannot relabel an entire block.
+     */
+    fun combineBlockSamples(
+        sampleMasks: IntArray,
+        offset: Int = 0,
+        sampleCount: Int = sampleMasks.size - offset
+    ): Int {
+        if (offset < 0 || sampleCount <= 0 || offset + sampleCount > sampleMasks.size) return 0
+        val requiredVotes = sampleCount / 2 + 1
+        var skinVotes = 0
+        var landscapeVotes = 0
+        var textureVotes = 0
+        for (index in offset until offset + sampleCount) {
+            val mask = sampleMasks[index]
+            if ((mask and SKIN) != 0) skinVotes++
+            if ((mask and LANDSCAPE) != 0) landscapeVotes++
+            if ((mask and FINE_TEXTURE) != 0) textureVotes++
+        }
+        var result = 0
+        if (skinVotes >= requiredVotes) result = result or SKIN
+        if (landscapeVotes >= requiredVotes) result = result or LANDSCAPE
+        if (textureVotes >= requiredVotes) result = result or FINE_TEXTURE
+        return result
+    }
+
     fun classify(
         center: Int,
         left: Int,
