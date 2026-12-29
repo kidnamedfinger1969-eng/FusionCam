@@ -209,6 +209,34 @@ class NightModeMathTest {
     }
 
     @Test
+    fun spatialConfidenceRejectsShiftedColourEdgesWithAlmostEqualLuminance() {
+        val red = 0xffaa1e1e.toInt()
+        // This green is chosen to match red's fast luma within one code value.
+        val green = 0xff007d00.toInt()
+        val redLuma = (170 * 77 + 30 * 150 + 30 * 29 + 128) shr 8
+        val greenLuma = (125 * 150 + 128) shr 8
+        assertTrue(kotlin.math.abs(redLuma - greenLuma) <= 1)
+
+        val neutral = 0xff808080.toInt()
+        val reference = intArrayOf(red, red, green, neutral, neutral)
+        val matching = intArrayOf(red, red, green, neutral, neutral)
+        // The centre pixel stays red, but a same-luma colour edge reverses sides.
+        val shiftedColourEdge = intArrayOf(red, green, red, neutral, neutral)
+
+        val matchingWeight = NightModeMath.spatialConfidenceWeightForTest(reference, matching)
+        val shiftedWeight = NightModeMath.spatialConfidenceWeightForTest(
+            reference, shiftedColourEdge
+        )
+
+        assertTrue("Matching colour structure should retain high confidence.", matchingWeight > 0.9f)
+        assertTrue(
+            "Opposing chroma edges must be downweighted even when luma edges look identical.",
+            shiftedWeight < matchingWeight
+        )
+        assertTrue(shiftedWeight <= 0.15f)
+    }
+
+    @Test
     fun rejectsMovingObjectWithDifferentColourAtSimilarBrightness() {
         val neutral = 0xff808080.toInt()
         val movingOrange = 0xffc8503c.toInt()
