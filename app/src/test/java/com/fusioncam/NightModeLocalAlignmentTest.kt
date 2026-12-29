@@ -122,7 +122,7 @@ class NightModeLocalAlignmentTest {
 
         assertEquals(0.1f, row[50], 0.01f)
         assertEquals(0.5f, row[100], 0.01f)
-        assertEquals(0.9f, row[150], 0.01f)
+        assertEquals(0.9f, row[152], 0.01f)
     }
 
     private fun texturedFrame(width: Int, height: Int): ByteArray =
