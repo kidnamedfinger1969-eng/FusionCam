@@ -29,6 +29,8 @@ internal object GeneralPhotoProcessor {
     private const val CHROMA_RESIDUAL_SIMILARITY_THRESHOLD = 28f
     private const val SHARPEN_THRESHOLD = 3.5f
     private const val MAX_SHARPEN_AMOUNT = 0.18f
+    // Bound unsharp-mask gain to a small fraction of the local 3x3 contrast range.
+    private const val MAX_SHARPEN_LOCAL_RANGE_FRACTION = 0.10f
     // Balanced settings for blocks that contain both skin and real fine detail.
     private const val SKIN_TEXTURE_CHROMA_DENOISE_SCALE = 0.52f
     private const val SKIN_TEXTURE_LUMA_DENOISE_SCALE = 0.55f
@@ -630,7 +632,23 @@ internal object GeneralPhotoProcessor {
         val detail = denoisedY - neighbourAverage
         val sharpenAmount = ((abs(detail) - SHARPEN_THRESHOLD) / 22f)
             .coerceIn(0f, 1f) * MAX_SHARPEN_AMOUNT * sharpenScale
-        val sharpenedY = denoisedY + detail * sharpenAmount
+        // Limit the requested unsharp-mask gain against the local 3x3 luma range.
+        // This retains edge definition without allowing a large isolated halo
+        // around a strong edge or amplification of tiny low-contrast fluctuations.
+        val upperLeftY = luminanceOf(upperLeft)
+        val upperRightY = luminanceOf(upperRight)
+        val lowerLeftY = luminanceOf(lowerLeft)
+        val lowerRightY = luminanceOf(lowerRight)
+        val localMinimum = minOf(
+            centerY, leftY, rightY, aboveY, belowY,
+            upperLeftY, upperRightY, lowerLeftY, lowerRightY
+        )
+        val localMaximum = maxOf(
+            centerY, leftY, rightY, aboveY, belowY,
+            upperLeftY, upperRightY, lowerLeftY, lowerRightY
+        )
+        val sharpenDelta = limitSharpenDelta(detail * sharpenAmount, localMaximum - localMinimum)
+        val sharpenedY = denoisedY + sharpenDelta
 
         // Very mild toe/contrast shaping. This cannot recreate clipped detail;
         // it only makes the already-rendered JPEG a little less flat.
@@ -651,6 +669,15 @@ internal object GeneralPhotoProcessor {
         val outGreen = (flashProtectedY + chromaGreen * saturation).coerceIn(0f, 255f).toInt()
         val outBlue = (flashProtectedY + chromaBlue * saturation).coerceIn(0f, 255f).toInt()
         return (center and -0x1000000) or (outRed shl 16) or (outGreen shl 8) or outBlue
+    }
+
+    internal fun limitSharpenDeltaForTest(requestedDelta: Float, localLumaRange: Float): Float =
+        limitSharpenDelta(requestedDelta, localLumaRange)
+
+    private fun limitSharpenDelta(requestedDelta: Float, localLumaRange: Float): Float {
+        if (!requestedDelta.isFinite() || !localLumaRange.isFinite()) return 0f
+        val maximumDelta = localLumaRange.coerceAtLeast(0f) * MAX_SHARPEN_LOCAL_RANGE_FRACTION
+        return requestedDelta.coerceIn(-maximumDelta, maximumDelta)
     }
 
     private fun applyFlashSkinHighlightShoulder(luminance: Float): Float {
