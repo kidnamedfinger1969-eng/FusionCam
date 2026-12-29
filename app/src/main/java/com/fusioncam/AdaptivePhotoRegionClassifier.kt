@@ -242,11 +242,114 @@ internal object AdaptivePhotoRegionClassifier {
         // neighbouring hues have almost equal brightness (woven fabric,
         // coloured fine patterns and foliage micro-structure). Check chroma
         // residuals separately so those patterns receive detail protection.
-        return lumaTexture || isFineChromaTexture(
+        val chromaTexture = isFineChromaTexture(
             center, left, right, above, below,
             upperLeft, upperRight, lowerLeft, lowerRight
         )
+        return lumaTexture || chromaTexture ||
+            isDirectionalLumaTexture(
+                center, left, right, above, below,
+                upperLeft, upperRight, lowerLeft, lowerRight
+            ) ||
+            isDirectionalChromaTexture(
+                center, left, right, above, below,
+                upperLeft, upperRight, lowerLeft, lowerRight
+            )
     }
+
+    /**
+     * Recognises repeated one-axis luminance patterns such as parallel hair,
+     * fabric or wood-grain lines. Two or more matching rows/columns must show
+     * the same centre-versus-outer polarity, so a single edge is not enough.
+     */
+    private fun isDirectionalLumaTexture(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
+        below: Int,
+        upperLeft: Int,
+        upperRight: Int,
+        lowerLeft: Int,
+        lowerRight: Int
+    ): Boolean {
+        val c = luma(center)
+        val l = luma(left)
+        val r = luma(right)
+        val a = luma(above)
+        val b = luma(below)
+        val ul = luma(upperLeft)
+        val ur = luma(upperRight)
+        val ll = luma(lowerLeft)
+        val lr = luma(lowerRight)
+
+        var brighterRows = 0
+        var darkerRows = 0
+        val rowPatterns = intArrayOf(
+            repeatedLumaPattern(l, c, r),
+            repeatedLumaPattern(ul, a, ur),
+            repeatedLumaPattern(ll, b, lr)
+        )
+        for (pattern in rowPatterns) {
+            if (pattern > 0) brighterRows++
+            if (pattern < 0) darkerRows++
+        }
+
+        var brighterColumns = 0
+        var darkerColumns = 0
+        val columnPatterns = intArrayOf(
+            repeatedLumaPattern(a, c, b),
+            repeatedLumaPattern(ul, l, ll),
+            repeatedLumaPattern(ur, r, lr)
+        )
+        for (pattern in columnPatterns) {
+            if (pattern > 0) brighterColumns++
+            if (pattern < 0) darkerColumns++
+        }
+        return max(max(brighterRows, darkerRows), max(brighterColumns, darkerColumns)) >=
+            MIN_DIRECTIONAL_TEXTURE_REPEATS
+    }
+
+    /** Returns 1 when the middle is brighter, -1 when darker, and 0 otherwise. */
+    private fun repeatedLumaPattern(first: Float, middle: Float, last: Float): Int {
+        if (abs(first - last) > DIRECTIONAL_TEXTURE_REPEAT_TOLERANCE) return 0
+        if (middle - max(first, last) >= DIRECTIONAL_TEXTURE_EDGE_THRESHOLD) return 1
+        if (min(first, last) - middle >= DIRECTIONAL_TEXTURE_EDGE_THRESHOLD) return -1
+        return 0
+    }
+
+    /**
+     * The colour equivalent of the one-axis texture check. Repeated outer
+     * colours must match after luma removal while the middle colour differs.
+     */
+    private fun isDirectionalChromaTexture(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
+        below: Int,
+        upperLeft: Int,
+        upperRight: Int,
+        lowerLeft: Int,
+        lowerRight: Int
+    ): Boolean {
+        var repeatedRows = 0
+        if (isRepeatedChromaPattern(left, center, right)) repeatedRows++
+        if (isRepeatedChromaPattern(upperLeft, above, upperRight)) repeatedRows++
+        if (isRepeatedChromaPattern(lowerLeft, below, lowerRight)) repeatedRows++
+
+        var repeatedColumns = 0
+        if (isRepeatedChromaPattern(above, center, below)) repeatedColumns++
+        if (isRepeatedChromaPattern(upperLeft, left, lowerLeft)) repeatedColumns++
+        if (isRepeatedChromaPattern(upperRight, right, lowerRight)) repeatedColumns++
+
+        return max(repeatedRows, repeatedColumns) >= MIN_DIRECTIONAL_TEXTURE_REPEATS
+    }
+
+    private fun isRepeatedChromaPattern(first: Int, middle: Int, last: Int): Boolean =
+        chromaResidualDistance(first, middle) >= CHROMA_TEXTURE_EDGE_THRESHOLD &&
+            chromaResidualDistance(middle, last) >= CHROMA_TEXTURE_EDGE_THRESHOLD &&
+            chromaResidualDistance(first, last) <= CHROMA_TEXTURE_DIAGONAL_THRESHOLD
 
     private fun isFineChromaTexture(
         center: Int,
@@ -324,6 +427,9 @@ internal object AdaptivePhotoRegionClassifier {
     private const val TEXTURE_POLARITY_NEUTRAL_THRESHOLD = 3f
     private const val STRONG_GRID_TEXTURE_EDGE_COUNT = 9
     private const val TEXTURE_DIAGONAL_THRESHOLD = 8f
+    private const val DIRECTIONAL_TEXTURE_EDGE_THRESHOLD = 7f
+    private const val DIRECTIONAL_TEXTURE_REPEAT_TOLERANCE = 6f
+    private const val MIN_DIRECTIONAL_TEXTURE_REPEATS = 2
     private const val CHROMA_TEXTURE_EDGE_THRESHOLD = 24f
     private const val CHROMA_TEXTURE_DIAGONAL_THRESHOLD = 36f
     private const val MIN_CHROMA_TEXTURE_AXIS_EDGES = 3
