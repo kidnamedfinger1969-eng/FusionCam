@@ -26,6 +26,7 @@ internal object GeneralPhotoProcessor {
     private const val DEFAULT_JPEG_OUTPUT_QUALITY = 98
     private const val CHROMA_DENOISE_BLEND = 0.12f
     private const val CHROMA_SIMILARITY_THRESHOLD = 22f
+    private const val CHROMA_RESIDUAL_SIMILARITY_THRESHOLD = 28f
     private const val SHARPEN_THRESHOLD = 3.5f
     private const val MAX_SHARPEN_AMOUNT = 0.18f
     // Balanced settings for blocks that contain both skin and real fine detail.
@@ -559,28 +560,36 @@ internal object GeneralPhotoProcessor {
         var similarCount = 1
 
         val leftY = luminanceOf(left)
-        if (abs(leftY - centerY) <= CHROMA_SIMILARITY_THRESHOLD) {
+        if (abs(leftY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
+            isChromaNeighbourSimilar(center, centerY, left, leftY)
+        ) {
             chromaRedSum += component(left, 16) - leftY
             chromaGreenSum += component(left, 8) - leftY
             chromaBlueSum += (left and 0xff) - leftY
             similarCount++
         }
         val rightY = luminanceOf(right)
-        if (abs(rightY - centerY) <= CHROMA_SIMILARITY_THRESHOLD) {
+        if (abs(rightY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
+            isChromaNeighbourSimilar(center, centerY, right, rightY)
+        ) {
             chromaRedSum += component(right, 16) - rightY
             chromaGreenSum += component(right, 8) - rightY
             chromaBlueSum += (right and 0xff) - rightY
             similarCount++
         }
         val aboveY = luminanceOf(above)
-        if (abs(aboveY - centerY) <= CHROMA_SIMILARITY_THRESHOLD) {
+        if (abs(aboveY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
+            isChromaNeighbourSimilar(center, centerY, above, aboveY)
+        ) {
             chromaRedSum += component(above, 16) - aboveY
             chromaGreenSum += component(above, 8) - aboveY
             chromaBlueSum += (above and 0xff) - aboveY
             similarCount++
         }
         val belowY = luminanceOf(below)
-        if (abs(belowY - centerY) <= CHROMA_SIMILARITY_THRESHOLD) {
+        if (abs(belowY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
+            isChromaNeighbourSimilar(center, centerY, below, belowY)
+        ) {
             chromaRedSum += component(below, 16) - belowY
             chromaGreenSum += component(below, 8) - belowY
             chromaBlueSum += (below and 0xff) - belowY
@@ -645,6 +654,35 @@ internal object GeneralPhotoProcessor {
 
     internal fun normalizeJpegQuality(requestedQuality: Int): Int =
         requestedQuality.coerceIn(1, 100)
+
+    /**
+     * Rejects same-brightness neighbours that belong to a different colour
+     * surface. Chroma is represented by red/blue residuals relative to luma,
+     * so small colour noise remains eligible while strong hue boundaries do not
+     * bleed into the centre pixel during denoising.
+     */
+    private fun isChromaNeighbourSimilar(
+        center: Int,
+        centerY: Float,
+        neighbour: Int,
+        neighbourY: Float
+    ): Boolean {
+        val redResidualDifference = abs(
+            (component(center, 16) - centerY) -
+                (component(neighbour, 16) - neighbourY)
+        )
+        val blueResidualDifference = abs(
+            (component(center, 0) - centerY) -
+                (component(neighbour, 0) - neighbourY)
+        )
+        return max(redResidualDifference, blueResidualDifference) <=
+            CHROMA_RESIDUAL_SIMILARITY_THRESHOLD
+    }
+
+    internal fun chromaNeighbourCompatibleForTest(center: Int, neighbour: Int): Boolean =
+        isChromaNeighbourSimilar(
+            center, luminanceOf(center), neighbour, luminanceOf(neighbour)
+        )
 
     private fun component(pixel: Int, shift: Int) = (pixel ushr shift) and 0xff
 
