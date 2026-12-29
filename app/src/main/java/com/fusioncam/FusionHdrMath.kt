@@ -11,6 +11,16 @@ internal data class FusionHdrExposure(val compensationIndex: Int, val offsetEv: 
 internal object FusionHdrMath {
     private const val WELL_EXPOSED_SIGMA = 0.23f
     private const val GHOST_REJECTION_THRESHOLD = 0.32f
+    private const val MIN_CHROMA_CHECK_LUMA = 0.025f
+    private const val HDR_CHROMA_DISTANCE_THRESHOLD = 0.38f
+    private val SRGB_TO_LINEAR = FloatArray(256) { channel ->
+        val value = channel / 255f
+        if (value <= 0.04045f) {
+            value / 12.92f
+        } else {
+            (((value + 0.055f) / 1.055f).toDouble().pow(2.4)).toFloat()
+        }
+    }
     // In safe, well-exposed regions, keep slightly more centre-frame structure.
     private const val SKIN_TEXTURE_HDR_DETAIL_WEIGHT = 0.70f
     private const val SKIN_HDR_DETAIL_WEIGHT = 0.82f
@@ -117,12 +127,14 @@ internal object FusionHdrMath {
 
         if (centreY in 0.06f..0.94f) {
             if (underY in 0.04f..0.96f &&
-                abs((underY * underNormalization).coerceIn(0f, 1.5f) - centreY) >
-                    GHOST_REJECTION_THRESHOLD
+                (abs((underY * underNormalization).coerceIn(0f, 1.5f) - centreY) >
+                    GHOST_REJECTION_THRESHOLD ||
+                    !isChromaticallyCompatible(centre, under, underNormalization))
             ) underWeight *= 0.04f
             if (overY in 0.04f..0.96f &&
-                abs((overY * overNormalization).coerceIn(0f, 1.5f) - centreY) >
-                    GHOST_REJECTION_THRESHOLD
+                (abs((overY * overNormalization).coerceIn(0f, 1.5f) - centreY) >
+                    GHOST_REJECTION_THRESHOLD ||
+                    !isChromaticallyCompatible(centre, over, overNormalization))
             ) overWeight *= 0.04f
         }
 
@@ -178,6 +190,52 @@ internal object FusionHdrMath {
             else -> 1f
         }
     }
+
+    internal fun chromaCompatibleForTest(
+        reference: Int,
+        candidate: Int,
+        candidateNormalization: Float
+    ): Boolean = isChromaticallyCompatible(reference, candidate, candidateNormalization)
+
+    /**
+     * Compare normalized linear-light chromaticity as well as luminance when
+     * deciding whether an alternate exposure belongs to the same scene pixel.
+     * This prevents a moving, equally-bright differently-coloured object from
+     * bleeding into the reference frame. Near-black and clipped samples skip
+     * this extra test because their channel ratios are numerically unreliable.
+     */
+    private fun isChromaticallyCompatible(
+        reference: Int,
+        candidate: Int,
+        candidateNormalization: Float
+    ): Boolean {
+        if (!candidateNormalization.isFinite() || candidateNormalization <= 0f) return false
+        if (hasClippedColourChannel(reference) || hasClippedColourChannel(candidate)) return true
+
+        val referenceRed = SRGB_TO_LINEAR[component(reference, 16)]
+        val referenceGreen = SRGB_TO_LINEAR[component(reference, 8)]
+        val referenceBlue = SRGB_TO_LINEAR[component(reference, 0)]
+        val candidateRed = (SRGB_TO_LINEAR[component(candidate, 16)] * candidateNormalization)
+            .coerceIn(0f, 1.5f)
+        val candidateGreen = (SRGB_TO_LINEAR[component(candidate, 8)] * candidateNormalization)
+            .coerceIn(0f, 1.5f)
+        val candidateBlue = (SRGB_TO_LINEAR[component(candidate, 0)] * candidateNormalization)
+            .coerceIn(0f, 1.5f)
+
+        val referenceLuma = linearLuminance(referenceRed, referenceGreen, referenceBlue)
+        val candidateLuma = linearLuminance(candidateRed, candidateGreen, candidateBlue)
+        if (minOf(referenceLuma, candidateLuma) < MIN_CHROMA_CHECK_LUMA) return true
+
+        val chromaDistance = (
+            abs(referenceRed / referenceLuma - candidateRed / candidateLuma) +
+                abs(referenceGreen / referenceLuma - candidateGreen / candidateLuma) +
+                abs(referenceBlue / referenceLuma - candidateBlue / candidateLuma)
+            ) / 3f
+        return chromaDistance.isFinite() && chromaDistance <= HDR_CHROMA_DISTANCE_THRESHOLD
+    }
+
+    private fun linearLuminance(red: Float, green: Float, blue: Float): Float =
+        red * 0.2126f + green * 0.7152f + blue * 0.0722f
 
     private fun hasClippedColourChannel(pixel: Int): Boolean =
         component(pixel, 16) <= 2 || component(pixel, 16) >= 253 ||
