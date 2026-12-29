@@ -57,9 +57,9 @@ class GeneralPhotoProcessorTest {
     fun chromaDenoiseRejectsSimilarBrightnessAcrossStrongColourEdges() {
         // These red and green pixels have almost identical luma but very different chroma.
         val red = 0xffaa1e1e.toInt()
-        val green = 0xff006400.toInt()
+        val green = 0xff005400.toInt()
         val redLuma = 170 * 0.2126f + 30 * 0.7152f + 30 * 0.0722f
-        val greenLuma = 100 * 0.7152f
+        val greenLuma = 84 * 0.7152f
         assertTrue(kotlin.math.abs(redLuma - greenLuma) < 2f)
         assertTrue(
             "A same-luma colour boundary must not be treated as a denoise neighbour.",
