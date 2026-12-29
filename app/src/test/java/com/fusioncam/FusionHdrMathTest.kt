@@ -78,9 +78,13 @@ class FusionHdrMathTest {
     fun hdrChromaGuardRejectsSameLuminanceDifferentHueMotion() {
         val red = 0xffaa1e1e.toInt()
         val green = 0xff005400.toInt()
+        fun luma(pixel: Int): Float =
+            (((pixel ushr 16) and 0xff) * 0.2126f +
+                ((pixel ushr 8) and 0xff) * 0.7152f +
+                (pixel and 0xff) * 0.0722f) / 255f
         assertTrue(
             "Test samples should have nearly identical luminance.",
-            abs(FusionHdrMath.luminanceForTest(red) - FusionHdrMath.luminanceForTest(green)) < 0.01f
+            abs(luma(red) - luma(green)) < 0.01f
         )
         assertTrue(
             "A same-luma red/green boundary must not be considered the same HDR scene sample.",
