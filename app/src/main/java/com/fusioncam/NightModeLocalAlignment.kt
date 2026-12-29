@@ -40,17 +40,18 @@ internal class NightModeLocalMotionConfidence private constructor(
             return
         }
 
-        val imageY = outputPositionToImageIndex(
-            outputY, outputHeight, imageHeight
-        )
-        val gridY = imageIndexToGridCoordinate(imageY, imageHeight, gridHeight)
+        // Compute the transform once per output row, not once per pixel.
+        val gridYScale = outputToGridScale(outputHeight, imageHeight, gridHeight)
+        val gridY = (outputY.coerceIn(0, outputHeight - 1) * gridYScale - 0.5f)
+            .coerceIn(0f, (gridHeight - 1).coerceAtLeast(0).toFloat())
+        val gridXScale = outputToGridScale(outputWidth, imageWidth, gridWidth)
         val y0 = floor(gridY).toInt().coerceIn(0, gridHeight - 1)
         val y1 = min(gridHeight - 1, y0 + 1)
         val fy = (gridY - y0).coerceIn(0f, 1f)
 
         for (x in 0 until outputWidth) {
-            val imageX = outputPositionToImageIndex(x, outputWidth, imageWidth)
-            val gridX = imageIndexToGridCoordinate(imageX, imageWidth, gridWidth)
+            val gridX = (x * gridXScale - 0.5f)
+                .coerceIn(0f, (gridWidth - 1).coerceAtLeast(0).toFloat())
             val x0 = floor(gridX).toInt().coerceIn(0, gridWidth - 1)
             val x1 = min(gridWidth - 1, x0 + 1)
             val fx = (gridX - x0).coerceIn(0f, 1f)
@@ -87,14 +88,14 @@ internal class NightModeLocalMotionConfidence private constructor(
         ).coerceIn(MIN_CONFIDENCE, 1f)
     }
 
-    private fun outputPositionToImageIndex(
-        outputPosition: Int,
+    private fun outputToGridScale(
         outputExtent: Int,
-        imageExtent: Int
+        imageExtent: Int,
+        gridExtent: Int
     ): Float {
-        if (outputExtent <= 1 || imageExtent <= 1) return 0f
-        return outputPosition.coerceIn(0, outputExtent - 1).toFloat() *
-            (imageExtent - 1).toFloat() / (outputExtent - 1).toFloat()
+        if (outputExtent <= 1 || imageExtent <= 1 || gridExtent <= 1) return 0f
+        return (imageExtent - 1).toFloat() / (outputExtent - 1).toFloat() *
+            gridExtent.toFloat() / imageExtent.toFloat()
     }
 
     /**
