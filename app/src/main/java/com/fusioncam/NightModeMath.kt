@@ -244,6 +244,37 @@ internal object NightModeMath {
             channel(0)
     }
 
+    /**
+     * Bilinear interpolation of the luminance used by spatial edge confidence.
+     * Only luma is retained here; edge comparison does not use chroma.
+     */
+    internal fun interpolateBilinearLumaPixel(
+        topLeft: Int,
+        topRight: Int,
+        bottomLeft: Int,
+        bottomRight: Int,
+        fractionX: Float,
+        fractionY: Float
+    ): Int {
+        if (!fractionX.isFinite() || !fractionY.isFinite() ||
+            fractionX !in 0f..1f || fractionY !in 0f..1f
+        ) {
+            val luma = fastLuminance8(topLeft)
+            return 0xff000000.toInt() or (luma shl 16) or (luma shl 8) or luma
+        }
+        val weightX = (fractionX * 256f).roundToInt().coerceIn(0, 256)
+        val weightY = (fractionY * 256f).roundToInt().coerceIn(0, 256)
+        val inverseX = 256 - weightX
+        val inverseY = 256 - weightY
+        val top = fastLuminance8(topLeft) * inverseX +
+            fastLuminance8(topRight) * weightX
+        val bottom = fastLuminance8(bottomLeft) * inverseX +
+            fastLuminance8(bottomRight) * weightX
+        val luma = ((top * inverseY + bottom * weightY + 32_768) shr 16)
+            .coerceIn(0, 255)
+        return 0xff000000.toInt() or (luma shl 16) or (luma shl 8) or luma
+    }
+
     private fun fastLuminance8(pixel: Int): Int {
         val red = component(pixel, 16)
         val green = component(pixel, 8)

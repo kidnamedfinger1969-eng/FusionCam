@@ -232,6 +232,7 @@ internal object NightModeFrameProcessor {
         val topRows = Array(frameCount) { IntArray(width) }
         val centreRows = Array(frameCount) { IntArray(width) }
         val bottomRows = Array(frameCount) { IntArray(width) }
+        val afterRows = Array(frameCount) { IntArray(width) }
         val outputRow = IntArray(width)
         val samples = IntArray(frameCount)
         val motionConfidenceRows = Array(frameCount) { FloatArray(width) }
@@ -251,7 +252,9 @@ internal object NightModeFrameProcessor {
                     val shiftY = shifts[frameIndex].y
                     // Decode overlap for vertical bilinear sampling and local edge context.
                     val sourceTop = floor(tileTop + shiftY).toInt() - 1
-                    val sourceBottom = floor(tileBottom - 1 + shiftY).toInt() + 2
+                    // One extra decoded row lets the sub-pixel detail check sample
+                    // below the centre using the same fractional coordinates.
+                    val sourceBottom = floor(tileBottom - 1 + shiftY).toInt() + 3
                     val validTop = min(height, max(0, sourceTop))
                     val validBottom = min(height, max(0, sourceBottom))
                     regionTops[frameIndex] = validTop
@@ -279,7 +282,7 @@ internal object NightModeFrameProcessor {
                         sourceY0[index] in 0 until height - 1 && regions[index] != null
                     }
                     val validContextRows = validRows && (0 until frameCount).all { index ->
-                        sourceY0[index] in 1 until height - 1
+                        sourceY0[index] in 1 until height - 2
                     }
                     if (validRows) {
                         for (index in 0 until frameCount) {
@@ -295,6 +298,9 @@ internal object NightModeFrameProcessor {
                             if (validContextRows) {
                                 region.getPixels(
                                     topRows[index], 0, width, 0, rowInRegion - 1, width, 1
+                                )
+                                region.getPixels(
+                                    afterRows[index], 0, width, 0, rowInRegion + 2, width, 1
                                 )
                             }
                         }
@@ -327,17 +333,49 @@ internal object NightModeFrameProcessor {
                             }
                             val validContextColumns = validContextRows &&
                                 (0 until frameCount).all { index ->
-                                    sourceX0[index] in 1 until width - 1
+                                    sourceX0[index] in 1 until width - 2
                                 }
                             if (validContextColumns) {
                                 for (index in 0 until frameCount) {
                                     val sx = sourceX0[index]
+                                    val fractionX = sourceX[index] - sx
+                                    val fractionY = sourceY[index] - sourceY0[index]
                                     val contextOffset = index * 5
                                     contextSamples[contextOffset] = samples[index]
-                                    contextSamples[contextOffset + 1] = centreRows[index][sx - 1]
-                                    contextSamples[contextOffset + 2] = centreRows[index][sx + 1]
-                                    contextSamples[contextOffset + 3] = topRows[index][sx]
-                                    contextSamples[contextOffset + 4] = bottomRows[index][sx]
+                                    // Neighbourhood pixels are sampled at the same fractional
+                                    // coordinates as the centre, rather than at integer offsets.
+                                    contextSamples[contextOffset + 1] =
+                                        NightModeMath.interpolateBilinearLumaPixel(
+                                            centreRows[index][sx - 1],
+                                            centreRows[index][sx],
+                                            bottomRows[index][sx - 1],
+                                            bottomRows[index][sx],
+                                            fractionX, fractionY
+                                        )
+                                    contextSamples[contextOffset + 2] =
+                                        NightModeMath.interpolateBilinearLumaPixel(
+                                            centreRows[index][sx + 1],
+                                            centreRows[index][sx + 2],
+                                            bottomRows[index][sx + 1],
+                                            bottomRows[index][sx + 2],
+                                            fractionX, fractionY
+                                        )
+                                    contextSamples[contextOffset + 3] =
+                                        NightModeMath.interpolateBilinearLumaPixel(
+                                            topRows[index][sx],
+                                            topRows[index][sx + 1],
+                                            centreRows[index][sx],
+                                            centreRows[index][sx + 1],
+                                            fractionX, fractionY
+                                        )
+                                    contextSamples[contextOffset + 4] =
+                                        NightModeMath.interpolateBilinearLumaPixel(
+                                            bottomRows[index][sx],
+                                            bottomRows[index][sx + 1],
+                                            afterRows[index][sx],
+                                            afterRows[index][sx + 1],
+                                            fractionX, fractionY
+                                        )
                                 }
                                 for (index in 0 until frameCount) {
                                     motionConfidence[index] = motionConfidenceRows[index][x]

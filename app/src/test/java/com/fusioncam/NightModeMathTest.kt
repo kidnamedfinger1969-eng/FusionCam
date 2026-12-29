@@ -101,6 +101,32 @@ class NightModeMathTest {
     }
 
     @Test
+    fun bilinearLumaInterpolationUsesTheSameFractionalCoordinates() {
+        val result = NightModeMath.interpolateBilinearLumaPixel(
+            0xff0a0a0a.toInt(),
+            0xff1e1e1e.toInt(),
+            0xff323232.toInt(),
+            0xff464646.toInt(),
+            0.5f,
+            0.5f
+        )
+        assertEquals(40, (result ushr 16) and 0xff)
+        assertEquals(40, (result ushr 8) and 0xff)
+        assertEquals(40, result and 0xff)
+        assertEquals(0xff, result ushr 24)
+    }
+
+    @Test
+    fun bilinearLumaInterpolationPreservesIntegerCoordinates() {
+        val pixel = 0xff5a5a5a.toInt()
+        val result = NightModeMath.interpolateBilinearLumaPixel(
+            pixel, 0xffeeeeee.toInt(), 0xff000000.toInt(), 0xffffffff.toInt(),
+            0f, 0f
+        )
+        assertEquals(90, (result ushr 16) and 0xff)
+    }
+
+    @Test
     fun bilinearInterpolationRejectsInvalidFractionsSafely() {
         val reference = 0xff123456.toInt()
         assertEquals(
