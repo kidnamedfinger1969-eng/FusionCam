@@ -128,6 +128,69 @@ class AdaptivePhotoRegionClassifierTest {
     }
 
     @Test
+    fun recognisesRepeatedDirectionalLuminanceTextureInBothOrientations() {
+        val dark = 0xff303030.toInt()
+        val light = 0xffd0d0d0.toInt()
+        val verticalStripes = intArrayOf(
+            dark, light, dark,
+            dark, light, dark,
+            dark, light, dark
+        )
+        val horizontalStripes = intArrayOf(
+            dark, dark, dark,
+            light, light, light,
+            dark, dark, dark
+        )
+
+        assertTrue(
+            "Repeated vertical detail should be protected even without cross-axis edges.",
+            (classify(verticalStripes) and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
+        )
+        assertTrue(
+            "Repeated horizontal detail should be protected even without cross-axis edges.",
+            (classify(horizontalStripes) and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
+        )
+    }
+
+    @Test
+    fun recognisesRepeatedDirectionalChromaTextureAtNearlyEqualLuminance() {
+        val red = 0xffaa1e1e.toInt()
+        val green = 0xff005400.toInt()
+        val verticalStripes = intArrayOf(
+            red, green, red,
+            red, green, red,
+            red, green, red
+        )
+        val horizontalStripes = intArrayOf(
+            red, red, red,
+            green, green, green,
+            red, red, red
+        )
+
+        assertTrue(
+            "Repeated colour bars should be protected when their luma is almost identical.",
+            (classify(verticalStripes) and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
+        )
+        assertTrue(
+            "Repeated colour lines should be protected when their luma is almost identical.",
+            (classify(horizontalStripes) and AdaptivePhotoRegionClassifier.FINE_TEXTURE) != 0
+        )
+    }
+
+    @Test
+    fun rejectsSingleAxisNoiseWithoutTwoRepeatedPatterns() {
+        val noisy = intArrayOf(
+            0xff303030.toInt(), 0xffd0d0d0.toInt(), 0xff505050.toInt(),
+            0xffb0b0b0.toInt(), 0xff404040.toInt(), 0xffc0c0c0.toInt(),
+            0xff606060.toInt(), 0xffe0e0e0.toInt(), 0xff202020.toInt()
+        )
+        assertTrue(
+            "Unstructured single-axis noise should not be classified as repeated texture.",
+            (classify(noisy) and AdaptivePhotoRegionClassifier.FINE_TEXTURE) == 0
+        )
+    }
+
+    @Test
     fun rejectsUnstructuredChromaNoiseWithoutRepeatingDiagonalColours() {
         val red = 0xffaa1e1e.toInt()
         val green = 0xff005400.toInt()
