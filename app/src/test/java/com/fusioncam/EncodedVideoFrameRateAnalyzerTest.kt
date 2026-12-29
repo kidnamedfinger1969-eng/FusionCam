@@ -61,13 +61,26 @@ class EncodedVideoFrameRateAnalyzerTest {
     }
 
     @Test
-    fun ignoresNegativeEndOfStreamSentinels() {
-        val analyzer = EncodedVideoFrameRateAnalyzer().apply {
-            addSampleTimestampUs(-1L)
-            addSampleTimestampUs(0L)
-            addSampleTimestampUs(8_333L)
-            addSampleTimestampUs(-1L)
+    fun supportsNegativePresentationTimestampOrigin() {
+        val analyzer = EncodedVideoFrameRateAnalyzer()
+        repeat(120) { index ->
+            analyzer.addSampleTimestampUs(-500_000L + index * 1_000_000L / 120L)
         }
-        assertEquals(120.0, analyzer.result()!!.averageFramesPerSecond, 0.1)
+
+        val result = analyzer.result(nominalFrameRate = 120)
+        assertEquals(120L, result?.frameCount)
+        assertEquals(120, result?.nominalFrameRate)
+        assertEquals(120.0, result!!.averageFramesPerSecond, 0.1)
+    }
+
+    @Test
+    fun stillRejectsRegressingNegativePresentationTimestamps() {
+        val analyzer = EncodedVideoFrameRateAnalyzer().apply {
+            addSampleTimestampUs(-20_000L)
+            addSampleTimestampUs(-10_000L)
+            addSampleTimestampUs(-15_000L)
+            addSampleTimestampUs(0L)
+        }
+        assertNull(analyzer.result())
     }
 }

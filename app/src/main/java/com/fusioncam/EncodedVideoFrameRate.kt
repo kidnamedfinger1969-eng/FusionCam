@@ -24,7 +24,9 @@ internal class EncodedVideoFrameRateAnalyzer {
     private var hasInvalidTimestampOrder = false
 
     fun addSampleTimestampUs(timestampUs: Long) {
-        if (timestampUs < 0L) return
+        // Negative presentation timestamps can be valid for MP4 tracks with
+        // preroll/edit offsets. The extractor checks sampleTrackIndex for EOS
+        // before forwarding a sample timestamp to this analyzer.
         val previous = lastTimestampUs
         if (previous != null && timestampUs <= previous) {
             hasInvalidTimestampOrder = true
