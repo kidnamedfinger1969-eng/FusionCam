@@ -176,9 +176,8 @@ internal object AdaptivePhotoRegionClassifier {
         val minimum = min(c, min(min(l, r), min(min(a, b), min(min(ul, ur), min(ll, lr)))))
         val maximum = max(c, max(max(l, r), max(max(a, b), max(max(ul, ur), max(ll, lr)))))
         val range = maximum - minimum
-        if (range < MIN_TEXTURE_RANGE || range > MAX_TEXTURE_RANGE) return false
-
-        var horizontal = 0
+        val lumaTexture = if (range in MIN_TEXTURE_RANGE..MAX_TEXTURE_RANGE) {
+            var horizontal = 0
         if (abs(ul - a) >= TEXTURE_EDGE_THRESHOLD) horizontal++
         if (abs(a - ur) >= TEXTURE_EDGE_THRESHOLD) horizontal++
         if (abs(l - c) >= TEXTURE_EDGE_THRESHOLD) horizontal++
@@ -232,11 +231,79 @@ internal object AdaptivePhotoRegionClassifier {
             max(brighterOrSimilarNeighbours, darkerOrSimilarNeighbours) >=
                 MIN_TEXTURE_POLARITY_NEIGHBOURS
 
-        return coherentPolarity &&
-            horizontal >= 2 && vertical >= 2 &&
-            horizontal + vertical >= MIN_TEXTURE_EDGE_COUNT &&
-            (diagonal >= TEXTURE_DIAGONAL_THRESHOLD ||
-                horizontal + vertical >= STRONG_GRID_TEXTURE_EDGE_COUNT)
+            coherentPolarity &&
+                horizontal >= 2 && vertical >= 2 &&
+                horizontal + vertical >= MIN_TEXTURE_EDGE_COUNT &&
+                (diagonal >= TEXTURE_DIAGONAL_THRESHOLD ||
+                    horizontal + vertical >= STRONG_GRID_TEXTURE_EDGE_COUNT)
+        } else false
+
+        // Luminance-only texture checks miss repeated coloured detail whose
+        // neighbouring hues have almost equal brightness (woven fabric,
+        // coloured fine patterns and foliage micro-structure). Check chroma
+        // residuals separately so those patterns receive detail protection.
+        return lumaTexture || isFineChromaTexture(
+            center, left, right, above, below,
+            upperLeft, upperRight, lowerLeft, lowerRight
+        )
+    }
+
+    private fun isFineChromaTexture(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
+        below: Int,
+        upperLeft: Int,
+        upperRight: Int,
+        lowerLeft: Int,
+        lowerRight: Int
+    ): Boolean {
+        var horizontalEdges = 0
+        if (hasChromaTextureEdge(upperLeft, above)) horizontalEdges++
+        if (hasChromaTextureEdge(above, upperRight)) horizontalEdges++
+        if (hasChromaTextureEdge(left, center)) horizontalEdges++
+        if (hasChromaTextureEdge(center, right)) horizontalEdges++
+        if (hasChromaTextureEdge(lowerLeft, below)) horizontalEdges++
+        if (hasChromaTextureEdge(below, lowerRight)) horizontalEdges++
+
+        var verticalEdges = 0
+        if (hasChromaTextureEdge(upperLeft, left)) verticalEdges++
+        if (hasChromaTextureEdge(left, lowerLeft)) verticalEdges++
+        if (hasChromaTextureEdge(above, center)) verticalEdges++
+        if (hasChromaTextureEdge(center, below)) verticalEdges++
+        if (hasChromaTextureEdge(upperRight, right)) verticalEdges++
+        if (hasChromaTextureEdge(right, lowerRight)) verticalEdges++
+
+        // Repeated 2-D chroma structure should return to a similar colour
+        // at several diagonals around the centre. This rejects most isolated
+        // random colour speckle even when it creates many local colour edges.
+        var matchingDiagonals = 0
+        if (chromaResidualDistance(upperLeft, center) <= CHROMA_TEXTURE_DIAGONAL_THRESHOLD) matchingDiagonals++
+        if (chromaResidualDistance(upperRight, center) <= CHROMA_TEXTURE_DIAGONAL_THRESHOLD) matchingDiagonals++
+        if (chromaResidualDistance(lowerLeft, center) <= CHROMA_TEXTURE_DIAGONAL_THRESHOLD) matchingDiagonals++
+        if (chromaResidualDistance(lowerRight, center) <= CHROMA_TEXTURE_DIAGONAL_THRESHOLD) matchingDiagonals++
+
+        return horizontalEdges >= MIN_CHROMA_TEXTURE_AXIS_EDGES &&
+            verticalEdges >= MIN_CHROMA_TEXTURE_AXIS_EDGES &&
+            horizontalEdges + verticalEdges >= MIN_CHROMA_TEXTURE_TOTAL_EDGES &&
+            matchingDiagonals >= MIN_CHROMA_TEXTURE_DIAGONAL_MATCHES
+    }
+
+    private fun hasChromaTextureEdge(first: Int, second: Int): Boolean =
+        chromaResidualDistance(first, second) >= CHROMA_TEXTURE_EDGE_THRESHOLD
+
+    /** Manhattan distance in red/blue residual space after removing luma. */
+    private fun chromaResidualDistance(first: Int, second: Int): Float {
+        val firstLuma = luma(first)
+        val secondLuma = luma(second)
+        val redResidualDifference = abs(
+            component(first, 16) - firstLuma - (component(second, 16) - secondLuma)
+        )
+        val blueResidualDifference = abs(
+            (first and 0xff) - firstLuma - ((second and 0xff) - secondLuma)
+        )
+        return redResidualDifference + blueResidualDifference
     }
 
     private fun luma(pixel: Int): Float =
@@ -257,4 +324,9 @@ internal object AdaptivePhotoRegionClassifier {
     private const val TEXTURE_POLARITY_NEUTRAL_THRESHOLD = 3f
     private const val STRONG_GRID_TEXTURE_EDGE_COUNT = 9
     private const val TEXTURE_DIAGONAL_THRESHOLD = 8f
+    private const val CHROMA_TEXTURE_EDGE_THRESHOLD = 24f
+    private const val CHROMA_TEXTURE_DIAGONAL_THRESHOLD = 36f
+    private const val MIN_CHROMA_TEXTURE_AXIS_EDGES = 3
+    private const val MIN_CHROMA_TEXTURE_TOTAL_EDGES = 8
+    private const val MIN_CHROMA_TEXTURE_DIAGONAL_MATCHES = 3
 }
