@@ -40,6 +40,8 @@ internal object GeneralPhotoProcessor {
     private const val LUMA_DENOISE_BASE_BLEND = 0.06f
     private const val LUMA_DENOISE_SHADOW_BOOST = 0.16f
     private const val EIGHT_NEIGHBOUR_MIN_MATCHES = 5
+    private const val EIGHT_NEIGHBOUR_FULL_SUPPORT = 8
+    private const val EIGHT_NEIGHBOUR_MIN_SUPPORT_SCALE = 0.55f
     private const val EIGHT_NEIGHBOUR_BASE_BLEND = 0.045f
     private const val EIGHT_NEIGHBOUR_SHADOW_BOOST = 0.135f
     private const val DIAGONAL_NEIGHBOUR_WEIGHT = 0.70710678f
@@ -475,9 +477,20 @@ internal object GeneralPhotoProcessor {
 
         val localAverage = neighbourSum / neighbourWeight
         val shadowWeight = (1f - (centerY / 255f).coerceIn(0f, 1f))
+        // Five compatible neighbours are enough to permit gentle denoising,
+        // but they are weaker evidence than a fully agreeing 8-neighbour area.
+        // Scale the filter by support so textured edges and mixed boundaries
+        // are not smoothed as strongly when several neighbours disagree.
+        val supportFraction = (
+            (similarNeighbours - EIGHT_NEIGHBOUR_MIN_MATCHES).toFloat() /
+                (EIGHT_NEIGHBOUR_FULL_SUPPORT - EIGHT_NEIGHBOUR_MIN_MATCHES)
+            ).coerceIn(0f, 1f)
+        val supportScale = EIGHT_NEIGHBOUR_MIN_SUPPORT_SCALE +
+            (1f - EIGHT_NEIGHBOUR_MIN_SUPPORT_SCALE) * supportFraction
         val blend = EIGHT_NEIGHBOUR_BASE_BLEND +
             EIGHT_NEIGHBOUR_SHADOW_BOOST * shadowWeight
-        return centerY + (localAverage - centerY) * blend * strengthScale.coerceIn(0f, 1f)
+        return centerY + (localAverage - centerY) * blend *
+            strengthScale.coerceIn(0f, 1f) * supportScale
     }
 
     internal fun denoiseLuminanceEightNeighbourForTest(

@@ -234,6 +234,35 @@ class GeneralPhotoProcessorTest {
     }
 
     @Test
+    fun eightNeighbourDenoiserUsesLessSmoothingWhenOnlyMinimumSupportAgrees() {
+        val centre = 0xff242424.toInt()
+        val similar = 0xff1e1e1e.toInt()
+        val distant = 0xff606060.toInt()
+
+        val minimumSupport = GeneralPhotoProcessor.denoiseLuminanceEightNeighbourForTest(
+            centre,
+            similar, similar, distant,
+            similar, similar,
+            distant, similar, distant
+        )
+        val fullSupport = GeneralPhotoProcessor.denoiseLuminanceEightNeighbourForTest(
+            centre,
+            similar, similar, similar,
+            similar, similar,
+            similar, similar, similar
+        )
+
+        assertTrue(
+            "Five agreeing neighbours should produce gentler smoothing than eight.",
+            minimumSupport > fullSupport
+        )
+        assertTrue(
+            "Minimum support should still reduce smooth shadow noise slightly.",
+            minimumSupport < 36f
+        )
+    }
+
+    @Test
     fun eightNeighbourLuminanceDenoiserRejectsSimilarLumaAcrossStrongColourEdges() {
         val centre = 0xffaa1e1e.toInt()
         val green = 0xff005400.toInt()
