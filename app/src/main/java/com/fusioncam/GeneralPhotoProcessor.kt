@@ -272,14 +272,17 @@ internal object GeneralPhotoProcessor {
         val profile = ColorRegionAnalyzer.processingProfile(center, left, right, above, below)
         val region = profile and 0x3
         val texture = (profile ushr 2) and 0x3
-        // Skin receives less chroma averaging and sharpening to retain natural pores.
-        // Sky is protected from edge halos; vegetation keeps moderate detail.
-        val blend = when (region) {
+        val regionConfidence = ((profile ushr 4) and 0xf) / 15f
+        // Fade regional adjustments by confidence so classification boundaries
+        // do not become visible as abrupt changes in colour or detail.
+        val targetBlend = when (region) {
             1 -> 0.045f
             2 -> 0.085f
             3 -> 0.10f
             else -> CHROMA_DENOISE_BLEND
         }
+        val blend = CHROMA_DENOISE_BLEND +
+            (targetBlend - CHROMA_DENOISE_BLEND) * regionConfidence
         val chromaRed = (red - centerY) +
             (chromaRedSum / similarCount - (red - centerY)) * blend
         val chromaGreen = (green - centerY) +
@@ -291,12 +294,14 @@ internal object GeneralPhotoProcessor {
         // low-amplitude changes are left alone to avoid emphasizing fine noise.
         val neighbourAverage = (leftY + rightY + aboveY + belowY) * 0.25f
         val detail = centerY - neighbourAverage
-        val regionSharpenLimit = when (region) {
+        val targetSharpenLimit = when (region) {
             1 -> 0.07f
             2 -> 0.16f
             3 -> 0.06f
             else -> MAX_SHARPEN_AMOUNT
         }
+        val regionSharpenLimit = MAX_SHARPEN_AMOUNT +
+            (targetSharpenLimit - MAX_SHARPEN_AMOUNT) * regionConfidence
         val textureScale = when (texture) {
             0 -> 0.35f
             1 -> 0.72f
