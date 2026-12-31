@@ -103,7 +103,8 @@ internal object ColorRegionAnalyzer {
      * Allocation-free profile for the row-streamed JPEG renderer.
      * Low confidence falls back to neutral processing. Packed result:
      * low two bits = region (0 other, 1 skin, 2 vegetation, 3 sky);
-     * next two bits = texture (0 smooth, 1 moderate, 2 detailed).
+     * next two bits = texture (0 smooth, 1 moderate, 2 detailed);
+     * bits 4..7 = quantized region confidence (0..15).
      */
     internal fun processingProfile(
         center: Int,
