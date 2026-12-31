@@ -125,6 +125,39 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun hdrWeightedColourAverageUsesLinearLightInsteadOfSrgbMidpoint() {
+        val black = 0xff000000.toInt()
+        val white = 0xffffffff.toInt()
+        val midpoint = FusionHdrMath.weightedComponentForTest(
+            centre = black,
+            under = black,
+            over = white,
+            shift = 16,
+            centreWeight = 0f,
+            underWeight = 1f,
+            overWeight = 1f
+        )
+        // Equal linear-light contributions encode to approximately sRGB 188,
+        // not the too-dark sRGB arithmetic midpoint of 128.
+        assertTrue("Expected a linear-light midpoint near 188, got $midpoint", midpoint in 187..189)
+    }
+
+    @Test
+    fun hdrLinearLightBlendPreservesIdenticalInputChannels() {
+        val pixel = 0xff494949.toInt()
+        val result = FusionHdrMath.weightedComponentForTest(
+            centre = pixel,
+            under = pixel,
+            over = pixel,
+            shift = 16,
+            centreWeight = 0.2f,
+            underWeight = 0.3f,
+            overWeight = 0.5f
+        )
+        assertTrue(kotlin.math.abs(result - 73) <= 1)
+    }
+
+    @Test
     fun keepsNeutralAreasNeutral() {
         val neutral = 0xff777777.toInt()
         val result = FusionHdrMath.fusePixelForTest(neutral, neutral, neutral)

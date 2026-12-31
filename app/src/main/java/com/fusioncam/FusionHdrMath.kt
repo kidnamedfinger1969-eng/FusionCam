@@ -21,6 +21,18 @@ internal object FusionHdrMath {
             (((value + 0.055f) / 1.055f).toDouble().pow(2.4)).toFloat()
         }
     }
+    // Pixel fusion is accumulated in linear light, then encoded through a
+    // lookup table so the full-resolution HDR loop does not call pow() per pixel.
+    private const val LINEAR_TO_SRGB_TABLE_SIZE = 4_096
+    private val LINEAR_TO_SRGB = IntArray(LINEAR_TO_SRGB_TABLE_SIZE + 1) { index ->
+        val linear = index.toFloat() / LINEAR_TO_SRGB_TABLE_SIZE
+        val encoded = if (linear <= 0.0031308f) {
+            linear * 12.92f
+        } else {
+            (1.055 * linear.toDouble().pow(1.0 / 2.4) - 0.055).toFloat()
+        }
+        (encoded * 255f).roundToInt().coerceIn(0, 255)
+    }
     // In safe, well-exposed regions, keep slightly more centre-frame structure.
     private const val SKIN_TEXTURE_HDR_DETAIL_WEIGHT = 0.70f
     private const val SKIN_HDR_DETAIL_WEIGHT = 0.82f
@@ -255,12 +267,31 @@ internal object FusionHdrMath {
         centre: Int, under: Int, over: Int, shift: Int,
         centreWeight: Float, underWeight: Float, overWeight: Float, total: Float
     ): Int {
-        val value = (
-            component(centre, shift) * centreWeight +
-                component(under, shift) * underWeight +
-                component(over, shift) * overWeight
+        if (!total.isFinite() || total <= 0f) return component(centre, shift)
+        val linearValue = (
+            SRGB_TO_LINEAR[component(centre, shift)] * centreWeight +
+                SRGB_TO_LINEAR[component(under, shift)] * underWeight +
+                SRGB_TO_LINEAR[component(over, shift)] * overWeight
             ) / total
-        return value.roundToInt().coerceIn(0, 255)
+        return linearToSrgbByte(linearValue)
+    }
+
+    internal fun weightedComponentForTest(
+        centre: Int, under: Int, over: Int,
+        shift: Int, centreWeight: Float, underWeight: Float, overWeight: Float
+    ): Int {
+        val total = centreWeight + underWeight + overWeight
+        return weightedComponent(
+            centre, under, over, shift,
+            centreWeight, underWeight, overWeight, total
+        )
+    }
+
+    private fun linearToSrgbByte(linear: Float): Int {
+        val index = (linear.coerceIn(0f, 1f) * LINEAR_TO_SRGB_TABLE_SIZE)
+            .roundToInt()
+            .coerceIn(0, LINEAR_TO_SRGB_TABLE_SIZE)
+        return LINEAR_TO_SRGB[index]
     }
 
     private fun luminance(pixel: Int): Float =
