@@ -276,11 +276,23 @@ internal object FusionHdrMath {
             candidateReliableSum < MIN_CHROMA_CHECK_LUMA
         ) return true
 
-        val chromaDistance = (
-            abs(referenceRed / referenceReliableSum - candidateRed / candidateReliableSum) +
-                abs(referenceGreen / referenceReliableSum - candidateGreen / candidateReliableSum) +
-                abs(referenceBlue / referenceReliableSum - candidateBlue / candidateReliableSum)
-            ) / reliableChannels
+        var chromaDistanceSum = 0f
+        if (referenceRedByte in 3..252 && candidateRedByte in 3..252) {
+            chromaDistanceSum += abs(
+                referenceRed / referenceReliableSum - candidateRed / candidateReliableSum
+            )
+        }
+        if (referenceGreenByte in 3..252 && candidateGreenByte in 3..252) {
+            chromaDistanceSum += abs(
+                referenceGreen / referenceReliableSum - candidateGreen / candidateReliableSum
+            )
+        }
+        if (referenceBlueByte in 3..252 && candidateBlueByte in 3..252) {
+            chromaDistanceSum += abs(
+                referenceBlue / referenceReliableSum - candidateBlue / candidateReliableSum
+            )
+        }
+        val chromaDistance = chromaDistanceSum / reliableChannels
         return chromaDistance.isFinite() && chromaDistance <= HDR_CHROMA_DISTANCE_THRESHOLD
     }
 
