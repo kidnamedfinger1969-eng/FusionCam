@@ -224,7 +224,6 @@ internal object FusionHdrMath {
         candidateNormalization: Float
     ): Boolean {
         if (!candidateNormalization.isFinite() || candidateNormalization <= 0f) return false
-        if (hasHighlightClippedColourChannel(reference) || hasHighlightClippedColourChannel(candidate)) return true
 
         val referenceRed = SRGB_TO_LINEAR[component(reference, 16)]
         val referenceGreen = SRGB_TO_LINEAR[component(reference, 8)]
@@ -240,20 +239,53 @@ internal object FusionHdrMath {
         val candidateLuma = linearLuminance(candidateRed, candidateGreen, candidateBlue)
         if (minOf(referenceLuma, candidateLuma) < MIN_CHROMA_CHECK_LUMA) return true
 
+        // A single clipped channel must not disable the entire colour check.
+        // Compare only channels that retain usable sensor values in both frames.
+        // At least two shared channels are required; with fewer, chroma is
+        // underdetermined and the existing luminance/motion guard remains safer.
+        var referenceReliableSum = 0f
+        var candidateReliableSum = 0f
+        var reliableChannels = 0
+
+        val referenceRedByte = component(reference, 16)
+        val candidateRedByte = component(candidate, 16)
+        if (referenceRedByte in 3..252 && candidateRedByte in 3..252) {
+            referenceReliableSum += referenceRed
+            candidateReliableSum += candidateRed
+            reliableChannels++
+        }
+
+        val referenceGreenByte = component(reference, 8)
+        val candidateGreenByte = component(candidate, 8)
+        if (referenceGreenByte in 3..252 && candidateGreenByte in 3..252) {
+            referenceReliableSum += referenceGreen
+            candidateReliableSum += candidateGreen
+            reliableChannels++
+        }
+
+        val referenceBlueByte = component(reference, 0)
+        val candidateBlueByte = component(candidate, 0)
+        if (referenceBlueByte in 3..252 && candidateBlueByte in 3..252) {
+            referenceReliableSum += referenceBlue
+            candidateReliableSum += candidateBlue
+            reliableChannels++
+        }
+
+        if (reliableChannels < 2 ||
+            referenceReliableSum < MIN_CHROMA_CHECK_LUMA ||
+            candidateReliableSum < MIN_CHROMA_CHECK_LUMA
+        ) return true
+
         val chromaDistance = (
-            abs(referenceRed / referenceLuma - candidateRed / candidateLuma) +
-                abs(referenceGreen / referenceLuma - candidateGreen / candidateLuma) +
-                abs(referenceBlue / referenceLuma - candidateBlue / candidateLuma)
-            ) / 3f
+            abs(referenceRed / referenceReliableSum - candidateRed / candidateReliableSum) +
+                abs(referenceGreen / referenceReliableSum - candidateGreen / candidateReliableSum) +
+                abs(referenceBlue / referenceReliableSum - candidateBlue / candidateReliableSum)
+            ) / reliableChannels
         return chromaDistance.isFinite() && chromaDistance <= HDR_CHROMA_DISTANCE_THRESHOLD
     }
 
     private fun linearLuminance(red: Float, green: Float, blue: Float): Float =
         red * 0.2126f + green * 0.7152f + blue * 0.0722f
-
-    private fun hasHighlightClippedColourChannel(pixel: Int): Boolean =
-        component(pixel, 16) >= 253 || component(pixel, 8) >= 253 ||
-            component(pixel, 0) >= 253
 
     private fun hasClippedColourChannel(pixel: Int): Boolean =
         component(pixel, 16) <= 2 || component(pixel, 16) >= 253 ||

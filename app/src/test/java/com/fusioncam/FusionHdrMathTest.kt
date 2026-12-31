@@ -114,6 +114,27 @@ class FusionHdrMathTest {
     }
 
     @Test
+    fun hdrChromaGuardStillChecksUsableChannelsWhenOneHighlightChannelIsClipped() {
+        val reference = 0xffff8040.toInt()
+        val wrongHue = 0xffff4080.toInt()
+        val nearSameHue = 0xffff7f3f.toInt()
+
+        assertTrue(
+            "The test pair should contain a clipped red channel.",
+            ((reference ushr 16) and 0xff) >= 253 &&
+                ((wrongHue ushr 16) and 0xff) >= 253
+        )
+        assertTrue(
+            "Remaining green/blue channels still expose the hue mismatch.",
+            !FusionHdrMath.chromaCompatibleForTest(reference, wrongHue, 1f)
+        )
+        assertTrue(
+            "A small variation in the usable channels should remain compatible.",
+            FusionHdrMath.chromaCompatibleForTest(reference, nearSameHue, 1f)
+        )
+    }
+
+    @Test
     fun hdrChromaGuardSkipsNearBlackWhereChromaRatiosAreUnstable() {
         assertTrue(
             FusionHdrMath.chromaCompatibleForTest(
