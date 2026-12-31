@@ -119,16 +119,35 @@ internal object FusionHdrMath {
             ) overWeight *= 0.04f
         }
 
+        val region = regionProfile and 0x3
+        val texture = (regionProfile ushr 2) and 0x3
+        val regionConfidence = ((regionProfile ushr 4) and 0xf) / 15f
+        // Fine, stable detail should not be softened by blending two aligned
+        // brackets when the centre exposure already contains usable detail.
+        if (centreY in 0.08f..0.92f && texture == 2) {
+            val protection = 1f - 0.14f * (regionConfidence.takeIf { it > 0f } ?: 1f)
+            underWeight *= protection
+            overWeight *= protection
+        } else if (centreY in 0.08f..0.92f && texture == 1) {
+            underWeight *= 0.96f
+            overWeight *= 0.96f
+        }
+
         val total = (centreWeight + underWeight + overWeight).coerceAtLeast(0.0001f)
         val red = weightedComponent(centre, under, over, 16, centreWeight, underWeight, overWeight, total)
         val green = weightedComponent(centre, under, over, 8, centreWeight, underWeight, overWeight, total)
         val blue = weightedComponent(centre, under, over, 0, centreWeight, underWeight, overWeight, total)
-        val region = regionProfile and 0x3
-        val regionConfidence = ((regionProfile ushr 4) and 0xf) / 15f
-        // Stabilize skin-like colour across exposure brackets without flattening
-        // fused luminance. Uncertain/other regions retain the original fusion.
-        if (region == 1 && regionConfidence > 0f) {
-            val blend = regionConfidence * 0.18f
+        // Stabilize colour in recognized regions without flattening fused
+        // luminance. Skin receives the strongest restraint; landscape colours
+        // use smaller adjustments to avoid suppressing genuine colour variation.
+        val chromaBlend = when (region) {
+            1 -> 0.18f
+            2 -> 0.11f
+            3 -> 0.15f
+            else -> 0f
+        } * regionConfidence
+        if (chromaBlend > 0f) {
+            val blend = chromaBlend
             val fusedY = red * 0.2126f + green * 0.7152f + blue * 0.0722f
             val centreRed = component(centre, 16)
             val centreGreen = component(centre, 8)
