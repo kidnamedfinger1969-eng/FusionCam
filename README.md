@@ -11,6 +11,28 @@ FusionCam is a native Android camera app built with Kotlin, CameraX, and an isol
 - A Gradle verification task checks the merged debug manifest, not just the source manifest, and fails the normal `check` lifecycle if a dependency introduces the `INTERNET` permission. This guards the app's offline requirement against future manifest merging.
 - Advanced Night Mode, portrait/depth processing, and stronger denoise/deblur/reconstruction remain development goals unless explicitly listed as implemented below; they must also be implemented locally.
 
+## Specifically requested advanced image-processing system
+
+This is a core product requirement, not an optional future polish item. The finished photo pipeline must analyze the captured colour image and distinguish at least:
+
+1. **Landscapes and natural scenes:** sky, foliage, ground, water, buildings, and distant detail. Preserve natural colour gradients and fine structure; protect skies and bright clouds; avoid crunchy sharpening, halos, and oversaturated greens/blues.
+2. **Human skin and faces:** identify skin regions separately from hair, eyes, lips, clothing, and background. Preserve natural skin hue and texture; avoid waxy/plastic smoothing, orange/pink shifts, fake pores, and over-bright flash faces.
+3. **Fine textures and edges:** distinguish real detail (hair, fabric, foliage, text, architecture) from sensor noise and compression. Apply edge-aware denoising and restrained detail recovery without inventing texture or creating ringing/halos.
+
+The processing system must use these scene/region classifications to adapt multi-frame alignment and fusion, denoising strength, sharpening, local tone mapping, colour rendering, and highlight/shadow recovery. It must combine global scene understanding with local region masks; a single whole-image preset is not sufficient. Masks should be confidence-aware and spatially/temporally stable so that adjacent regions do not show visible seams or frame-to-frame flicker.
+
+**Implementation honesty:** the current live AI scene meter samples preview Y/luminance and can estimate brightness, clipping, motion, and backlighting. That luminance-only meter cannot reliably identify skin colour, foliage, sky, or material texture. The three-frame HDR engine is implemented, but the complete colour-aware landscape/skin/texture classification and region-adaptive rendering pipeline is not yet implemented or device-validated. Do not describe this requirement as completed until the colour pipeline, deterministic tests, and real Galaxy A54 photo comparisons exist.
+
+**Required validation before calling this system complete:**
+- Mixed scenes containing people, sky, foliage, buildings, and textured surfaces.
+- Diverse skin tones under daylight, shade, indoor mixed lighting, and flash.
+- Fine hair, fabric, foliage, brick, text, and low-light texture with noise.
+- Motion and low-texture scenes where alignment confidence is poor.
+- Before/after checks for colour accuracy, detail retention, noise, halos, ghosting, skin texture, and highlight clipping.
+- A54 sustained-capture tests for latency, memory use, heat, and battery impact.
+
+All classification and rendering must remain on-device and offline. No cloud inference, remote model download, or internet permission may be introduced.
+
 ## Current implementation
 - Native Android camera preview (not a web page or PWA)
 - **Custom three-frame Fusion HDR:** the live scene meter recommends a conservative 1.0–1.33 EV bracket based on shadow/highlight fractions, subject to the active camera's advertised exposure range. Thumbnail alignment now rejects low-confidence or ambiguous shifts (common in flat/low-texture scenes) and falls back to zero translation rather than guessing; this reduces one source of fusion ghosting but does not replace physical image-quality testing.\n- **Offline AI Camera Director — live scene and face-aware exposure stage:** CameraX feeds a low-cost Y-plane sample grid to a local scene meter. It estimates overall brightness and clipped highlights, measures local frame-to-frame motion after compensating for frame-wide luminance shifts, and identifies backlit compositions from the centre-versus-edge luminance pattern. When the active camera advertises Camera2 face-statistics support, its on-device face metadata is used to select a confident face and apply a padded, sensor-bounded AE metering region. Small face-box jitter is filtered, the AE target is cleared after face loss, and tap-to-focus temporarily takes priority. The director gradually adjusts only the active camera's advertised automatic-exposure compensation range, pauses automatic EV changes after the user moves the EV slider, can be toggled locally, and requires no internet permission, cloud model, or downloaded model. Face detection and face-aware AE are capability-gated and still require physical-device validation; they are not guaranteed on every lens or firmware. Automatic AI focus/white-balance decisions and deeper scene understanding are not implemented yet.
