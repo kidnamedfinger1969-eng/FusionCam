@@ -80,6 +80,57 @@ class ColorRegionAnalyzerTest {
     }
 
 
+    private fun fullProfile(patch: IntArray): Int =
+        ColorRegionAnalyzer.processingProfile(
+            patch[4], patch[3], patch[5], patch[1], patch[7],
+            patch[0], patch[2], patch[6], patch[8]
+        )
+
+    @Test
+    fun fullProfileRecognisesRepeatedCheckerboardTexture() {
+        val checker = IntArray(9) { index ->
+            if ((index + index / 3) % 2 == 0) 0xff303030.toInt()
+            else 0xffd0d0d0.toInt()
+        }
+        assertEquals(2, (fullProfile(checker) ushr 2) and 0x3)
+    }
+
+    @Test
+    fun fullProfileRecognisesRepeatedTextureInBothStripeOrientations() {
+        val verticalStripes = IntArray(9) { index ->
+            val column = index % 3
+            if (column == 1) 0xffd0d0d0.toInt() else 0xff303030.toInt()
+        }
+        val horizontalStripes = IntArray(9) { index ->
+            val row = index / 3
+            if (row == 1) 0xffd0d0d0.toInt() else 0xff303030.toInt()
+        }
+        assertEquals(2, (fullProfile(verticalStripes) ushr 2) and 0x3)
+        assertEquals(2, (fullProfile(horizontalStripes) ushr 2) and 0x3)
+    }
+
+    @Test
+    fun fullProfileDoesNotPromoteUnstructuredNoiseToDetailedTexture() {
+        val noisy = intArrayOf(
+            0xff444444.toInt(), 0xff454545.toInt(), 0xff2b2b2b.toInt(),
+            0xff1b1b1b.toInt(), 0xff3e3e3e.toInt(), 0xff4b4b4b.toInt(),
+            0xff232323.toInt(), 0xff141414.toInt(), 0xff4f4f4f.toInt()
+        )
+        assertTrue((fullProfile(noisy) ushr 2 and 0x3) != 2)
+    }
+
+    @Test
+    fun fullProfileDoesNotPromoteOneStrongEdgeToDetailedTexture() {
+        val dark = 0xff303030.toInt()
+        val light = 0xffd0d0d0.toInt()
+        val singleEdge = intArrayOf(
+            dark, light, light,
+            dark, light, light,
+            dark, light, light
+        )
+        assertTrue((fullProfile(singleEdge) ushr 2 and 0x3) != 2)
+    }
+
     @Test
     fun rendererProfileCarriesConfidenceOnlyForRecognizedRegions() {
         val skin = 0xffc98968.toInt()

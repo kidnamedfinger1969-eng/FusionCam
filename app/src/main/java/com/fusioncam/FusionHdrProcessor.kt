@@ -285,7 +285,11 @@ internal object FusionHdrProcessor {
                                     centreRow[x],
                                     centreRow[(x - 1).coerceAtLeast(0)],
                                     centreRow[(x + 1).coerceAtMost(width - 1)],
-                                    centreAboveRow[x], centreBelowRow[x]
+                                    centreAboveRow[x], centreBelowRow[x],
+                                    centreAboveRow[(x - 1).coerceAtLeast(0)],
+                                    centreAboveRow[(x + 1).coerceAtMost(width - 1)],
+                                    centreBelowRow[(x - 1).coerceAtLeast(0)],
+                                    centreBelowRow[(x + 1).coerceAtMost(width - 1)]
                                 )
                             )
                         } else centreRow[x]

@@ -206,6 +206,113 @@ internal object ColorRegionAnalyzer {
     }
 
     /**
+     * Full 3x3 processing profile used by the production JPEG and HDR renderers.
+     * Colour-region confidence still uses the conservative cross-neighbour check;
+     * texture uses all eight neighbours to distinguish repeated detail from
+     * isolated edges and unstructured high-frequency noise.
+     */
+    internal fun processingProfile(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
+        below: Int,
+        upperLeft: Int,
+        upperRight: Int,
+        lowerLeft: Int,
+        lowerRight: Int
+    ): Int {
+        val base = processingProfile(center, left, right, above, below)
+        val texture = classifyTextureCode(
+            center, left, right, above, below,
+            upperLeft, upperRight, lowerLeft, lowerRight
+        )
+        return (base and 0xF3) or (texture shl 2)
+    }
+
+    /**
+     * Recognises repeated local structure rather than treating every strong
+     * gradient as fine texture. Repeated A-B-A runs in multiple neighbouring
+     * rows/columns are a conservative cue for hair, fabric, foliage and other
+     * fine patterns; noise-like high edge density without repetition is not
+     * promoted to DETAILED.
+     *
+     * This method deliberately uses scalar locals only: it is called for every
+     * output pixel and must not allocate arrays or collections.
+     */
+    private fun classifyTextureCode(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
+        below: Int,
+        upperLeft: Int,
+        upperRight: Int,
+        lowerLeft: Int,
+        lowerRight: Int
+    ): Int {
+        val c = lumaOf(center)
+        val l = lumaOf(left)
+        val r = lumaOf(right)
+        val a = lumaOf(above)
+        val b = lumaOf(below)
+        val ul = lumaOf(upperLeft)
+        val ur = lumaOf(upperRight)
+        val ll = lumaOf(lowerLeft)
+        val lr = lumaOf(lowerRight)
+
+        val minimum = minOf(c, l, r, a, b, ul, ur, ll, lr)
+        val maximum = maxOf(c, l, r, a, b, ul, ur, ll, lr)
+        val range = maximum - minimum
+
+        var edgeCount = 0
+        // Six horizontal and six vertical adjacent-pixel comparisons.
+        if (abs(ul - a) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(a - ur) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(l - c) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(c - r) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(ll - b) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(b - lr) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(ul - l) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(l - ll) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(a - c) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(c - b) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(ur - r) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+        if (abs(r - lr) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
+
+        val repeatedRows =
+            repeatedTextureRun(ul, a, ur).toInt() +
+                repeatedTextureRun(l, c, r).toInt() +
+                repeatedTextureRun(ll, b, lr).toInt()
+        val repeatedColumns =
+            repeatedTextureRun(ul, l, ll).toInt() +
+                repeatedTextureRun(a, c, b).toInt() +
+                repeatedTextureRun(ur, r, lr).toInt()
+        val repeatedRuns = repeatedRows + repeatedColumns
+
+        return when {
+            range < TEXTURE_MIN_RANGE && edgeCount <= 1 -> 0
+            range <= TEXTURE_MAX_RANGE && repeatedRuns >= 2 && edgeCount >= 4 -> 2
+            // A lone edge or a small number of transitions receives only the
+            // restrained moderate-detail response, never the full detail boost.
+            edgeCount in 2..8 -> 1
+            // Dense irregular transitions are more likely noise/compression
+            // grain than recoverable structure. Keep sharpening conservative.
+            else -> 0
+        }
+    }
+
+    private fun repeatedTextureRun(first: Float, middle: Float, last: Float): Boolean =
+        abs(first - last) <= TEXTURE_REPEAT_TOLERANCE &&
+            abs(first - middle) >= TEXTURE_EDGE_THRESHOLD &&
+            abs(middle - last) >= TEXTURE_EDGE_THRESHOLD
+
+    private const val TEXTURE_EDGE_THRESHOLD = 8f
+    private const val TEXTURE_REPEAT_TOLERANCE = 7f
+    private const val TEXTURE_MIN_RANGE = 6f
+    private const val TEXTURE_MAX_RANGE = 220f
+
+    /**
      * Returns the conservative colour cue for one pixel using the same thresholds
      * as processingProfile(). This is used only for local agreement checks and
      * avoids allocating objects in the full-resolution render path.

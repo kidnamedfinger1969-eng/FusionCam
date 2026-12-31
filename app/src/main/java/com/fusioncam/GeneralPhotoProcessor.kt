@@ -198,7 +198,11 @@ internal object GeneralPhotoProcessor {
             for (x in 0 until width) {
                 val left = current[max(0, x - 1)]
                 val right = current[min(width - 1, x + 1)]
-                output[x] = enhancePixel(current[x], left, right, previous[x], next[x])
+                output[x] = enhancePixel(
+                    current[x], left, right, previous[x], next[x],
+                    previous[max(0, x - 1)], previous[min(width - 1, x + 1)],
+                    next[max(0, x - 1)], next[min(width - 1, x + 1)]
+                )
             }
             bitmap.setPixels(output, 0, width, 0, y, width, 1)
 
@@ -220,15 +224,26 @@ internal object GeneralPhotoProcessor {
         left: Int,
         right: Int,
         above: Int,
-        below: Int
-    ): Int = enhancePixel(center, left, right, above, below)
+        below: Int,
+        upperLeft: Int = above,
+        upperRight: Int = above,
+        lowerLeft: Int = below,
+        lowerRight: Int = below
+    ): Int = enhancePixel(
+        center, left, right, above, below,
+        upperLeft, upperRight, lowerLeft, lowerRight
+    )
 
     private fun enhancePixel(
         center: Int,
         left: Int,
         right: Int,
         above: Int,
-        below: Int
+        below: Int,
+        upperLeft: Int = above,
+        upperRight: Int = above,
+        lowerLeft: Int = below,
+        lowerRight: Int = below
     ): Int {
         val red = (center ushr 16) and 0xff
         val green = (center ushr 8) and 0xff
@@ -269,7 +284,10 @@ internal object GeneralPhotoProcessor {
             similarCount++
         }
 
-        val profile = ColorRegionAnalyzer.processingProfile(center, left, right, above, below)
+        val profile = ColorRegionAnalyzer.processingProfile(
+            center, left, right, above, below,
+            upperLeft, upperRight, lowerLeft, lowerRight
+        )
         val region = profile and 0x3
         val texture = (profile ushr 2) and 0x3
         val regionConfidence = ((profile ushr 4) and 0xf) / 15f
