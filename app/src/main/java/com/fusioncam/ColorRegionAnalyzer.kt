@@ -156,12 +156,13 @@ internal object ColorRegionAnalyzer {
         val sumSquares = centerY * centerY + leftY * leftY + rightY * rightY +
             aboveY * aboveY + belowY * belowY
         val variance = (sumSquares / 5f - mean * mean).coerceAtLeast(0f)
-        val stdDev = sqrt(variance)
+        // Compare variance against squared thresholds to avoid a square root
+        // for every pixel in a multi-megapixel image.
         val edge = (abs(leftY - centerY) + abs(rightY - centerY) +
             abs(aboveY - centerY) + abs(belowY - centerY)) * 0.25f
         val texture = when {
-            stdDev < 5.5f && edge < 7f -> 0
-            stdDev < 19f && edge < 24f -> 1
+            variance < 30.25f && edge < 7f -> 0
+            variance < 361f && edge < 24f -> 1
             else -> 2
         }
         return region or (texture shl 2)
