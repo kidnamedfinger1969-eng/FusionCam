@@ -214,38 +214,17 @@ internal object ColorRegionAnalyzer {
         val red = channel(pixel, 16)
         val green = channel(pixel, 8)
         val blue = channel(pixel, 0)
-        val cb = 128f - 0.168736f * red - 0.331264f * green + 0.5f * blue
-        val cr = 128f + 0.5f * red - 0.418688f * green - 0.081312f * blue
 
-        val skinCb = rangeConfidence(cb, 78f, 132f)
-        val skinCr = rangeConfidence(cr, 132f, 182f)
-        val skinHueOrder = if (red >= green && green >= blue - 2 && cr >= 132f) 1f else 0f
-        val skin = (skinCb * skinCr * skinHueOrder).coerceIn(0f, 1f)
-        val vegetation = if (green >= 38)
-            ((green - maxOf(red, blue)).toFloat() / 72f).coerceIn(0f, 1f) else 0f
-        val sky = if (blue >= 65 && green >= 65)
-            ((blue - maxOf(red, green)).toFloat() / 76f).coerceIn(0f, 1f) else 0f
-
-        var best = skin
-        var region = 1
-        var second = 0f
-        if (vegetation > best) {
-            second = best
-            best = vegetation
-            region = 2
-        } else {
-            second = maxOf(second, vegetation)
+        // The centre pixel already passed the full chroma-confidence test.
+        // Neighbours use cheap channel-order cues only: this keeps the extra
+        // boundary check light enough for the per-pixel JPEG/HDR render loops.
+        return when {
+            red >= green && green >= blue - 2 -> 1
+            green >= 38 && green > red && green > blue -> 2
+            blue >= 65 && green >= 65 && blue > red && blue > green -> 3
+            else -> 0
         }
-        if (sky > best) {
-            second = best
-            best = sky
-            region = 3
-        } else {
-            second = maxOf(second, sky)
-        }
-        return if ((best - second * 0.45f) >= MIN_CONFIDENCE) region else 0
     }
-
     private fun regionCode(region: Region): Int = when (region) {
         Region.SKIN_LIKE -> 1
         Region.VEGETATION_LIKE -> 2
