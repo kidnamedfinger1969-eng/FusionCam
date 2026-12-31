@@ -105,6 +105,27 @@ internal object AdaptivePhotoRegionClassifier {
     internal fun isFoliageLikeForTest(pixel: Int): Boolean = isFoliageLike(pixel)
     internal fun isSkyLikeForTest(pixel: Int): Boolean = isSkyLike(pixel)
 
+    /**
+     * Refines colour-based block labels at the output pixel. A 16x16 block can
+     * contain mixed subjects, so its majority vote must not make a background
+     * pixel inherit skin/landscape treatment. Texture is intentionally kept as
+     * a block cue because real fine detail can have locally flat pixels.
+     *
+     * This inexpensive final gate only removes labels; it never invents one.
+     */
+    fun refineMaskForPixel(pixel: Int, blockMask: Int): Int {
+        var refined = blockMask
+        if ((refined and SKIN) != 0 && !isSkinLike(pixel)) {
+            refined = refined and SKIN.inv()
+        }
+        if ((refined and LANDSCAPE) != 0 &&
+            !isFoliageLike(pixel) && !isSkyLike(pixel)
+        ) {
+            refined = refined and LANDSCAPE.inv()
+        }
+        return refined
+    }
+
     private fun countSkin(pixel: Int): Int = if (isSkinLike(pixel)) 1 else 0
     private fun countFoliage(pixel: Int): Int = if (isFoliageLike(pixel)) 1 else 0
     private fun countSky(pixel: Int): Int = if (isSkyLike(pixel)) 1 else 0

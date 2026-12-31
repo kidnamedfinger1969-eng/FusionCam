@@ -197,4 +197,27 @@ class FusionHdrMathTest {
             0f
         )
     }
+
+    @Test
+    fun blockSkinOrLandscapeVoteDoesNotChangeNeutralHdrPixels() {
+        val centre = 0xff808080.toInt()
+        val under = 0xff707070.toInt()
+        val over = 0xff909090.toInt()
+        val general = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f
+        )
+
+        val skinLabelled = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f,
+            AdaptivePhotoRegionClassifier.SKIN
+        )
+        val landscapeLabelled = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f,
+            AdaptivePhotoRegionClassifier.LANDSCAPE
+        )
+
+        assertEquals(general, skinLabelled)
+        assertEquals(general, landscapeLabelled)
+    }
+
 }

@@ -520,7 +520,7 @@ internal object GeneralPhotoProcessor {
         val blue = center and 0xff
         val centerY = luminance(red, green, blue)
         val regionMask = if (regionMaskOverride >= 0) {
-            regionMaskOverride
+            AdaptivePhotoRegionClassifier.refineMaskForPixel(center, regionMaskOverride)
         } else {
             AdaptivePhotoRegionClassifier.classify(
                 center, left, right, above, below,

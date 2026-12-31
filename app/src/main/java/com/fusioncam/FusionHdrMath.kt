@@ -141,8 +141,10 @@ internal object FusionHdrMath {
         // Preserve extra centre-frame detail in skin/texture regions only when
         // the centre exposure is already safe. Dark or clipped pixels retain
         // the full alternate-exposure contribution needed for HDR recovery.
+        val pixelRegionMask =
+            AdaptivePhotoRegionClassifier.refineMaskForPixel(centre, regionMask)
         val regionalWeight = regionalAlternateExposureWeight(
-            centre, centreY, centreWeight, regionMask
+            centre, centreY, centreWeight, pixelRegionMask
         )
         underWeight *= regionalWeight
         overWeight *= regionalWeight

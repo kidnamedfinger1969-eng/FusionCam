@@ -307,4 +307,20 @@ class GeneralPhotoProcessorTest {
         assertTrue("Skin texture should remain gentler than texture-only sharpening.", skinWithTexture < textureOnly)
     }
 
+
+    @Test
+    fun blockSkinVoteDoesNotApplySkinFinishingToNeutralPixels() {
+        val neutral = 0xff777777.toInt()
+        fun render(mask: Int): Int = GeneralPhotoProcessor.enhancePixelForTest(
+            center = neutral,
+            left = neutral,
+            right = neutral,
+            above = neutral,
+            below = neutral,
+            regionMaskOverride = mask
+        )
+
+        assertEquals(render(0), render(AdaptivePhotoRegionClassifier.SKIN))
+    }
+
 }

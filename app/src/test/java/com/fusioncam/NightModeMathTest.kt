@@ -308,4 +308,28 @@ class NightModeMathTest {
             )
         )
     }
+
+    @Test
+    fun blockSkinOrLandscapeVoteDoesNotReduceDenoisingForNeutralPixels() {
+        val samples = intArrayOf(
+            0xff808080.toInt(),
+            0xff858585.toInt(),
+            0xff878787.toInt(),
+            0xff848484.toInt(),
+            0xff868686.toInt()
+        )
+        val general = NightModeMath.fuseAlignedPixel(samples, sampleCount = 5)
+        val skinLabelled = NightModeMath.fuseAlignedPixel(
+            samples, sampleCount = 5,
+            regionMask = AdaptivePhotoRegionClassifier.SKIN
+        )
+        val landscapeLabelled = NightModeMath.fuseAlignedPixel(
+            samples, sampleCount = 5,
+            regionMask = AdaptivePhotoRegionClassifier.LANDSCAPE
+        )
+
+        assertEquals(general, skinLabelled)
+        assertEquals(general, landscapeLabelled)
+    }
+
 }

@@ -87,6 +87,8 @@ internal object NightModeMath {
             (localMotionConfidence != null && localMotionConfidence.size < sampleCount)
         ) return reference
 
+        val pixelRegionMask =
+            AdaptivePhotoRegionClassifier.refineMaskForPixel(reference, regionMask)
         var acceptedCount = 1
         var totalWeight = 1f
         var redSum = SRGB_TO_LINEAR[component(reference, 16)]
@@ -101,7 +103,7 @@ internal object NightModeMath {
             } ?: 1f
             val motionConfidence = localMotionConfidence?.get(index) ?: 1f
             if (!motionConfidence.isFinite() || motionConfidence < MIN_SPATIAL_CONFIDENCE_WEIGHT) continue
-            val regionConfidence = regionTemporalConfidenceWeight(regionMask)
+            val regionConfidence = regionTemporalConfidenceWeight(pixelRegionMask)
             val confidence = temporalConfidence * spatialConfidence *
                 motionConfidence * regionConfidence
             if (!confidence.isFinite() || confidence < MIN_SPATIAL_CONFIDENCE_WEIGHT) continue

@@ -1,5 +1,6 @@
 package com.fusioncam
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -301,4 +302,36 @@ class AdaptivePhotoRegionClassifierTest {
             pixels[4], pixels[3], pixels[5], pixels[1], pixels[7],
             pixels[0], pixels[2], pixels[6], pixels[8]
         )
+
+    @Test
+    fun blockColourLabelsAreRefinedAgainstEachOutputPixel() {
+        val allLabels = AdaptivePhotoRegionClassifier.SKIN or
+            AdaptivePhotoRegionClassifier.LANDSCAPE or
+            AdaptivePhotoRegionClassifier.FINE_TEXTURE
+
+        val neutral = 0xff808080.toInt()
+        assertEquals(
+            AdaptivePhotoRegionClassifier.FINE_TEXTURE,
+            AdaptivePhotoRegionClassifier.refineMaskForPixel(neutral, allLabels)
+        )
+
+        val skin = 0xffc68669.toInt()
+        assertEquals(
+            AdaptivePhotoRegionClassifier.SKIN or AdaptivePhotoRegionClassifier.FINE_TEXTURE,
+            AdaptivePhotoRegionClassifier.refineMaskForPixel(skin, allLabels)
+        )
+
+        val foliage = 0xff4d8d3c.toInt()
+        assertEquals(
+            AdaptivePhotoRegionClassifier.LANDSCAPE or AdaptivePhotoRegionClassifier.FINE_TEXTURE,
+            AdaptivePhotoRegionClassifier.refineMaskForPixel(foliage, allLabels)
+        )
+
+        val sky = 0xff6598d0.toInt()
+        assertEquals(
+            AdaptivePhotoRegionClassifier.LANDSCAPE or AdaptivePhotoRegionClassifier.FINE_TEXTURE,
+            AdaptivePhotoRegionClassifier.refineMaskForPixel(sky, allLabels)
+        )
+    }
+
 }
