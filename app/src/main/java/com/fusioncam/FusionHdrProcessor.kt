@@ -231,11 +231,15 @@ internal object FusionHdrProcessor {
         val underRow = IntArray(width)
         val overRow = IntArray(width)
         val outputRow = IntArray(width)
+        val centreAboveRow = IntArray(width)
+        val centreBelowRow = IntArray(width)
 
         var tileTop = 0
         while (tileTop < height) {
             val tileBottom = min(height, tileTop + TILE_HEIGHT)
-            val centreTile = decodeRegion(centreDecoder, tileTop, tileBottom)
+            val centreDecodeTop = (tileTop - 1).coerceAtLeast(0)
+            val centreDecodeBottom = (tileBottom + 1).coerceAtMost(height)
+            val centreTile = decodeRegion(centreDecoder, centreDecodeTop, centreDecodeBottom)
                 ?: throw IllegalStateException("Could not decode centre exposure region.")
             val underTop = (tileTop + underShift.y).coerceAtLeast(0)
             val underBottom = (tileBottom + underShift.y).coerceAtMost(height)
@@ -245,8 +249,18 @@ internal object FusionHdrProcessor {
             val overTile = if (overBottom > overTop) decodeRegion(overDecoder, overTop, overBottom) else null
             try {
                 for (y in tileTop until tileBottom) {
-                    val centreLocalY = y - tileTop
+                    val centreLocalY = y - centreDecodeTop
                     centreTile.getPixels(centreRow, 0, width, 0, centreLocalY, width, 1)
+                    if (y > 0) {
+                        centreTile.getPixels(centreAboveRow, 0, width, 0, centreLocalY - 1, width, 1)
+                    } else {
+                        centreRow.copyInto(centreAboveRow)
+                    }
+                    if (y + 1 < height) {
+                        centreTile.getPixels(centreBelowRow, 0, width, 0, centreLocalY + 1, width, 1)
+                    } else {
+                        centreRow.copyInto(centreBelowRow)
+                    }
                     val underSourceY = y + underShift.y
                     val overSourceY = y + overShift.y
                     val underValidY = underTile != null && underSourceY in 0 until height
@@ -266,7 +280,13 @@ internal object FusionHdrProcessor {
                         ) {
                             FusionHdrMath.fusePixelWithNormalization(
                                 centreRow[x], underRow[underX], overRow[overX],
-                                underNormalization, overNormalization
+                                underNormalization, overNormalization,
+                                ColorRegionAnalyzer.processingProfile(
+                                    centreRow[x],
+                                    centreRow[(x - 1).coerceAtLeast(0)],
+                                    centreRow[(x + 1).coerceAtMost(width - 1)],
+                                    centreAboveRow[x], centreBelowRow[x]
+                                )
                             )
                         } else centreRow[x]
                     }
