@@ -173,10 +173,10 @@ internal object ColorRegionAnalyzer {
         // Confidence fades with local agreement so boundaries remain conservative.
         if (region != 0) {
             var matchingNeighbours = 0
-            if (classifyRegionCode(left) == region) matchingNeighbours++
-            if (classifyRegionCode(right) == region) matchingNeighbours++
-            if (classifyRegionCode(above) == region) matchingNeighbours++
-            if (classifyRegionCode(below) == region) matchingNeighbours++
+            if (supportsRegionNeighbour(left, region, cb, cr)) matchingNeighbours++
+            if (supportsRegionNeighbour(right, region, cb, cr)) matchingNeighbours++
+            if (supportsRegionNeighbour(above, region, cb, cr)) matchingNeighbours++
+            if (supportsRegionNeighbour(below, region, cb, cr)) matchingNeighbours++
             if (matchingNeighbours < MIN_REGION_NEIGHBOUR_AGREEMENT) {
                 region = 0
                 confidence = 0f
@@ -435,12 +435,39 @@ internal object ColorRegionAnalyzer {
     private const val TEXTURE_MAX_RANGE = 220f
     private const val CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED = 144f
     private const val CHROMA_TEXTURE_REPEAT_TOLERANCE_SQUARED = 64f
+    private const val SKIN_NEIGHBOUR_CHROMA_DISTANCE_SQUARED = 34f * 34f
+    private const val VEGETATION_NEIGHBOUR_CHROMA_DISTANCE_SQUARED = 42f * 42f
+    private const val SKY_NEIGHBOUR_CHROMA_DISTANCE_SQUARED = 38f * 38f
 
     /**
      * Returns the conservative colour cue for one pixel using the same thresholds
      * as processingProfile(). This is used only for local agreement checks and
      * avoids allocating objects in the full-resolution render path.
      */
+    /**
+     * Neighbour agreement also checks chroma continuity against the centre.
+     * This avoids letting an unrelated warm/green/blue pixel strengthen a
+     * region mask merely because its RGB channel order looks similar.
+     */
+    private fun supportsRegionNeighbour(
+        pixel: Int,
+        expectedRegion: Int,
+        centerCb: Float,
+        centerCr: Float
+    ): Boolean {
+        if (classifyRegionCode(pixel) != expectedRegion) return false
+        val neighbourCb = chromaCb(pixel)
+        val neighbourCr = chromaCr(pixel)
+        val maxDistanceSquared = when (expectedRegion) {
+            1 -> SKIN_NEIGHBOUR_CHROMA_DISTANCE_SQUARED
+            2 -> VEGETATION_NEIGHBOUR_CHROMA_DISTANCE_SQUARED
+            3 -> SKY_NEIGHBOUR_CHROMA_DISTANCE_SQUARED
+            else -> return false
+        }
+        return chromaDistanceSquared(centerCb, centerCr, neighbourCb, neighbourCr) <=
+            maxDistanceSquared
+    }
+
     private fun classifyRegionCode(pixel: Int): Int {
         val red = channel(pixel, 16)
         val green = channel(pixel, 8)
