@@ -98,7 +98,8 @@ internal object FusionHdrMath {
         under: Int,
         over: Int,
         underNormalization: Float,
-        overNormalization: Float
+        overNormalization: Float,
+        regionProfile: Int = 0
     ): Int {
         val centreY = luminance(centre)
         val underY = luminance(under)
@@ -122,13 +123,35 @@ internal object FusionHdrMath {
         val red = weightedComponent(centre, under, over, 16, centreWeight, underWeight, overWeight, total)
         val green = weightedComponent(centre, under, over, 8, centreWeight, underWeight, overWeight, total)
         val blue = weightedComponent(centre, under, over, 0, centreWeight, underWeight, overWeight, total)
+        val region = regionProfile and 0x3
+        val regionConfidence = ((regionProfile ushr 4) and 0xf) / 15f
+        // Stabilize skin-like colour across exposure brackets without flattening
+        // fused luminance. Uncertain/other regions retain the original fusion.
+        if (region == 1 && regionConfidence > 0f) {
+            val blend = regionConfidence * 0.18f
+            val fusedY = red * 0.2126f + green * 0.7152f + blue * 0.0722f
+            val centreRed = component(centre, 16)
+            val centreGreen = component(centre, 8)
+            val centreBlue = component(centre, 0)
+            val centreY = centreRed * 0.2126f + centreGreen * 0.7152f + centreBlue * 0.0722f
+            val stableRed = (fusedY + (red - fusedY) * (1f - blend) +
+                (centreRed - centreY) * blend).roundToInt().coerceIn(0, 255)
+            val stableGreen = (fusedY + (green - fusedY) * (1f - blend) +
+                (centreGreen - centreY) * blend).roundToInt().coerceIn(0, 255)
+            val stableBlue = (fusedY + (blue - fusedY) * (1f - blend) +
+                (centreBlue - centreY) * blend).roundToInt().coerceIn(0, 255)
+            return (0xff shl 24) or (stableRed shl 16) or (stableGreen shl 8) or stableBlue
+        }
         return (0xff shl 24) or (red shl 16) or (green shl 8) or blue
     }
 
     internal fun fusePixelForTest(
         centre: Int, under: Int, over: Int,
-        underOffsetEv: Float = -1f, overOffsetEv: Float = 1f
-    ): Int = fusePixel(centre, under, over, underOffsetEv, overOffsetEv)
+        underOffsetEv: Float = -1f, overOffsetEv: Float = 1f,
+        regionProfile: Int = 0
+    ): Int = fusePixelWithNormalization(
+        centre, under, over, 2f.pow(-underOffsetEv), 2f.pow(-overOffsetEv), regionProfile
+    )
 
     private fun weightForLuma(value: Float): Float =
         WELL_EXPOSED_WEIGHT[(value * 255f).roundToInt().coerceIn(0, 255)]
