@@ -37,10 +37,10 @@ class NightModeMathTest {
         val reference = 0xffd2a587.toInt()
         val samples = intArrayOf(
             reference,
-            0xffd7aa8c.toInt(),
             0xffdcaf91.toInt(),
-            0xffd8ab8d.toInt(),
-            0xffd9ac8e.toInt()
+            0xffe2b597.toInt(),
+            0xffdeb193.toInt(),
+            0xffe0b395.toInt()
         )
         assertTrue(AdaptivePhotoRegionClassifier.isSkinLikeForTest(reference))
         assertTrue(
