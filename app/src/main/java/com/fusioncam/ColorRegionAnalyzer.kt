@@ -15,6 +15,7 @@ import kotlin.math.sqrt
  */
 internal object ColorRegionAnalyzer {
     private const val MIN_CONFIDENCE = 0.18f
+    private const val MIN_REGION_NEIGHBOUR_AGREEMENT = 2
 
     enum class Region {
         SKIN_LIKE,
@@ -72,8 +73,23 @@ internal object ColorRegionAnalyzer {
         ).sortedByDescending { it.second }
         val winner = candidates.first()
         val runnerUp = candidates.getOrNull(1)?.second ?: 0f
-        val confidence = (winner.second - runnerUp * 0.45f).coerceIn(0f, 1f)
-        val region = if (confidence >= MIN_CONFIDENCE) winner.first else Region.OTHER
+        var confidence = (winner.second - runnerUp * 0.45f).coerceIn(0f, 1f)
+        var region = if (confidence >= MIN_CONFIDENCE) winner.first else Region.OTHER
+
+        // A single warm/green/blue pixel is not enough to activate regional
+        // rendering. Require a simple majority of cross-neighbours to carry
+        // the same cue, then fade confidence near region edges.
+        if (region != Region.OTHER && neighbors.isNotEmpty()) {
+            val expectedCode = regionCode(region)
+            val matching = neighbors.count { classifyRegionCode(it) == expectedCode }
+            val required = (neighbors.size + 1) / 2
+            if (matching < required) {
+                region = Region.OTHER
+                confidence = 0f
+            } else {
+                confidence *= matching.toFloat() / neighbors.size
+            }
+        }
 
         val lumas = FloatArray(neighbors.size + 1)
         lumas[0] = luma(red, green, blue)
@@ -144,8 +160,25 @@ internal object ColorRegionAnalyzer {
         } else {
             second = maxOf(second, sky)
         }
-        val confidence = (best - second * 0.45f).coerceIn(0f, 1f)
+        var confidence = (best - second * 0.45f).coerceIn(0f, 1f)
         if (confidence < MIN_CONFIDENCE) region = 0
+
+        // Verify colour-region cues in the surrounding cross-neighbourhood.
+        // Confidence fades with local agreement so boundaries remain conservative.
+        if (region != 0) {
+            var matchingNeighbours = 0
+            if (classifyRegionCode(left) == region) matchingNeighbours++
+            if (classifyRegionCode(right) == region) matchingNeighbours++
+            if (classifyRegionCode(above) == region) matchingNeighbours++
+            if (classifyRegionCode(below) == region) matchingNeighbours++
+            if (matchingNeighbours < MIN_REGION_NEIGHBOUR_AGREEMENT) {
+                region = 0
+                confidence = 0f
+            } else {
+                confidence *= matchingNeighbours * 0.25f
+                if (confidence < MIN_CONFIDENCE) region = 0
+            }
+        }
 
         val centerY = luma(red, green, blue)
         val leftY = lumaOf(left)
@@ -170,6 +203,54 @@ internal object ColorRegionAnalyzer {
         // region-specific adjustments instead of creating hard mask boundaries.
         val confidenceCode = if (region == 0) 0 else (confidence * 15f).toInt().coerceIn(0, 15)
         return region or (texture shl 2) or (confidenceCode shl 4)
+    }
+
+    /**
+     * Returns the conservative colour cue for one pixel using the same thresholds
+     * as processingProfile(). This is used only for local agreement checks and
+     * avoids allocating objects in the full-resolution render path.
+     */
+    private fun classifyRegionCode(pixel: Int): Int {
+        val red = channel(pixel, 16)
+        val green = channel(pixel, 8)
+        val blue = channel(pixel, 0)
+        val cb = 128f - 0.168736f * red - 0.331264f * green + 0.5f * blue
+        val cr = 128f + 0.5f * red - 0.418688f * green - 0.081312f * blue
+
+        val skinCb = rangeConfidence(cb, 78f, 132f)
+        val skinCr = rangeConfidence(cr, 132f, 182f)
+        val skinHueOrder = if (red >= green && green >= blue - 2 && cr >= 132f) 1f else 0f
+        val skin = (skinCb * skinCr * skinHueOrder).coerceIn(0f, 1f)
+        val vegetation = if (green >= 38)
+            ((green - maxOf(red, blue)).toFloat() / 72f).coerceIn(0f, 1f) else 0f
+        val sky = if (blue >= 65 && green >= 65)
+            ((blue - maxOf(red, green)).toFloat() / 76f).coerceIn(0f, 1f) else 0f
+
+        var best = skin
+        var region = 1
+        var second = 0f
+        if (vegetation > best) {
+            second = best
+            best = vegetation
+            region = 2
+        } else {
+            second = maxOf(second, vegetation)
+        }
+        if (sky > best) {
+            second = best
+            best = sky
+            region = 3
+        } else {
+            second = maxOf(second, sky)
+        }
+        return if ((best - second * 0.45f) >= MIN_CONFIDENCE) region else 0
+    }
+
+    private fun regionCode(region: Region): Int = when (region) {
+        Region.SKIN_LIKE -> 1
+        Region.VEGETATION_LIKE -> 2
+        Region.SKY_LIKE -> 3
+        Region.OTHER -> 0
     }
 
     private fun rangeConfidence(value: Float, low: Float, high: Float): Float {

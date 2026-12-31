@@ -90,4 +90,34 @@ class ColorRegionAnalyzerTest {
         assertEquals(0, (grayProfile ushr 4) and 0xf)
     }
 
+    @Test
+    fun isolatedSkinColourDoesNotActivateSkinProcessing() {
+        val skin = 0xffc98968.toInt()
+        val gray = 0xff888888.toInt()
+        val profile = ColorRegionAnalyzer.processingProfile(skin, gray, gray, gray, gray)
+        assertEquals(0, profile and 0x3)
+        assertEquals(0, (profile ushr 4) and 0xf)
+    }
+
+    @Test
+    fun isolatedVegetationAndSkyColoursDoNotActivateLandscapeProcessing() {
+        val gray = 0xff888888.toInt()
+        val green = 0xff397b35.toInt()
+        val blue = 0xff579bdc.toInt()
+        val greenProfile = ColorRegionAnalyzer.processingProfile(green, gray, gray, gray, gray)
+        val blueProfile = ColorRegionAnalyzer.processingProfile(blue, gray, gray, gray, gray)
+        assertEquals(0, greenProfile and 0x3)
+        assertEquals(0, blueProfile and 0x3)
+    }
+
+    @Test
+    fun regionalConfidenceIsLowerAtAColourBoundaryThanInsideAConsistentRegion() {
+        val skin = 0xffc98968.toInt()
+        val gray = 0xff888888.toInt()
+        val coherent = ColorRegionAnalyzer.processingProfile(skin, skin, skin, skin, skin)
+        val boundary = ColorRegionAnalyzer.processingProfile(skin, skin, gray, skin, gray)
+        assertEquals(1, coherent and 0x3)
+        assertEquals(1, boundary and 0x3)
+        assertTrue(((boundary ushr 4) and 0xf) < ((coherent ushr 4) and 0xf))
+    }
 }
