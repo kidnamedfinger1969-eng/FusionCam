@@ -98,6 +98,75 @@ internal object ColorRegionAnalyzer {
         return Reading(region, confidence, texture, stdDev, edgeStrength)
     }
 
+
+    /**
+     * Allocation-free profile for the row-streamed JPEG renderer.
+     * Low confidence falls back to neutral processing. Packed result:
+     * low two bits = region (0 other, 1 skin, 2 vegetation, 3 sky);
+     * next two bits = texture (0 smooth, 1 moderate, 2 detailed).
+     */
+    internal fun processingProfile(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
+        below: Int
+    ): Int {
+        val red = channel(center, 16)
+        val green = channel(center, 8)
+        val blue = channel(center, 0)
+        val cb = 128f - 0.168736f * red - 0.331264f * green + 0.5f * blue
+        val cr = 128f + 0.5f * red - 0.418688f * green - 0.081312f * blue
+        val skinCb = rangeConfidence(cb, 78f, 132f)
+        val skinCr = rangeConfidence(cr, 132f, 182f)
+        val skinHueOrder = if (red >= green && green >= blue - 2) 1f else 0.35f
+        val skin = (skinCb * skinCr * skinHueOrder).coerceIn(0f, 1f)
+        val vegetation = if (green >= 38)
+            ((green - maxOf(red, blue)).toFloat() / 72f).coerceIn(0f, 1f) else 0f
+        val sky = if (blue >= 65 && green >= 65)
+            ((blue - maxOf(red, green)).toFloat() / 76f).coerceIn(0f, 1f) else 0f
+
+        var best = skin
+        var region = 1
+        var second = 0f
+        if (vegetation > best) {
+            second = best
+            best = vegetation
+            region = 2
+        } else {
+            second = maxOf(second, vegetation)
+        }
+        if (sky > best) {
+            second = best
+            best = sky
+            region = 3
+        } else {
+            second = maxOf(second, sky)
+        }
+        val confidence = (best - second * 0.45f).coerceIn(0f, 1f)
+        if (confidence < MIN_CONFIDENCE) region = 0
+
+        val centerY = luma(red, green, blue)
+        val leftY = lumaOf(left)
+        val rightY = lumaOf(right)
+        val aboveY = lumaOf(above)
+        val belowY = lumaOf(below)
+        val sum = centerY + leftY + rightY + aboveY + belowY
+        val mean = sum / 5f
+        val sumSquares = centerY * centerY + leftY * leftY + rightY * rightY +
+            aboveY * aboveY + belowY * belowY
+        val variance = (sumSquares / 5f - mean * mean).coerceAtLeast(0f)
+        val stdDev = sqrt(variance)
+        val edge = (abs(leftY - centerY) + abs(rightY - centerY) +
+            abs(aboveY - centerY) + abs(belowY - centerY)) * 0.25f
+        val texture = when {
+            stdDev < 5.5f && edge < 7f -> 0
+            stdDev < 19f && edge < 24f -> 1
+            else -> 2
+        }
+        return region or (texture shl 2)
+    }
+
     private fun rangeConfidence(value: Float, low: Float, high: Float): Float {
         if (value < low - 12f || value > high + 12f) return 0f
         return when {
