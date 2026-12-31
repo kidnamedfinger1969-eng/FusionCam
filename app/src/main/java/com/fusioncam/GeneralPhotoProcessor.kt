@@ -334,10 +334,14 @@ internal object GeneralPhotoProcessor {
         above: Int,
         below: Int,
         regionMaskOverride: Int = -1,
-        flashCapture: Boolean = false
+        flashCapture: Boolean = false,
+        upperLeft: Int = above,
+        upperRight: Int = above,
+        lowerLeft: Int = below,
+        lowerRight: Int = below
     ): Int = enhancePixel(
         center, left, right, above, below,
-        above, above, below, below,
+        upperLeft, upperRight, lowerLeft, lowerRight,
         regionMaskOverride = regionMaskOverride,
         flashCapture = flashCapture
     )
@@ -581,8 +585,12 @@ internal object GeneralPhotoProcessor {
         var chromaRedSum = (red - centerY)
         var chromaGreenSum = (green - centerY)
         var chromaBlueSum = (blue - centerY)
-        var similarCount = 1
+        var similarWeight = 1f
 
+        val upperLeftY = luminanceOf(upperLeft)
+        val upperRightY = luminanceOf(upperRight)
+        val lowerLeftY = luminanceOf(lowerLeft)
+        val lowerRightY = luminanceOf(lowerRight)
         val leftY = luminanceOf(left)
         if (abs(leftY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
             isChromaNeighbourSimilar(center, centerY, left, leftY)
@@ -590,7 +598,7 @@ internal object GeneralPhotoProcessor {
             chromaRedSum += component(left, 16) - leftY
             chromaGreenSum += component(left, 8) - leftY
             chromaBlueSum += (left and 0xff) - leftY
-            similarCount++
+            similarWeight += 1f
         }
         val rightY = luminanceOf(right)
         if (abs(rightY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
@@ -599,7 +607,7 @@ internal object GeneralPhotoProcessor {
             chromaRedSum += component(right, 16) - rightY
             chromaGreenSum += component(right, 8) - rightY
             chromaBlueSum += (right and 0xff) - rightY
-            similarCount++
+            similarWeight += 1f
         }
         val aboveY = luminanceOf(above)
         if (abs(aboveY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
@@ -608,7 +616,7 @@ internal object GeneralPhotoProcessor {
             chromaRedSum += component(above, 16) - aboveY
             chromaGreenSum += component(above, 8) - aboveY
             chromaBlueSum += (above and 0xff) - aboveY
-            similarCount++
+            similarWeight += 1f
         }
         val belowY = luminanceOf(below)
         if (abs(belowY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
@@ -617,16 +625,53 @@ internal object GeneralPhotoProcessor {
             chromaRedSum += component(below, 16) - belowY
             chromaGreenSum += component(below, 8) - belowY
             chromaBlueSum += (below and 0xff) - belowY
-            similarCount++
+            similarWeight += 1f
+        }
+
+        // Diagonal neighbours carry less spatial weight than direct neighbours,
+        // but add useful evidence around diagonal colour transitions. The same
+        // joint luma/chroma gate prevents a similarly bright, differently
+        // coloured surface from bleeding into the centre pixel.
+        if (abs(upperLeftY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
+            isChromaNeighbourSimilar(center, centerY, upperLeft, upperLeftY)
+        ) {
+            chromaRedSum += (component(upperLeft, 16) - upperLeftY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            chromaGreenSum += (component(upperLeft, 8) - upperLeftY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            chromaBlueSum += ((upperLeft and 0xff) - upperLeftY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            similarWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+        }
+        if (abs(upperRightY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
+            isChromaNeighbourSimilar(center, centerY, upperRight, upperRightY)
+        ) {
+            chromaRedSum += (component(upperRight, 16) - upperRightY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            chromaGreenSum += (component(upperRight, 8) - upperRightY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            chromaBlueSum += ((upperRight and 0xff) - upperRightY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            similarWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+        }
+        if (abs(lowerLeftY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
+            isChromaNeighbourSimilar(center, centerY, lowerLeft, lowerLeftY)
+        ) {
+            chromaRedSum += (component(lowerLeft, 16) - lowerLeftY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            chromaGreenSum += (component(lowerLeft, 8) - lowerLeftY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            chromaBlueSum += ((lowerLeft and 0xff) - lowerLeftY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            similarWeight += DIAGONAL_NEIGHBOUR_WEIGHT
+        }
+        if (abs(lowerRightY - centerY) <= CHROMA_SIMILARITY_THRESHOLD &&
+            isChromaNeighbourSimilar(center, centerY, lowerRight, lowerRightY)
+        ) {
+            chromaRedSum += (component(lowerRight, 16) - lowerRightY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            chromaGreenSum += (component(lowerRight, 8) - lowerRightY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            chromaBlueSum += ((lowerRight and 0xff) - lowerRightY) * DIAGONAL_NEIGHBOUR_WEIGHT
+            similarWeight += DIAGONAL_NEIGHBOUR_WEIGHT
         }
 
         val blend = chromaBlend
         val chromaRed = (red - centerY) +
-            (chromaRedSum / similarCount - (red - centerY)) * blend
+            (chromaRedSum / similarWeight - (red - centerY)) * blend
         val chromaGreen = (green - centerY) +
-            (chromaGreenSum / similarCount - (green - centerY)) * blend
+            (chromaGreenSum / similarWeight - (green - centerY)) * blend
         val chromaBlue = (blue - centerY) +
-            (chromaBlueSum / similarCount - (blue - centerY)) * blend
+            (chromaBlueSum / similarWeight - (blue - centerY)) * blend
 
         // Denoise the luminance gently in locally consistent areas before
         // sharpening. Using the denoised value here avoids re-amplifying the
@@ -648,10 +693,6 @@ internal object GeneralPhotoProcessor {
         // Limit the requested unsharp-mask gain against the local 3x3 luma range.
         // This retains edge definition without allowing a large isolated halo
         // around a strong edge or amplification of tiny low-contrast fluctuations.
-        val upperLeftY = luminanceOf(upperLeft)
-        val upperRightY = luminanceOf(upperRight)
-        val lowerLeftY = luminanceOf(lowerLeft)
-        val lowerRightY = luminanceOf(lowerRight)
         val localMinimum = minOf(
             centerY, leftY, rightY, aboveY, belowY,
             upperLeftY, upperRightY, lowerLeftY, lowerRightY

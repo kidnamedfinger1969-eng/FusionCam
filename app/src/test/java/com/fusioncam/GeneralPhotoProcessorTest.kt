@@ -104,6 +104,34 @@ class GeneralPhotoProcessorTest {
     }
 
     @Test
+    fun diagonalChromaEdgesDoNotBleedAcrossSimilarBrightnessColours() {
+        val red = 0xffaa1e1e.toInt()
+        // Green is chosen to have almost the same luma as red, but a very
+        // different chroma signature.
+        val green = 0xff005400.toInt()
+        val redLuma = 170 * 0.2126f + 30 * 0.7152f + 30 * 0.0722f
+        val greenLuma = 84 * 0.7152f
+        assertTrue(kotlin.math.abs(redLuma - greenLuma) < 2f)
+
+        val cardinalOnly = GeneralPhotoProcessor.enhancePixelForTest(
+            center = red, left = red, right = red, above = red, below = red,
+            regionMaskOverride = 0,
+            upperLeft = red, upperRight = red, lowerLeft = red, lowerRight = red
+        )
+        val diagonalDifferentHue = GeneralPhotoProcessor.enhancePixelForTest(
+            center = red, left = red, right = red, above = red, below = red,
+            regionMaskOverride = 0,
+            upperLeft = green, upperRight = green, lowerLeft = green, lowerRight = green
+        )
+
+        assertEquals(
+            "Diagonal same-luma colour edges must be rejected by chroma denoising.",
+            cardinalOnly,
+            diagonalDifferentHue
+        )
+    }
+
+    @Test
     fun flashFiredSoftensBrightSkinHighlightsWithoutAffectingOrdinaryProcessing() {
         val skinHighlight = 0xfff5d0b0.toInt()
         fun luminance(pixel: Int): Float =
