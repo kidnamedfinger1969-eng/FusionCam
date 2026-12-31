@@ -77,3 +77,18 @@ Both reported cameras advertise white-balance modes AUTO, INCANDESCENT, FLUORESC
 Logical camera 0 reports a 4080x3060 pixel array and 5.54 mm focal length; logical camera 2 reports 4000x3000 and 1.74 mm. The report does not expose physical sensor IDs, so FusionCam must not claim that these logical IDs identify independently addressable physical sensors. Camera 0 remains the active preview selection in this report.
 
 These findings are specific to this firmware, API level, and reported logical cameras. Re-query Camera2 characteristics at runtime and validate every optional request against the active camera. No manual exposure or RAW/DNG capability should be inferred from numeric ranges or readback keys alone. Physical-device testing remains necessary after each implementation change.
+
+
+## Your specifically requested processing system
+
+This is a core product requirement, not an optional enhancement:
+
+- **Scene-aware image understanding:** the processing pipeline must distinguish **landscape and natural scenery, human skin tones, and fine textures** (including hair, fabric, foliage, and other detailed surfaces) instead of applying one global enhancement profile to every pixel.
+- **Region-specific processing:** use the scene/region classification to adapt denoising, sharpening, detail preservation, colour and tone treatment, and HDR/Night Mode fusion. Skin should remain natural and retain real texture; landscapes should preserve believable colour and highlight/shadow detail; fine textures must not be smeared or replaced with invented detail.
+- **Mixed-scene protection:** boundaries and mixed regions must be handled at pixel level where practical, so a block classified mostly as skin or landscape does not incorrectly apply that treatment to unrelated neighbouring pixels. Skin and texture cues may coexist.
+- **Natural photographic output:** avoid plastic or waxy skin, fake AI-generated detail, halos, ringing, crunchy sharpening, oversaturation, and excessive HDR. Prefer restrained, locally adaptive improvements that preserve the original scene.
+- **Apply consistently:** this scene-aware approach is intended for ordinary/Auto photos, multi-frame Fusion HDR, and Night Mode, with processing decisions validated for each pipeline rather than assumed to behave identically.
+- **Honest implementation status:** the current development branch contains a deterministic, offline heuristic classifier and regional processing hooks. It is not yet a trained semantic AI model and does not guarantee perfect recognition. Further work must improve classification, edge/mixed-region handling, reconstruction quality, and real-photo results through controlled tests on the target Galaxy A54.
+- **Offline requirement:** all analysis and processing must run locally on the phone. Do not add cloud processing, network dependencies, or an Android `INTERNET` permission.
+
+This requirement must remain in the project specification and be considered in future implementation, testing, progress reports, and release notes. Do not mark the advanced processing system complete merely because the classifier or unit tests exist; assess the full pipeline and real captured-image quality separately.
