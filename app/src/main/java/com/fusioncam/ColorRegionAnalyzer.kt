@@ -261,8 +261,16 @@ internal object ColorRegionAnalyzer {
         val ll = lumaOf(lowerLeft)
         val lr = lumaOf(lowerRight)
 
-        val minimum = minOf(c, l, r, a, b, ul, ur, ll, lr)
-        val maximum = maxOf(c, l, r, a, b, ul, ur, ll, lr)
+        val minimum = minOf(
+            minOf(minOf(ul, a), ur),
+            minOf(minOf(l, c), r),
+            minOf(minOf(ll, b), lr)
+        )
+        val maximum = maxOf(
+            maxOf(maxOf(ul, a), ur),
+            maxOf(maxOf(l, c), r),
+            maxOf(maxOf(ll, b), lr)
+        )
         val range = maximum - minimum
 
         var edgeCount = 0
@@ -281,13 +289,13 @@ internal object ColorRegionAnalyzer {
         if (abs(r - lr) >= TEXTURE_EDGE_THRESHOLD) edgeCount++
 
         val repeatedRows =
-            repeatedTextureRun(ul, a, ur).toInt() +
-                repeatedTextureRun(l, c, r).toInt() +
-                repeatedTextureRun(ll, b, lr).toInt()
+            (if (repeatedTextureRun(ul, a, ur)) 1 else 0) +
+                (if (repeatedTextureRun(l, c, r)) 1 else 0) +
+                (if (repeatedTextureRun(ll, b, lr)) 1 else 0)
         val repeatedColumns =
-            repeatedTextureRun(ul, l, ll).toInt() +
-                repeatedTextureRun(a, c, b).toInt() +
-                repeatedTextureRun(ur, r, lr).toInt()
+            (if (repeatedTextureRun(ul, l, ll)) 1 else 0) +
+                (if (repeatedTextureRun(a, c, b)) 1 else 0) +
+                (if (repeatedTextureRun(ur, r, lr)) 1 else 0)
         val repeatedRuns = repeatedRows + repeatedColumns
 
         return when {
