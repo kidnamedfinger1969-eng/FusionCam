@@ -165,7 +165,10 @@ internal object ColorRegionAnalyzer {
             variance < 361f && edge < 24f -> 1
             else -> 2
         }
-        return region or (texture shl 2)
+        // Preserve a compact confidence value so the renderer can fade its
+        // region-specific adjustments instead of creating hard mask boundaries.
+        val confidenceCode = if (region == 0) 0 else (confidence * 15f).toInt().coerceIn(0, 15)
+        return region or (texture shl 2) or (confidenceCode shl 4)
     }
 
     private fun rangeConfidence(value: Float, low: Float, high: Float): Float {
