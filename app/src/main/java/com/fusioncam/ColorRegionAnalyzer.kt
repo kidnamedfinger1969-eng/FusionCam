@@ -54,7 +54,7 @@ internal object ColorRegionAnalyzer {
 
         val skinCb = rangeConfidence(cb, 78f, 132f)
         val skinCr = rangeConfidence(cr, 132f, 182f)
-        val skinHueOrder = if (red >= green && green >= blue - 2) 1f else 0.35f
+        val skinHueOrder = if (red >= green && green >= blue - 2 && cr >= 132f) 1f else 0f
         val skinConfidence = (skinCb * skinCr * skinHueOrder).coerceIn(0f, 1f)
 
         val greenDominance = ((green - maxOf(red, blue)).toFloat() / 72f)
