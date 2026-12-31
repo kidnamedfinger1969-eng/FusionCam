@@ -32,14 +32,25 @@ class NightModeMathTest {
 
     @Test
     fun nightFusionKeepsFineRegionCloserToReferenceThanGeneralRegion() {
-        val reference = 0xff808080.toInt()
+        // Use an actual skin-range reference: the per-pixel colour guard must
+        // reject the skin label on neutral or unrelated pixels.
+        val reference = 0xffd2a587.toInt()
         val samples = intArrayOf(
             reference,
-            0xff858585.toInt(),
-            0xff8a8a8a.toInt(),
-            0xff868686.toInt(),
-            0xff898989.toInt()
+            0xffd7aa8c.toInt(),
+            0xffdcaf91.toInt(),
+            0xffd8ab8d.toInt(),
+            0xffd9ac8e.toInt()
         )
+        assertTrue(AdaptivePhotoRegionClassifier.isSkinLikeForTest(reference))
+        assertTrue(
+            (AdaptivePhotoRegionClassifier.refineMaskForPixel(
+                reference,
+                AdaptivePhotoRegionClassifier.SKIN or
+                    AdaptivePhotoRegionClassifier.FINE_TEXTURE
+            ) and AdaptivePhotoRegionClassifier.SKIN) != 0
+        )
+
         val general = NightModeMath.fuseAlignedPixel(samples, sampleCount = 5)
         val skinTexture = NightModeMath.fuseAlignedPixel(
             samples,
@@ -47,9 +58,14 @@ class NightModeMathTest {
             regionMask = AdaptivePhotoRegionClassifier.SKIN or
                 AdaptivePhotoRegionClassifier.FINE_TEXTURE
         )
-        val generalLuma = (general ushr 16) and 0xff
-        val protectedLuma = (skinTexture ushr 16) and 0xff
-        val referenceLuma = (reference ushr 16) and 0xff
+        fun luminance(pixel: Int): Float =
+            ((pixel ushr 16 and 0xff) * 0.2126f +
+                (pixel ushr 8 and 0xff) * 0.7152f +
+                (pixel and 0xff) * 0.0722f)
+
+        val generalLuma = luminance(general)
+        val protectedLuma = luminance(skinTexture)
+        val referenceLuma = luminance(reference)
 
         assertTrue("General areas should benefit from temporal averaging.", generalLuma > referenceLuma)
         assertTrue("Skin/detail regions should retain more of the reference detail.", protectedLuma < generalLuma)
