@@ -48,4 +48,35 @@ class ColorRegionAnalyzerTest {
         assertEquals(ColorRegionAnalyzer.Texture.DETAILED, edges.texture)
         assertTrue(edges.edgeStrength > flat.edgeStrength)
     }
+
+    @Test
+    fun rendererProfileIdentifiesSkinAndReducesDetailAggression() {
+        val skin = 0xffc98968.toInt()
+        val profile = ColorRegionAnalyzer.processingProfile(skin, skin, skin, skin, skin)
+        assertEquals(1, profile and 0x3)
+        assertEquals(0, (profile ushr 2) and 0x3)
+    }
+
+    @Test
+    fun rendererProfileIdentifiesVegetationAndSky() {
+        val green = 0xff397b35.toInt()
+        val blue = 0xff579bdc.toInt()
+        assertEquals(2, ColorRegionAnalyzer.processingProfile(green, green, green, green, green) and 0x3)
+        assertEquals(3, ColorRegionAnalyzer.processingProfile(blue, blue, blue, blue, blue) and 0x3)
+    }
+
+    @Test
+    fun rendererProfileFallsBackToNeutralForGrayAndDetectsTexture() {
+        val gray = 0xff808080.toInt()
+        val flat = ColorRegionAnalyzer.processingProfile(gray, gray, gray, gray, gray)
+        assertEquals(0, flat and 0x3)
+        assertEquals(0, (flat ushr 2) and 0x3)
+
+        val detailed = ColorRegionAnalyzer.processingProfile(
+            gray, 0xff101010.toInt(), 0xfff0f0f0.toInt(),
+            0xff101010.toInt(), 0xfff0f0f0.toInt()
+        )
+        assertEquals(2, (detailed ushr 2) and 0x3)
+    }
+
 }
