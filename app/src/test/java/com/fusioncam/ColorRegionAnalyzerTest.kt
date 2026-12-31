@@ -79,4 +79,15 @@ class ColorRegionAnalyzerTest {
         assertEquals(2, (detailed ushr 2) and 0x3)
     }
 
+
+    @Test
+    fun rendererProfileCarriesConfidenceOnlyForRecognizedRegions() {
+        val skin = 0xffc98968.toInt()
+        val gray = 0xff808080.toInt()
+        val skinProfile = ColorRegionAnalyzer.processingProfile(skin, skin, skin, skin, skin)
+        val grayProfile = ColorRegionAnalyzer.processingProfile(gray, gray, gray, gray, gray)
+        assertTrue(((skinProfile ushr 4) and 0xf) > 0)
+        assertEquals(0, (grayProfile ushr 4) and 0xf)
+    }
+
 }
