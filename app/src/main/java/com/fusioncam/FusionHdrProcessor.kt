@@ -28,6 +28,7 @@ internal object FusionHdrProcessor {
     private const val ALIGNMENT_SEARCH_RADIUS = 7
     private const val ALIGNMENT_TARGET_LONG_EDGE = 1_000
     private const val TILE_HEIGHT = 96
+    private const val REGION_PROFILE_BLOCK_SIZE = 16
     private const val JPEG_QUALITY = 97
 
     private data class Shift(val x: Int, val y: Int)
@@ -228,35 +229,139 @@ internal object FusionHdrProcessor {
         val width = centreDecoder.width
         val height = centreDecoder.height
         val centreRow = IntArray(width)
+        val centreAboveRow = IntArray(width)
+        val centreBelowRow = IntArray(width)
         val underRow = IntArray(width)
+        val underAboveRow = IntArray(width)
+        val underBelowRow = IntArray(width)
         val overRow = IntArray(width)
+        val overAboveRow = IntArray(width)
+        val overBelowRow = IntArray(width)
         val outputRow = IntArray(width)
+        val profileAboveRow = IntArray(width)
+        val profileCentreRow = IntArray(width)
+        val profileBelowRow = IntArray(width)
+        val profileColumns = (width + REGION_PROFILE_BLOCK_SIZE - 1) /
+            REGION_PROFILE_BLOCK_SIZE
+        val regionProfileMasks = IntArray(profileColumns)
+        val profileSamplesForBlock = IntArray(profileColumns * 9)
 
         var tileTop = 0
         while (tileTop < height) {
             val tileBottom = min(height, tileTop + TILE_HEIGHT)
-            val centreTile = decodeRegion(centreDecoder, tileTop, tileBottom)
+            regionProfileMasks.fill(0)
+
+            // One-row halos let the pixel fuse compare local edges without
+            // allocating full-resolution source bitmaps or crossing tile seams.
+            val centreDecodeTop = (tileTop - 1).coerceAtLeast(0)
+            val centreDecodeBottom = (tileBottom + 1).coerceAtMost(height)
+            val centreTile = decodeRegion(centreDecoder, centreDecodeTop, centreDecodeBottom)
                 ?: throw IllegalStateException("Could not decode centre exposure region.")
-            val underTop = (tileTop + underShift.y).coerceAtLeast(0)
-            val underBottom = (tileBottom + underShift.y).coerceAtMost(height)
-            val overTop = (tileTop + overShift.y).coerceAtLeast(0)
-            val overBottom = (tileBottom + overShift.y).coerceAtMost(height)
-            val underTile = if (underBottom > underTop) decodeRegion(underDecoder, underTop, underBottom) else null
-            val overTile = if (overBottom > overTop) decodeRegion(overDecoder, overTop, overBottom) else null
+
+            val underDecodeTop = (tileTop + underShift.y - 1).coerceAtLeast(0)
+            val underDecodeBottom = (tileBottom + underShift.y + 1).coerceAtMost(height)
+            val overDecodeTop = (tileTop + overShift.y - 1).coerceAtLeast(0)
+            val overDecodeBottom = (tileBottom + overShift.y + 1).coerceAtMost(height)
+            val underTile = if (underDecodeBottom > underDecodeTop) {
+                decodeRegion(underDecoder, underDecodeTop, underDecodeBottom)
+            } else null
+            val overTile = if (overDecodeBottom > overDecodeTop) {
+                decodeRegion(overDecoder, overDecodeTop, overDecodeBottom)
+            } else null
+
             try {
                 for (y in tileTop until tileBottom) {
-                    val centreLocalY = y - tileTop
+                    val centreLocalY = y - centreDecodeTop
                     centreTile.getPixels(centreRow, 0, width, 0, centreLocalY, width, 1)
+                    centreTile.getPixels(
+                        centreAboveRow, 0, width, 0,
+                        (centreLocalY - 1).coerceAtLeast(0), width, 1
+                    )
+                    centreTile.getPixels(
+                        centreBelowRow, 0, width, 0,
+                        (centreLocalY + 1).coerceAtMost(centreTile.height - 1), width, 1
+                    )
+
+                    // Vote across nine local samples so a single centre point
+                    // cannot assign the regional treatment to the whole block.
+                    if (width >= 3 && height >= 3 && y % REGION_PROFILE_BLOCK_SIZE == 0) {
+                        val blockHeight = min(REGION_PROFILE_BLOCK_SIZE, height - y)
+                        for (sampleRow in 0..2) {
+                            val absoluteSampleY =
+                                AdaptivePhotoRegionClassifier.blockSampleCoordinate(
+                                    y, blockHeight, sampleRow
+                                ).coerceIn(1, height - 2)
+                            val sampleY = absoluteSampleY - centreDecodeTop
+                            centreTile.getPixels(
+                                profileAboveRow, 0, width, 0, sampleY - 1, width, 1
+                            )
+                            centreTile.getPixels(
+                                profileCentreRow, 0, width, 0, sampleY, width, 1
+                            )
+                            centreTile.getPixels(
+                                profileBelowRow, 0, width, 0, sampleY + 1, width, 1
+                            )
+                            for (column in 0 until profileColumns) {
+                                val blockLeft = column * REGION_PROFILE_BLOCK_SIZE
+                                val blockWidth = min(REGION_PROFILE_BLOCK_SIZE, width - blockLeft)
+                                for (sampleColumn in 0..2) {
+                                    val sampleX =
+                                        AdaptivePhotoRegionClassifier.blockSampleCoordinate(
+                                            blockLeft, blockWidth, sampleColumn
+                                        ).coerceIn(1, width - 2)
+                                    val sampleOffset = column * 9 + sampleRow * 3 + sampleColumn
+                                    profileSamplesForBlock[sampleOffset] =
+                                        AdaptivePhotoRegionClassifier.classify(
+                                            profileCentreRow[sampleX],
+                                            profileCentreRow[sampleX - 1],
+                                            profileCentreRow[sampleX + 1],
+                                            profileAboveRow[sampleX],
+                                            profileBelowRow[sampleX],
+                                            profileAboveRow[sampleX - 1],
+                                            profileAboveRow[sampleX + 1],
+                                            profileBelowRow[sampleX - 1],
+                                            profileBelowRow[sampleX + 1]
+                                        )
+                                }
+                            }
+                        }
+                        for (column in 0 until profileColumns) {
+                            regionProfileMasks[column] =
+                                AdaptivePhotoRegionClassifier.combineBlockSamples(
+                                    profileSamplesForBlock, column * 9, 9
+                                )
+                        }
+                    }
+
                     val underSourceY = y + underShift.y
                     val overSourceY = y + overShift.y
                     val underValidY = underTile != null && underSourceY in 0 until height
                     val overValidY = overTile != null && overSourceY in 0 until height
                     if (underValidY) {
-                        underTile!!.getPixels(underRow, 0, width, 0, underSourceY - underTop, width, 1)
+                        val localY = underSourceY - underDecodeTop
+                        underTile!!.getPixels(underRow, 0, width, 0, localY, width, 1)
+                        underTile.getPixels(
+                            underAboveRow, 0, width, 0,
+                            (underSourceY - 1).coerceAtLeast(0) - underDecodeTop, width, 1
+                        )
+                        underTile.getPixels(
+                            underBelowRow, 0, width, 0,
+                            (underSourceY + 1).coerceAtMost(height - 1) - underDecodeTop, width, 1
+                        )
                     }
                     if (overValidY) {
-                        overTile!!.getPixels(overRow, 0, width, 0, overSourceY - overTop, width, 1)
+                        val localY = overSourceY - overDecodeTop
+                        overTile!!.getPixels(overRow, 0, width, 0, localY, width, 1)
+                        overTile.getPixels(
+                            overAboveRow, 0, width, 0,
+                            (overSourceY - 1).coerceAtLeast(0) - overDecodeTop, width, 1
+                        )
+                        overTile.getPixels(
+                            overBelowRow, 0, width, 0,
+                            (overSourceY + 1).coerceAtMost(height - 1) - overDecodeTop, width, 1
+                        )
                     }
+
                     for (x in 0 until width) {
                         val underX = x + underShift.x
                         val overX = x + overShift.x
@@ -266,7 +371,21 @@ internal object FusionHdrProcessor {
                         ) {
                             FusionHdrMath.fusePixelWithNormalization(
                                 centreRow[x], underRow[underX], overRow[overX],
-                                underNormalization, overNormalization
+                                underNormalization, overNormalization,
+                                regionProfileMasks[(x / REGION_PROFILE_BLOCK_SIZE)
+                                    .coerceIn(0, regionProfileMasks.lastIndex)],
+                                centreLeft = centreRow[(x - 1).coerceAtLeast(0)],
+                                centreRight = centreRow[(x + 1).coerceAtMost(width - 1)],
+                                centreAbove = centreAboveRow[x],
+                                centreBelow = centreBelowRow[x],
+                                underLeft = underRow[(underX - 1).coerceAtLeast(0)],
+                                underRight = underRow[(underX + 1).coerceAtMost(width - 1)],
+                                underAbove = underAboveRow[underX],
+                                underBelow = underBelowRow[underX],
+                                overLeft = overRow[(overX - 1).coerceAtLeast(0)],
+                                overRight = overRow[(overX + 1).coerceAtMost(width - 1)],
+                                overAbove = overAboveRow[overX],
+                                overBelow = overBelowRow[overX]
                             )
                         } else centreRow[x]
                     }
