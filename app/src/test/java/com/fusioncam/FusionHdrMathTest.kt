@@ -100,8 +100,8 @@ class FusionHdrMathTest {
     @Test
     fun skinRegionConfidenceStabilizesChromaWithoutFlatteningFusedLuminance() {
         val centre = 0xffc08070.toInt()
-        val under = 0xffb97868.toInt()
-        val over = 0xffc98a7a.toInt()
+        val under = 0xffb48264.toInt()
+        val over = 0xffd27882.toInt()
         val ordinary = FusionHdrMath.fusePixelForTest(centre, under, over)
         val skinProfile = 1 or (15 shl 4)
         val skinAware = FusionHdrMath.fusePixelForTest(
