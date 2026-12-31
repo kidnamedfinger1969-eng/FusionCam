@@ -13,6 +13,11 @@ internal object FusionHdrMath {
     private const val GHOST_REJECTION_THRESHOLD = 0.32f
     private const val MIN_CHROMA_CHECK_LUMA = 0.025f
     private const val HDR_CHROMA_DISTANCE_THRESHOLD = 0.38f
+    // Local structure checks are only meaningful for distinct, reliable edges.
+    private const val HDR_SPATIAL_MIN_EDGE_ENERGY = 0.16f
+    private const val HDR_SPATIAL_MISMATCH_START = 0.22f
+    private const val HDR_SPATIAL_MISMATCH_END = 0.85f
+    private const val HDR_SPATIAL_MIN_WEIGHT = 0.08f
     private val SRGB_TO_LINEAR = FloatArray(256) { channel ->
         val value = channel / 255f
         if (value <= 0.04045f) {
@@ -128,7 +133,19 @@ internal object FusionHdrMath {
         over: Int,
         underNormalization: Float,
         overNormalization: Float,
-        regionMask: Int = 0
+        regionMask: Int = 0,
+        centreLeft: Int = centre,
+        centreRight: Int = centre,
+        centreAbove: Int = centre,
+        centreBelow: Int = centre,
+        underLeft: Int = under,
+        underRight: Int = under,
+        underAbove: Int = under,
+        underBelow: Int = under,
+        overLeft: Int = over,
+        overRight: Int = over,
+        overAbove: Int = over,
+        overBelow: Int = over
     ): Int {
         val centreY = luminance(centre)
         val underY = luminance(under)
@@ -148,6 +165,20 @@ internal object FusionHdrMath {
                     GHOST_REJECTION_THRESHOLD ||
                     !isChromaticallyCompatible(centre, over, overNormalization))
             ) overWeight *= 0.04f
+
+            // Compare local horizontal and vertical edge structure after exposure
+            // normalization. Strongly disagreeing alternate samples contribute less,
+            // while clipped/dark centres and unreliable flat neighbourhoods bypass it.
+            underWeight *= hdrSpatialAgreementWeight(
+                centre, under, underNormalization,
+                centreLeft, centreRight, centreAbove, centreBelow,
+                underLeft, underRight, underAbove, underBelow
+            )
+            overWeight *= hdrSpatialAgreementWeight(
+                centre, over, overNormalization,
+                centreLeft, centreRight, centreAbove, centreBelow,
+                overLeft, overRight, overAbove, overBelow
+            )
         }
 
         // Preserve extra centre-frame detail in skin/texture regions only when
@@ -277,6 +308,80 @@ internal object FusionHdrMath {
         val chromaDistance = chromaDistanceSum / reliableChannels
         return chromaDistance.isFinite() && chromaDistance <= HDR_CHROMA_DISTANCE_THRESHOLD
     }
+
+    /**
+     * Measures whether an alternate exposure preserves the centre frame's local
+     * edge direction and strength. Flat/noisy low-energy patches are not used as
+     * evidence; clipped and deep-shadow centres keep their HDR recovery path.
+     */
+    private fun hdrSpatialAgreementWeight(
+        reference: Int,
+        candidate: Int,
+        candidateNormalization: Float,
+        referenceLeft: Int,
+        referenceRight: Int,
+        referenceAbove: Int,
+        referenceBelow: Int,
+        candidateLeft: Int,
+        candidateRight: Int,
+        candidateAbove: Int,
+        candidateBelow: Int
+    ): Float {
+        if (!candidateNormalization.isFinite() || candidateNormalization <= 0f) {
+            return HDR_SPATIAL_MIN_WEIGHT
+        }
+        val referenceCentreLuma = linearLuminanceForPixel(reference)
+        val candidateCentreLuma =
+            linearLuminanceForPixel(candidate) * candidateNormalization
+        if (referenceCentreLuma !in 0.035f..0.94f ||
+            candidateCentreLuma !in 0.035f..0.94f
+        ) return 1f
+
+        val referenceLeftLuma = linearLuminanceForPixel(referenceLeft)
+        val referenceRightLuma = linearLuminanceForPixel(referenceRight)
+        val referenceAboveLuma = linearLuminanceForPixel(referenceAbove)
+        val referenceBelowLuma = linearLuminanceForPixel(referenceBelow)
+        val candidateLeftLuma = linearLuminanceForPixel(candidateLeft) * candidateNormalization
+        val candidateRightLuma = linearLuminanceForPixel(candidateRight) * candidateNormalization
+        val candidateAboveLuma = linearLuminanceForPixel(candidateAbove) * candidateNormalization
+        val candidateBelowLuma = linearLuminanceForPixel(candidateBelow) * candidateNormalization
+
+        // Saturated or nearly-black neighbours do not provide dependable gradients.
+        if (referenceLeftLuma !in 0.003f..0.98f ||
+            referenceRightLuma !in 0.003f..0.98f ||
+            referenceAboveLuma !in 0.003f..0.98f ||
+            referenceBelowLuma !in 0.003f..0.98f ||
+            candidateLeftLuma !in 0.003f..0.98f ||
+            candidateRightLuma !in 0.003f..0.98f ||
+            candidateAboveLuma !in 0.003f..0.98f ||
+            candidateBelowLuma !in 0.003f..0.98f
+        ) return 1f
+
+        val referenceHorizontal = referenceRightLuma - referenceLeftLuma
+        val referenceVertical = referenceBelowLuma - referenceAboveLuma
+        val candidateHorizontal = candidateRightLuma - candidateLeftLuma
+        val candidateVertical = candidateBelowLuma - candidateAboveLuma
+        val edgeEnergy = abs(referenceHorizontal) + abs(referenceVertical) +
+            abs(candidateHorizontal) + abs(candidateVertical)
+        if (edgeEnergy < HDR_SPATIAL_MIN_EDGE_ENERGY) return 1f
+
+        val disagreement = (
+            abs(referenceHorizontal - candidateHorizontal) +
+                abs(referenceVertical - candidateVertical)
+            ) / edgeEnergy.coerceAtLeast(HDR_SPATIAL_MIN_EDGE_ENERGY)
+        val rejection = (
+            (disagreement - HDR_SPATIAL_MISMATCH_START) /
+                (HDR_SPATIAL_MISMATCH_END - HDR_SPATIAL_MISMATCH_START)
+            ).coerceIn(0f, 1f)
+        return 1f - rejection * (1f - HDR_SPATIAL_MIN_WEIGHT)
+    }
+
+    private fun linearLuminanceForPixel(pixel: Int): Float =
+        linearLuminance(
+            SRGB_TO_LINEAR[component(pixel, 16)],
+            SRGB_TO_LINEAR[component(pixel, 8)],
+            SRGB_TO_LINEAR[component(pixel, 0)]
+        )
 
     private fun linearLuminance(red: Float, green: Float, blue: Float): Float =
         red * 0.2126f + green * 0.7152f + blue * 0.0722f

@@ -145,6 +145,135 @@ class FusionHdrMathTest {
         )
     }
 
+
+    @Test
+    fun hdrSpatialGuardDownweightsAlternateExposureWhenHorizontalOrVerticalEdgeMoves() {
+        val centre = 0xff808080.toInt()
+        val under = 0xff888888.toInt()
+        val over = centre
+        val flatUnder = 0xff888888.toInt()
+        val alignedOver = centre
+        val baseline = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f
+        )
+        val baselineChannel = (baseline ushr 16) and 0xff
+
+        fun guarded(
+            centreLeft: Int,
+            centreRight: Int,
+            centreAbove: Int,
+            centreBelow: Int
+        ): Int = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, alignedOver, 1f, 1f,
+            centreLeft = centreLeft,
+            centreRight = centreRight,
+            centreAbove = centreAbove,
+            centreBelow = centreBelow,
+            underLeft = flatUnder,
+            underRight = flatUnder,
+            underAbove = flatUnder,
+            underBelow = flatUnder,
+            overLeft = centreLeft,
+            overRight = centreRight,
+            overAbove = centreAbove,
+            overBelow = centreBelow
+        )
+
+        val horizontalMismatch = guarded(
+            0xff202020.toInt(), 0xffe0e0e0.toInt(), centre, centre
+        )
+        val verticalMismatch = guarded(
+            centre, centre, 0xff202020.toInt(), 0xffe0e0e0.toInt()
+        )
+        assertTrue(
+            "A shifted horizontal edge should reduce the mismatched under-frame contribution.",
+            ((horizontalMismatch ushr 16) and 0xff) < baselineChannel
+        )
+        assertTrue(
+            "A shifted vertical edge should reduce the mismatched under-frame contribution.",
+            ((verticalMismatch ushr 16) and 0xff) < baselineChannel
+        )
+    }
+
+    @Test
+    fun hdrSpatialGuardKeepsAlignedEdgesAndSkipsFlatNeighbourhoods() {
+        val centre = 0xff808080.toInt()
+        val under = 0xff888888.toInt()
+        val over = centre
+        val baseline = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f
+        )
+        val baselineChannel = (baseline ushr 16) and 0xff
+        val left = 0xff303030.toInt()
+        val right = 0xffd8d8d8.toInt()
+
+        val aligned = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f,
+            centreLeft = left,
+            centreRight = right,
+            centreAbove = centre,
+            centreBelow = centre,
+            underLeft = 0xff383838.toInt(),
+            underRight = 0xffe0e0e0.toInt(),
+            underAbove = under,
+            underBelow = under,
+            overLeft = left,
+            overRight = right,
+            overAbove = centre,
+            overBelow = centre
+        )
+        val flat = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f,
+            centreLeft = centre,
+            centreRight = centre,
+            centreAbove = centre,
+            centreBelow = centre,
+            underLeft = under,
+            underRight = under,
+            underAbove = under,
+            underBelow = under,
+            overLeft = over,
+            overRight = over,
+            overAbove = over,
+            overBelow = over
+        )
+        assertTrue(
+            "A consistently aligned edge should retain alternate-exposure averaging.",
+            ((aligned ushr 16) and 0xff) >= baselineChannel - 1
+        )
+        assertEquals("Flat regions should keep the normal multi-frame average.", baseline, flat)
+    }
+
+    @Test
+    fun hdrSpatialGuardDoesNotReduceClippedHighlightRecovery() {
+        val centre = 0xffffffff.toInt()
+        val under = 0xff909090.toInt()
+        val over = centre
+        val baseline = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f
+        )
+        val guarded = FusionHdrMath.fusePixelWithNormalization(
+            centre, under, over, 1f, 1f,
+            centreLeft = 0xff202020.toInt(),
+            centreRight = 0xffe0e0e0.toInt(),
+            centreAbove = 0xff202020.toInt(),
+            centreBelow = 0xffe0e0e0.toInt(),
+            underLeft = under,
+            underRight = under,
+            underAbove = under,
+            underBelow = under,
+            overLeft = over,
+            overRight = over,
+            overAbove = over,
+            overBelow = over
+        )
+        assertEquals(
+            "Clipped centre highlights must continue to accept alternate-frame detail.",
+            baseline,
+            guarded
+        )
+    }
+
     @Test
     fun hdrWeightedColourAverageUsesLinearLightInsteadOfSrgbMidpoint() {
         val black = 0xff000000.toInt()
