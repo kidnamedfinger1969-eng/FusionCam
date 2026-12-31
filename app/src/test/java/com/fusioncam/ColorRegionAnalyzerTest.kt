@@ -89,7 +89,7 @@ class ColorRegionAnalyzerTest {
     @Test
     fun fullProfileRecognisesRepeatedCheckerboardTexture() {
         val checker = IntArray(9) { index ->
-            if ((index + index / 3) % 2 == 0) 0xff303030.toInt()
+            if (((index / 3) + (index % 3)) % 2 == 0) 0xff303030.toInt()
             else 0xffd0d0d0.toInt()
         }
         assertEquals(2, (fullProfile(checker) ushr 2) and 0x3)
@@ -116,7 +116,7 @@ class ColorRegionAnalyzerTest {
             0xff1b1b1b.toInt(), 0xff3e3e3e.toInt(), 0xff4b4b4b.toInt(),
             0xff232323.toInt(), 0xff141414.toInt(), 0xff4f4f4f.toInt()
         )
-        assertTrue((fullProfile(noisy) ushr 2 and 0x3) != 2)
+        assertTrue(((fullProfile(noisy) ushr 2) and 0x3) != 2)
     }
 
     @Test
@@ -128,7 +128,7 @@ class ColorRegionAnalyzerTest {
             dark, light, light,
             dark, light, light
         )
-        assertTrue((fullProfile(singleEdge) ushr 2 and 0x3) != 2)
+        assertTrue(((fullProfile(singleEdge) ushr 2) and 0x3) != 2)
     }
 
     @Test
