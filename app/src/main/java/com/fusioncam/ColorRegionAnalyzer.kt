@@ -120,7 +120,7 @@ internal object ColorRegionAnalyzer {
         val cr = 128f + 0.5f * red - 0.418688f * green - 0.081312f * blue
         val skinCb = rangeConfidence(cb, 78f, 132f)
         val skinCr = rangeConfidence(cr, 132f, 182f)
-        val skinHueOrder = if (red >= green && green >= blue - 2) 1f else 0.35f
+        val skinHueOrder = if (red >= green && green >= blue - 2 && cr >= 132f) 1f else 0f
         val skin = (skinCb * skinCr * skinHueOrder).coerceIn(0f, 1f)
         val vegetation = if (green >= 38)
             ((green - maxOf(red, blue)).toFloat() / 72f).coerceIn(0f, 1f) else 0f
