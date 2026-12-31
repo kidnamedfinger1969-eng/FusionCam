@@ -6,7 +6,7 @@ FusionCam now has a deterministic, on-device regional cue classifier for three v
 - **Landscape-like regions:** coherent foliage-green or blue-sky neighbourhoods.
 - **Fine texture:** multi-directional local contrast with a coherence check to reduce false positives from random grain.
 
-Each 16×16 block is sampled on a 3×3 spatial lattice. Skin, landscape and texture cues are combined with independent majority votes, so one atypical sample cannot label the whole block; skin and texture can still coexist when both have broad support.
+Each 16×16 block is sampled on a 3×3 spatial lattice. Skin, landscape and texture cues are combined with independent majority votes, so one atypical sample cannot label the whole block; skin and texture can still coexist when both have broad support. Before colour-specific treatment is applied, the output pixel gets a final inexpensive skin/foliage/sky colour check. This prevents a mixed block's majority vote from making a background pixel inherit skin or landscape treatment. The fine-texture label remains block-based so individual smooth pixels inside hair, fabric, foliage and other repeated detail do not lose protection.
 
 These are lightweight image cues, not a trained semantic segmentation model. They can confuse skin with similarly coloured materials and sky with other blue surfaces. Unknown pixels remain general-purpose regions.
 
