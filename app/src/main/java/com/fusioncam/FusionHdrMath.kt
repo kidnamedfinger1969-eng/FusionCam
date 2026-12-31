@@ -239,59 +239,41 @@ internal object FusionHdrMath {
         val candidateLuma = linearLuminance(candidateRed, candidateGreen, candidateBlue)
         if (minOf(referenceLuma, candidateLuma) < MIN_CHROMA_CHECK_LUMA) return true
 
-        // A single clipped channel must not disable the entire colour check.
-        // Compare only channels that retain usable sensor values in both frames.
-        // At least two shared channels are required; with fewer, chroma is
-        // underdetermined and the existing luminance/motion guard remains safer.
-        var referenceReliableSum = 0f
-        var candidateReliableSum = 0f
+        // A clipped channel must not disable the entire colour check.
+        // Compare every channel that retains usable sensor values in both frames.
+        // Normalize each usable channel by full pixel luminance: this preserves
+        // useful colour evidence even when only one shared channel remains.
         var reliableChannels = 0
+        var chromaDistanceSum = 0f
 
         val referenceRedByte = component(reference, 16)
         val candidateRedByte = component(candidate, 16)
         if (referenceRedByte in 3..252 && candidateRedByte in 3..252) {
-            referenceReliableSum += referenceRed
-            candidateReliableSum += candidateRed
+            chromaDistanceSum += abs(
+                referenceRed / referenceLuma - candidateRed / candidateLuma
+            )
             reliableChannels++
         }
 
         val referenceGreenByte = component(reference, 8)
         val candidateGreenByte = component(candidate, 8)
         if (referenceGreenByte in 3..252 && candidateGreenByte in 3..252) {
-            referenceReliableSum += referenceGreen
-            candidateReliableSum += candidateGreen
+            chromaDistanceSum += abs(
+                referenceGreen / referenceLuma - candidateGreen / candidateLuma
+            )
             reliableChannels++
         }
 
         val referenceBlueByte = component(reference, 0)
         val candidateBlueByte = component(candidate, 0)
         if (referenceBlueByte in 3..252 && candidateBlueByte in 3..252) {
-            referenceReliableSum += referenceBlue
-            candidateReliableSum += candidateBlue
+            chromaDistanceSum += abs(
+                referenceBlue / referenceLuma - candidateBlue / candidateLuma
+            )
             reliableChannels++
         }
 
-        if (reliableChannels < 2 ||
-            referenceReliableSum < MIN_CHROMA_CHECK_LUMA ||
-            candidateReliableSum < MIN_CHROMA_CHECK_LUMA
-        ) return true
-
-        var chromaDistanceSum = 0f
-        if (referenceRedByte in 3..252 && candidateRedByte in 3..252) {
-            chromaDistanceSum += abs(
-                referenceRed / referenceReliableSum - candidateRed / candidateReliableSum
-            )
-        }
-        if (referenceGreenByte in 3..252 && candidateGreenByte in 3..252) {
-            chromaDistanceSum += abs(
-                referenceGreen / referenceReliableSum - candidateGreen / candidateReliableSum
-            )
-        }
-        if (referenceBlueByte in 3..252 && candidateBlueByte in 3..252) {
-            chromaDistanceSum += abs(
-                referenceBlue / referenceReliableSum - candidateBlue / candidateReliableSum
-            )
-        }
+        if (reliableChannels == 0) return true
         val chromaDistance = chromaDistanceSum / reliableChannels
         return chromaDistance.isFinite() && chromaDistance <= HDR_CHROMA_DISTANCE_THRESHOLD
     }
