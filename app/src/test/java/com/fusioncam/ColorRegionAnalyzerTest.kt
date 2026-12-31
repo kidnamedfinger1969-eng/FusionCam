@@ -110,6 +110,49 @@ class ColorRegionAnalyzerTest {
     }
 
     @Test
+    fun fullProfileRecognisesRepeatedDiagonalLuminanceTexture() {
+        fun gray(value: Int) = (0xff shl 24) or (value shl 16) or (value shl 8) or value
+        val diagonal = intArrayOf(
+            gray(20), gray(70), gray(50),
+            gray(90), gray(200), gray(110),
+            gray(50), gray(130), gray(20)
+        )
+        val profile = fullProfile(diagonal)
+        assertEquals(2, (profile ushr 2) and 0x3)
+        assertEquals(0, profile and ColorRegionAnalyzer.CHROMA_TEXTURE_FLAG)
+    }
+
+    @Test
+    fun fullProfileDoesNotPromoteOnlyOneRepeatedDiagonalToDetailedTexture() {
+        fun gray(value: Int) = (0xff shl 24) or (value shl 16) or (value shl 8) or value
+        val singleDiagonal = intArrayOf(
+            gray(20), gray(70), gray(50),
+            gray(90), gray(200), gray(110),
+            gray(65), gray(130), gray(20)
+        )
+        assertTrue(((fullProfile(singleDiagonal) ushr 2) and 0x3) != 2)
+    }
+
+    @Test
+    fun fullProfileRecognisesRepeatedDiagonalChromaticTexture() {
+        val green = 0xff00b300.toInt()
+        val magenta = 0xffff4dff.toInt()
+        val orange = 0xffff6700.toInt()
+        val cyan = 0xff0099ff.toInt()
+        val yellow = 0xffffff00.toInt()
+        val blue = 0xff0000ff.toInt()
+        val white = 0xffffffff.toInt()
+        val diagonal = intArrayOf(
+            green, cyan, orange,
+            yellow, magenta, blue,
+            orange, white, green
+        )
+        val profile = fullProfile(diagonal)
+        assertEquals(2, (profile ushr 2) and 0x3)
+        assertTrue(profile and ColorRegionAnalyzer.CHROMA_TEXTURE_FLAG != 0)
+    }
+
+    @Test
     fun fullProfileDoesNotPromoteUnstructuredNoiseToDetailedTexture() {
         val noisy = intArrayOf(
             0xff444444.toInt(), 0xff454545.toInt(), 0xff2b2b2b.toInt(),

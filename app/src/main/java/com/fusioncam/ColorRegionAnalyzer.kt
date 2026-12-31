@@ -244,10 +244,10 @@ internal object ColorRegionAnalyzer {
 
     /**
      * Recognises repeated local structure rather than treating every strong
-     * gradient as fine texture. Repeated A-B-A runs in multiple neighbouring
-     * rows/columns are a conservative cue for hair, fabric, foliage and other
-     * fine patterns; noise-like high edge density without repetition is not
-     * promoted to DETAILED.
+     * gradient as fine texture. Repeated A-B-A runs across rows, columns, or
+     * diagonals are a conservative cue for hair, fabric, foliage and other fine
+     * patterns; noise-like high edge density without repetition is not promoted
+     * to DETAILED.
      *
      * This method deliberately uses scalar locals only: it is called for every
      * output pixel and must not allocate arrays or collections.
@@ -308,9 +308,18 @@ internal object ColorRegionAnalyzer {
             (if (repeatedTextureRun(ul, l, ll)) 1 else 0) +
                 (if (repeatedTextureRun(a, c, b)) 1 else 0) +
                 (if (repeatedTextureRun(ur, r, lr)) 1 else 0)
-        val repeatedLumaRuns = repeatedRows + repeatedColumns
+        val repeatedDiagonalRuns =
+            (if (repeatedTextureRun(ul, c, lr)) 1 else 0) +
+                (if (repeatedTextureRun(ur, c, ll)) 1 else 0)
+        val diagonalEdgeCount =
+            (if (abs(ul - c) >= TEXTURE_EDGE_THRESHOLD) 1 else 0) +
+                (if (abs(c - lr) >= TEXTURE_EDGE_THRESHOLD) 1 else 0) +
+                (if (abs(ur - c) >= TEXTURE_EDGE_THRESHOLD) 1 else 0) +
+                (if (abs(c - ll) >= TEXTURE_EDGE_THRESHOLD) 1 else 0)
+        val repeatedLumaRuns = repeatedRows + repeatedColumns + repeatedDiagonalRuns
         val repeatedLumaTexture =
-            range <= TEXTURE_MAX_RANGE && repeatedLumaRuns >= 2 && edgeCount >= 4
+            range <= TEXTURE_MAX_RANGE && repeatedLumaRuns >= 2 &&
+                edgeCount + diagonalEdgeCount >= 4
 
         // Luminance-only texture misses repeated colour patterns whose samples
         // have nearly identical brightness. Detect those patterns in the
@@ -372,6 +381,10 @@ internal object ColorRegionAnalyzer {
         if (chromaDistanceSquared(cCb, cCr, bCb, bCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
         if (chromaDistanceSquared(urCb, urCr, rCb, rCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
         if (chromaDistanceSquared(rCb, rCr, lrCb, lrCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(ulCb, ulCr, cCb, cCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(cCb, cCr, lrCb, lrCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(urCb, urCr, cCb, cCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(cCb, cCr, llCb, llCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
 
         val repeatedRows =
             (if (repeatedChromaTextureRun(ulCb, ulCr, aCb, aCr, urCb, urCr)) 1 else 0) +
@@ -382,7 +395,10 @@ internal object ColorRegionAnalyzer {
                 (if (repeatedChromaTextureRun(aCb, aCr, cCb, cCr, bCb, bCr)) 1 else 0) +
                 (if (repeatedChromaTextureRun(urCb, urCr, rCb, rCr, lrCb, lrCr)) 1 else 0)
 
-        return edgeCount >= 4 && repeatedRows + repeatedColumns >= 2
+        val repeatedDiagonals =
+            (if (repeatedChromaTextureRun(ulCb, ulCr, cCb, cCr, lrCb, lrCr)) 1 else 0) +
+                (if (repeatedChromaTextureRun(urCb, urCr, cCb, cCr, llCb, llCr)) 1 else 0)
+        return edgeCount >= 4 && repeatedRows + repeatedColumns + repeatedDiagonals >= 2
     }
 
     private fun repeatedChromaTextureRun(
