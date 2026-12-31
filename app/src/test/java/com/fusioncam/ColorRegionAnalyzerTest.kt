@@ -132,6 +132,34 @@ class ColorRegionAnalyzerTest {
     }
 
     @Test
+    fun fullProfileRecognisesRepeatedChromaticTextureAtSimilarLuminance() {
+        val green = 0xff00b300.toInt()
+        val magenta = 0xffff4dff.toInt()
+        val checker = IntArray(9) { index ->
+            if (((index / 3) + (index % 3)) % 2 == 0) green else magenta
+        }
+        val profile = fullProfile(checker)
+        assertEquals(2, (profile ushr 2) and 0x3)
+        assertTrue(profile and ColorRegionAnalyzer.CHROMA_TEXTURE_FLAG != 0)
+    }
+
+    @Test
+    fun fullProfileDoesNotPromoteIrregularChromaticNoise() {
+        val green = 0xff00b300.toInt()
+        val magenta = 0xffff4dff.toInt()
+        val orange = 0xffff6700.toInt()
+        val cyan = 0xff0099ff.toInt()
+        val irregular = intArrayOf(
+            green, magenta, orange,
+            cyan, orange, green,
+            magenta, cyan, orange
+        )
+        val profile = fullProfile(irregular)
+        assertEquals(0, profile and ColorRegionAnalyzer.CHROMA_TEXTURE_FLAG)
+        assertTrue(((profile ushr 2) and 0x3) != 2)
+    }
+
+    @Test
     fun rendererProfileCarriesConfidenceOnlyForRecognizedRegions() {
         val skin = 0xffc98968.toInt()
         val gray = 0xff808080.toInt()

@@ -24,6 +24,7 @@ internal object GeneralPhotoProcessor {
     private const val MAX_PROCESSING_PIXELS = 16_000_000L
     private const val DEFAULT_JPEG_OUTPUT_QUALITY = 98
     private const val CHROMA_DENOISE_BLEND = 0.12f
+    private const val CHROMA_DETAIL_DENOISE_BLEND = 0.025f
     private const val CHROMA_SIMILARITY_THRESHOLD = 22f
     private const val SHARPEN_THRESHOLD = 3.5f
     private const val MAX_SHARPEN_AMOUNT = 0.18f
@@ -299,8 +300,16 @@ internal object GeneralPhotoProcessor {
             3 -> 0.10f
             else -> CHROMA_DENOISE_BLEND
         }
-        val blend = CHROMA_DENOISE_BLEND +
+        val regionalBlend = CHROMA_DENOISE_BLEND +
             (targetBlend - CHROMA_DENOISE_BLEND) * regionConfidence
+        // Repeated chroma structure can be real fabric/foliage/material detail
+        // even when neighbouring pixels have almost identical luminance. Keep
+        // the denoiser's blend very low there instead of washing out that colour.
+        val blend = if (profile and ColorRegionAnalyzer.CHROMA_TEXTURE_FLAG != 0) {
+            min(regionalBlend, CHROMA_DETAIL_DENOISE_BLEND)
+        } else {
+            regionalBlend
+        }
         val chromaRed = (red - centerY) +
             (chromaRedSum / similarCount - (red - centerY)) * blend
         val chromaGreen = (green - centerY) +

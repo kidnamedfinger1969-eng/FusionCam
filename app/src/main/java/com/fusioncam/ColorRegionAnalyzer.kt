@@ -16,6 +16,12 @@ import kotlin.math.sqrt
 internal object ColorRegionAnalyzer {
     private const val MIN_CONFIDENCE = 0.18f
     private const val MIN_REGION_NEIGHBOUR_AGREEMENT = 2
+    private const val CHROMA_TEXTURE_PROFILE_BIT = 1 shl 2
+
+    // This bit is separate from the packed region/texture/confidence fields.
+    // It lets the JPEG renderer reduce chroma smoothing without allocating a
+    // per-pixel feature object.
+    internal const val CHROMA_TEXTURE_FLAG = 1 shl 8
 
     enum class Region {
         SKIN_LIKE,
@@ -223,11 +229,17 @@ internal object ColorRegionAnalyzer {
         lowerRight: Int
     ): Int {
         val base = processingProfile(center, left, right, above, below)
-        val texture = classifyTextureCode(
+        val textureProfile = classifyTextureCode(
             center, left, right, above, below,
             upperLeft, upperRight, lowerLeft, lowerRight
         )
-        return (base and 0xF3) or (texture shl 2)
+        val texture = textureProfile and 0x3
+        val chromaFlag = if (textureProfile and CHROMA_TEXTURE_PROFILE_BIT != 0) {
+            CHROMA_TEXTURE_FLAG
+        } else {
+            0
+        }
+        return (base and 0xF3) or (texture shl 2) or chromaFlag
     }
 
     /**
@@ -296,18 +308,104 @@ internal object ColorRegionAnalyzer {
             (if (repeatedTextureRun(ul, l, ll)) 1 else 0) +
                 (if (repeatedTextureRun(a, c, b)) 1 else 0) +
                 (if (repeatedTextureRun(ur, r, lr)) 1 else 0)
-        val repeatedRuns = repeatedRows + repeatedColumns
+        val repeatedLumaRuns = repeatedRows + repeatedColumns
+        val repeatedLumaTexture =
+            range <= TEXTURE_MAX_RANGE && repeatedLumaRuns >= 2 && edgeCount >= 4
 
-        return when {
+        // Luminance-only texture misses repeated colour patterns whose samples
+        // have nearly identical brightness. Detect those patterns in the
+        // chroma plane too, while rejecting unstructured high-frequency colour
+        // variation. This remains a local heuristic, not semantic recognition.
+        val repeatedChromaTexture = hasRepeatedChromaTexture(
+            center, left, right, above, below,
+            upperLeft, upperRight, lowerLeft, lowerRight
+        )
+        val texture = when {
+            repeatedLumaTexture || repeatedChromaTexture -> 2
             range < TEXTURE_MIN_RANGE && edgeCount <= 1 -> 0
-            range <= TEXTURE_MAX_RANGE && repeatedRuns >= 2 && edgeCount >= 4 -> 2
-            // A lone edge or a small number of transitions receives only the
-            // restrained moderate-detail response, never the full detail boost.
             edgeCount in 2..8 -> 1
-            // Dense irregular transitions are more likely noise/compression
-            // grain than recoverable structure. Keep sharpening conservative.
             else -> 0
         }
+        return texture or if (repeatedChromaTexture) CHROMA_TEXTURE_PROFILE_BIT else 0
+    }
+
+    private fun hasRepeatedChromaTexture(
+        center: Int,
+        left: Int,
+        right: Int,
+        above: Int,
+        below: Int,
+        upperLeft: Int,
+        upperRight: Int,
+        lowerLeft: Int,
+        lowerRight: Int
+    ): Boolean {
+        val cCb = chromaCb(center)
+        val cCr = chromaCr(center)
+        val lCb = chromaCb(left)
+        val lCr = chromaCr(left)
+        val rCb = chromaCb(right)
+        val rCr = chromaCr(right)
+        val aCb = chromaCb(above)
+        val aCr = chromaCr(above)
+        val bCb = chromaCb(below)
+        val bCr = chromaCr(below)
+        val ulCb = chromaCb(upperLeft)
+        val ulCr = chromaCr(upperLeft)
+        val urCb = chromaCb(upperRight)
+        val urCr = chromaCr(upperRight)
+        val llCb = chromaCb(lowerLeft)
+        val llCr = chromaCr(lowerLeft)
+        val lrCb = chromaCb(lowerRight)
+        val lrCr = chromaCr(lowerRight)
+
+        var edgeCount = 0
+        if (chromaDistanceSquared(ulCb, ulCr, aCb, aCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(aCb, aCr, urCb, urCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(lCb, lCr, cCb, cCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(cCb, cCr, rCb, rCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(llCb, llCr, bCb, bCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(bCb, bCr, lrCb, lrCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(ulCb, ulCr, lCb, lCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(lCb, lCr, llCb, llCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(aCb, aCr, cCb, cCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(cCb, cCr, bCb, bCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(urCb, urCr, rCb, rCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+        if (chromaDistanceSquared(rCb, rCr, lrCb, lrCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED) edgeCount++
+
+        val repeatedRows =
+            (if (repeatedChromaTextureRun(ulCb, ulCr, aCb, aCr, urCb, urCr)) 1 else 0) +
+                (if (repeatedChromaTextureRun(lCb, lCr, cCb, cCr, rCb, rCr)) 1 else 0) +
+                (if (repeatedChromaTextureRun(llCb, llCr, bCb, bCr, lrCb, lrCr)) 1 else 0)
+        val repeatedColumns =
+            (if (repeatedChromaTextureRun(ulCb, ulCr, lCb, lCr, llCb, llCr)) 1 else 0) +
+                (if (repeatedChromaTextureRun(aCb, aCr, cCb, cCr, bCb, bCr)) 1 else 0) +
+                (if (repeatedChromaTextureRun(urCb, urCr, rCb, rCr, lrCb, lrCr)) 1 else 0)
+
+        return edgeCount >= 4 && repeatedRows + repeatedColumns >= 2
+    }
+
+    private fun repeatedChromaTextureRun(
+        firstCb: Float,
+        firstCr: Float,
+        middleCb: Float,
+        middleCr: Float,
+        lastCb: Float,
+        lastCr: Float
+    ): Boolean =
+        chromaDistanceSquared(firstCb, firstCr, lastCb, lastCr) <= CHROMA_TEXTURE_REPEAT_TOLERANCE_SQUARED &&
+            chromaDistanceSquared(firstCb, firstCr, middleCb, middleCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED &&
+            chromaDistanceSquared(middleCb, middleCr, lastCb, lastCr) >= CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED
+
+    private fun chromaDistanceSquared(
+        firstCb: Float,
+        firstCr: Float,
+        secondCb: Float,
+        secondCr: Float
+    ): Float {
+        val deltaCb = firstCb - secondCb
+        val deltaCr = firstCr - secondCr
+        return deltaCb * deltaCb + deltaCr * deltaCr
     }
 
     private fun repeatedTextureRun(first: Float, middle: Float, last: Float): Boolean =
@@ -319,6 +417,8 @@ internal object ColorRegionAnalyzer {
     private const val TEXTURE_REPEAT_TOLERANCE = 7f
     private const val TEXTURE_MIN_RANGE = 6f
     private const val TEXTURE_MAX_RANGE = 220f
+    private const val CHROMA_TEXTURE_EDGE_DISTANCE_SQUARED = 144f
+    private const val CHROMA_TEXTURE_REPEAT_TOLERANCE_SQUARED = 64f
 
     /**
      * Returns the conservative colour cue for one pixel using the same thresholds
@@ -360,6 +460,20 @@ internal object ColorRegionAnalyzer {
 
     private fun lumaOf(pixel: Int): Float =
         luma(channel(pixel, 16), channel(pixel, 8), channel(pixel, 0))
+
+    private fun chromaCb(pixel: Int): Float {
+        val red = channel(pixel, 16)
+        val green = channel(pixel, 8)
+        val blue = channel(pixel, 0)
+        return 128f - 0.168736f * red - 0.331264f * green + 0.5f * blue
+    }
+
+    private fun chromaCr(pixel: Int): Float {
+        val red = channel(pixel, 16)
+        val green = channel(pixel, 8)
+        val blue = channel(pixel, 0)
+        return 128f + 0.5f * red - 0.418688f * green - 0.081312f * blue
+    }
 
     private fun luma(red: Int, green: Int, blue: Int): Float =
         red * 0.2126f + green * 0.7152f + blue * 0.0722f

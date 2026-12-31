@@ -60,6 +60,44 @@ class GeneralPhotoProcessorTest {
     }
 
     @Test
+    fun repeatedChromaticTextureIsProtectedFromChromaSmoothing() {
+        val green = 0xff00b300.toInt()
+        val magenta = 0xffff4dff.toInt()
+        val result = GeneralPhotoProcessor.enhancePixelForTest(
+            center = green,
+            left = magenta,
+            right = magenta,
+            above = magenta,
+            below = magenta,
+            upperLeft = green,
+            upperRight = green,
+            lowerLeft = green,
+            lowerRight = green
+        )
+        val chromaDrift = chromaDistance(result, green)
+        val sourceChromaContrast = chromaDistance(green, magenta)
+        assertTrue(chromaDrift < sourceChromaContrast * 0.06f)
+    }
+
+    private fun chromaDistance(first: Int, second: Int): Float {
+        fun cb(pixel: Int): Float {
+            val red = (pixel ushr 16) and 0xff
+            val green = (pixel ushr 8) and 0xff
+            val blue = pixel and 0xff
+            return 128f - 0.168736f * red - 0.331264f * green + 0.5f * blue
+        }
+        fun cr(pixel: Int): Float {
+            val red = (pixel ushr 16) and 0xff
+            val green = (pixel ushr 8) and 0xff
+            val blue = pixel and 0xff
+            return 128f + 0.5f * red - 0.418688f * green - 0.081312f * blue
+        }
+        val deltaCb = cb(first) - cb(second)
+        val deltaCr = cr(first) - cr(second)
+        return kotlin.math.sqrt(deltaCb * deltaCb + deltaCr * deltaCr)
+    }
+
+    @Test
     fun uniformPixelRemainsWithinByteRangeAtBlackAndWhiteLimits() {
         val black = 0xff000000.toInt()
         val white = 0xffffffff.toInt()
