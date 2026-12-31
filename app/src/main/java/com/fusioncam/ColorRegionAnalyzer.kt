@@ -219,7 +219,7 @@ internal object ColorRegionAnalyzer {
         // Neighbours use cheap channel-order cues only: this keeps the extra
         // boundary check light enough for the per-pixel JPEG/HDR render loops.
         return when {
-            red >= green && green >= blue - 2 -> 1
+            red > green && green >= blue - 2 -> 1
             green >= 38 && green > red && green > blue -> 2
             blue >= 65 && green >= 65 && blue > red && blue > green -> 3
             else -> 0
