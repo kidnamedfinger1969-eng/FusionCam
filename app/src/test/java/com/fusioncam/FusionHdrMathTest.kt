@@ -96,4 +96,33 @@ class FusionHdrMathTest {
         assertTrue(((result ushr 8) and 0xff) in 0..255)
         assertTrue((result and 0xff) in 0..255)
     }
+
+    @Test
+    fun skinRegionConfidenceStabilizesChromaWithoutFlatteningFusedLuminance() {
+        val centre = 0xffc08070.toInt()
+        val under = 0xffb97868.toInt()
+        val over = 0xffc98a7a.toInt()
+        val ordinary = FusionHdrMath.fusePixelForTest(centre, under, over)
+        val skinProfile = 1 or (15 shl 4)
+        val skinAware = FusionHdrMath.fusePixelForTest(
+            centre, under, over, regionProfile = skinProfile
+        )
+
+        fun luma(pixel: Int) =
+            ((pixel ushr 16) and 0xff) * 0.2126f +
+                ((pixel ushr 8) and 0xff) * 0.7152f +
+                (pixel and 0xff) * 0.0722f
+        fun chromaDistance(pixel: Int): Float {
+            val y = luma(pixel)
+            val cy = luma(centre)
+            val dr = ((pixel ushr 16) and 0xff) - y - (((centre ushr 16) and 0xff) - cy)
+            val dg = ((pixel ushr 8) and 0xff) - y - (((centre ushr 8) and 0xff) - cy)
+            val db = (pixel and 0xff) - y - ((centre and 0xff) - cy)
+            return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+        }
+
+        assertTrue(chromaDistance(skinAware) < chromaDistance(ordinary))
+        assertTrue(kotlin.math.abs(luma(skinAware) - luma(ordinary)) <= 1.5f)
+    }
+
 }
