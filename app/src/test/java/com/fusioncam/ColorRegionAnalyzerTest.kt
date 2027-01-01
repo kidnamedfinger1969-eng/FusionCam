@@ -257,7 +257,7 @@ class ColorRegionAnalyzerTest {
             centre, intArrayOf(warmOrange, warmOrange, warmOrange, warmOrange)
         )
         assertEquals(ColorRegionAnalyzer.Region.OTHER, reading.region)
-        assertEquals(0f, reading.regionConfidence)
+        assertEquals(0f, reading.regionConfidence, 0f)
     }
 
     @Test
