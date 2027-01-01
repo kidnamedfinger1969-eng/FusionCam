@@ -87,7 +87,7 @@ internal object ColorRegionAnalyzer {
         // the same cue, then fade confidence near region edges.
         if (region != Region.OTHER && neighbors.isNotEmpty()) {
             val expectedCode = regionCode(region)
-            val matching = neighbors.count { classifyRegionCode(it) == expectedCode }
+            val matching = neighbors.count { supportsRegionNeighbour(it, expectedCode, cb, cr) }
             val required = (neighbors.size + 1) / 2
             if (matching < required) {
                 region = Region.OTHER
@@ -440,14 +440,10 @@ internal object ColorRegionAnalyzer {
     private const val SKY_NEIGHBOUR_CHROMA_DISTANCE_SQUARED = 38f * 38f
 
     /**
-     * Returns the conservative colour cue for one pixel using the same thresholds
-     * as processingProfile(). This is used only for local agreement checks and
-     * avoids allocating objects in the full-resolution render path.
-     */
-    /**
-     * Neighbour agreement also checks chroma continuity against the centre.
-     * This avoids letting an unrelated warm/green/blue pixel strengthen a
-     * region mask merely because its RGB channel order looks similar.
+     * Neighbour agreement checks both the candidate colour cue and chroma
+     * continuity against the centre. This avoids letting an unrelated
+     * warm/green/blue pixel strengthen a region mask merely because its RGB
+     * channel order looks similar.
      */
     private fun supportsRegionNeighbour(
         pixel: Int,
@@ -468,6 +464,10 @@ internal object ColorRegionAnalyzer {
             maxDistanceSquared
     }
 
+    /**
+     * Returns the conservative colour cue used for local agreement checks.
+     * The centre pixel has already passed the full chroma-confidence test.
+     */
     private fun classifyRegionCode(pixel: Int): Int {
         val red = channel(pixel, 16)
         val green = channel(pixel, 8)
