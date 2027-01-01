@@ -237,6 +237,30 @@ class ColorRegionAnalyzerTest {
     }
 
     @Test
+    fun analyzeKeepsSkinConfidenceForNearbySkinToneVariations() {
+        val centre = 0xffc98968.toInt()
+        val lighter = 0xffe0ad8d.toInt()
+        val darker = 0xff8b5945.toInt()
+        val deep = 0xff644030.toInt()
+        val reading = ColorRegionAnalyzer.analyze(
+            centre, intArrayOf(lighter, darker, deep, centre)
+        )
+        assertEquals(ColorRegionAnalyzer.Region.SKIN_LIKE, reading.region)
+        assertTrue(reading.regionConfidence > 0f)
+    }
+
+    @Test
+    fun analyzeRejectsUnrelatedWarmNeighbours() {
+        val centre = 0xffc98968.toInt()
+        val warmOrange = 0xffdc7823.toInt()
+        val reading = ColorRegionAnalyzer.analyze(
+            centre, intArrayOf(warmOrange, warmOrange, warmOrange, warmOrange)
+        )
+        assertEquals(ColorRegionAnalyzer.Region.OTHER, reading.region)
+        assertEquals(0f, reading.regionConfidence)
+    }
+
+    @Test
     fun isolatedSkinColourDoesNotActivateSkinProcessing() {
         val skin = 0xffc98968.toInt()
         val gray = 0xff888888.toInt()
